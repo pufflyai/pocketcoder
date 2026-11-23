@@ -79,3 +79,5 @@ benchmark measures 40 real admissions, includes first-use costs, and keeps the
 delays to the measured database work.
 
 - [Connect a managed consumer](managed-consumers.md)
+
+- [E2B workspaces with Rivet Sandbox Agent](e2b-rivet.md)

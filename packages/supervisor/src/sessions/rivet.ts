@@ -1,0 +1,96 @@
+import { join } from "node:path";
+import { SandboxAgent } from "sandbox-agent";
+import { local } from "sandbox-agent/local";
+import type { SessionRun } from "./producer";
+import { RivetEvents } from "./rivet-events";
+import { rivetPiModel } from "./rivet-model";
+import { sessionEnvironment } from "./session-env";
+
+function prompt(run: SessionRun, seed: boolean) {
+  const parts: string[] = [];
+  if (seed && run.priorMessages?.length) {
+    parts.push(`Previous conversation:\n${JSON.stringify(run.priorMessages)}\n\nNew message:`);
+  }
+  parts.push(String(run.acceptance.input.message));
+  if (run.inputDirectory && run.acceptance.inputs.objects.length) {
+    parts.push("Read the attached files at these read-only paths:");
+    parts.push(
+      ...run.acceptance.inputs.objects.map(
+        (file) => `${run.inputDirectory}/${file.fileId} (${JSON.stringify(file.name)})`,
+      ),
+    );
+  }
+  return [{ type: "text" as const, text: parts.join("\n") }];
+}
+
+export function rivetRunner(directory: string, env = process.env) {
+  const agent = env.RIVET_AGENT ?? "pi";
+  const model = env.RIVET_MODEL;
+  const cwd = env.RIVET_WORKSPACE ?? "/workspace";
+  const active = new Map<string, ReturnType<typeof start>>();
+  async function start(id: string) {
+    const sessionEnv = sessionEnvironment(env, id);
+    const gateway = agent === "pi" && model ? await rivetPiModel(join(directory, id), model, sessionEnv) : undefined;
+    const selection = gateway ? `openai/${model}` : model;
+    const sdk = await SandboxAgent.start({
+      sandbox: local({
+        binaryPath: env.SANDBOX_AGENT_BIN,
+        env: gateway?.env,
+      }),
+    }).catch(async (error) => {
+      await gateway?.close();
+      throw error;
+    });
+    const close = async () => {
+      await gateway?.close();
+      await sdk.destroySandbox();
+    };
+    try {
+      const session = await sdk.createSession({ id, agent, cwd, ...(selection ? { model: selection } : {}) });
+      return { sdk, session, close };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+
+  return {
+    async run(run: SessionRun) {
+      const id = run.identity.conversation_id;
+      run.signal.throwIfAborted();
+      const existing = active.get(id);
+      const ready = existing ?? start(id);
+      active.set(id, ready);
+      const { sdk, session: opened } = await ready.catch((error) => {
+        active.delete(id);
+        throw error;
+      });
+      run.signal.throwIfAborted();
+      const session = existing ? await sdk.resumeSession(id) : opened;
+      run.signal.throwIfAborted();
+      const events = new RivetEvents(run.emit);
+      const unsubscribe = session.onEvent((event) => {
+        if (event.sender === "agent") events.receive(event.payload);
+      });
+      let canceling: Promise<unknown> | undefined;
+      const abort = () => {
+        canceling = sdk.destroySession(id).catch(() => {});
+      };
+      run.signal.addEventListener("abort", abort, { once: true });
+      try {
+        const result = await session.prompt(prompt(run, !existing));
+        if (result.stopReason === "cancelled") return "canceled" as const;
+        if (result.stopReason === "refusal") throw new Error("The Rivet agent refused the prompt.");
+        events.finalize();
+      } finally {
+        await canceling;
+        unsubscribe();
+        run.signal.removeEventListener("abort", abort);
+      }
+    },
+    async close() {
+      await Promise.allSettled([...active.values()].map(async (ready) => (await ready).close()));
+      active.clear();
+    },
+  };
+}
