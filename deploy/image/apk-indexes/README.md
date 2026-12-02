@@ -1,15 +1,13 @@
 # Pinned Alpine indexes
 
-These are the signed Alpine v3.24 main and community indexes used by the desktop
-and browser images. Keeping their bytes here fixes the package resolver inputs
-for a reviewed build. Upstream mirrors can still remove old package files; refresh the signed
-indexes when a pinned entry returns HTTP 404, then qualify both architectures.
+These are the signed Alpine v3.24 main and community indexes used by the workspace,
+desktop and browser images. Keeping their bytes here fixes the package resolver inputs
+for a reviewed build. Refresh the signed indexes when an upstream mirror returns
+HTTP 404 for a pinned package.
 The cache filenames come from apk and depend on the repository URL and architecture. Do not rename them.
 
-The current main revision is `v3.24.4-214-gcca6d169786` and the community
+The current main revision is `v3.24.4-249-gcfb6d670722` and the community
 revision is `v3.24.4-213-ga0277457b84` for both architectures.
-Both architectures were downloaded with `apk update`
-in the exact pinned Bun base, which verifies their repository signatures.
 `SHA256SUMS` binds the copied bytes. Installation still verifies the signed
 indexes and each downloaded package against the base image's trusted keys.
 
@@ -25,6 +23,9 @@ done
 ```
 
 Review the printed revisions and changed hashes. Update the revisions above.
-Run full image qualification on both architectures before merging. If the
-repository URLs change, remove the old cache files before refreshing. Keep
-exact desktop and Chromium version constraints in their recipes.
+If the repository URLs change, remove the old cache files before refreshing.
+If the new indexes drop a pinned package version, update the exact pin in its
+recipe to a reviewed version available for both architectures. Keep the OpenSSL
+packages (`libcrypto3` and `libssl3`) and BusyBox packages (`busybox`,
+`busybox-binsh` and `ssl_client`) in sync between the workspace and egress recipes.
+Run full image qualification on both architectures before merging.

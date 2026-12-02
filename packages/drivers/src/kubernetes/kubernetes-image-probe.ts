@@ -30,7 +30,20 @@ export async function runImageProbe(run: Run, image: string, command: string[], 
         activeDeadlineSeconds: PROBE_TIMEOUT_MS / 1000,
         enableServiceLinks: false,
         ...schedulingFields(options),
-        ...(options.nodeName ? { nodeName: options.nodeName } : {}),
+        // Measure the image on the workspace's node while keeping scheduler placement and taint checks.
+        ...(options.nodeName
+          ? {
+              affinity: {
+                nodeAffinity: {
+                  requiredDuringSchedulingIgnoredDuringExecution: {
+                    nodeSelectorTerms: [
+                      { matchFields: [{ key: "metadata.name", operator: "In", values: [options.nodeName] }] },
+                    ],
+                  },
+                },
+              },
+            }
+          : {}),
         ...(options.pullSecret ? { imagePullSecrets: [{ name: options.pullSecret }] } : {}),
         // Same pod-level identity as the workspace, so namespace admission policies apply unchanged.
         securityContext: {
