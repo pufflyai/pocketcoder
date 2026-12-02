@@ -1,5 +1,13 @@
 # @pstdio/pocketcoder-cli
 
+## 0.15.5
+
+### Patch Changes
+
+- [#186](https://github.com/pufflyai/pocketcoder/pull/186) [`864f240`](https://github.com/pufflyai/pocketcoder/commit/864f240efd3de1e82b896847cf475cae60e10d58) Thanks [@jenshorn](https://github.com/jenshorn)! - Use Kubernetes scheduling for image probes that need the same node as the workspace.
+
+- [#183](https://github.com/pufflyai/pocketcoder/pull/183) [`61078b7`](https://github.com/pufflyai/pocketcoder/commit/61078b70d8cd0a72035728cb1ad31e312898a26f) Thanks [@au-re](https://github.com/au-re)! - Finalize completed execution receipts while other workspaces are starting.
+
 ## 0.15.4
 
 ### Patch Changes
