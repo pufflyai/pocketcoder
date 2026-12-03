@@ -22,7 +22,9 @@ Keys belong to principals and can be revoked instantly. Public issuance requires
 explicit scopes and expiry. Effective scopes and template grants intersect the
 principal's live grants on every request. A restricted key on an admin principal
 does not inherit admin. Stored legacy keys with empty scopes inherit live scopes;
-new public keys always have a nonempty scope set.
+new public keys always have a nonempty scope set. Workspaces and managed sessions
+belong to the principal that created them. Another principal gets `404` for
+them, as if they did not exist. See [tenants on one controller](security.md#tenants-on-one-controller).
 Failures return the stable error envelope used everywhere:
 
 ```json
