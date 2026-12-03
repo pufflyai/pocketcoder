@@ -117,6 +117,19 @@ pcd workspaces chat --id "$workspace_id"
 pcd workspaces cancel --id "$workspace_id"
 ```
 
+## Managed sessions
+
+Managed session profiles work on E2B without changes. Point a profile at the
+rendered Rivet template; see [managed consumers](managed-consumers.md). Accepted
+requests, conversation history, attachments and generated files stay on the
+controller, so they outlive any VM. When compute is replaced, the next turn
+starts a new agent process and replays the stored history to it.
+
+To return a generated file, the agent runs `pocketcoder-supervisor session
+publish-file`, as with native Pi. The Rivet image ships that command, and the
+example template declares `/workspace` as its output root. See
+[publish a generated file](managed-session-work.md#publish-a-generated-file).
+
 ## Limits
 
 This driver supports fresh service workspaces and immutable input files.
