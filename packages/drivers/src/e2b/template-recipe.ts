@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { RuntimeTemplatePolicy } from "@pstdio/pocketcoder-contracts";
-import { Template } from "e2b";
+import { type ConnectionOpts, Template } from "e2b";
 
 // Change RECIPE whenever the build steps change, so every workload gets a fresh E2B build.
 const RECIPE = "pocketcoder-e2b-docker/v1";
@@ -41,6 +41,12 @@ export function e2bTemplate(spec: RuntimeTemplatePolicy, egressImage?: string) {
   const images = spec.network.mode === "restricted" ? [spec.image, egressImage as string] : [spec.image];
   const resources = e2bVmResources(spec.resources);
   return { images, resources, alias: e2bTemplateAlias(images, resources) };
+}
+
+// The alias exists from the first build request, so only the "default" tag proves a finished build.
+export async function e2bTemplateReady(alias: string, connection: ConnectionOpts) {
+  if (!(await Template.exists(alias, connection))) return false;
+  return (await Template.getTags(alias, connection)).some(({ tag }) => tag === "default");
 }
 
 // The VM boots with Docker running and the workload images already loaded,

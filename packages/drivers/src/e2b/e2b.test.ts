@@ -52,7 +52,8 @@ async function rivetLaunch(): Promise<WorkspaceLaunch> {
 }
 
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
-function fakeE2bApi(built: boolean) {
+// A failed build leaves its alias behind without the "default" tag that a finished build gets.
+function fakeE2bApi(build: "missing" | "failed" | "built") {
   const creates: Record<string, unknown>[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -60,9 +61,13 @@ function fakeE2bApi(built: boolean) {
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (path.startsWith("/templates/aliases/")) {
-        return built
-          ? Response.json({ templateID: "built", public: false })
-          : Response.json({ code: 404, message: "not found" }, { status: 404 });
+        return build === "missing"
+          ? Response.json({ code: 404, message: "not found" }, { status: 404 })
+          : Response.json({ templateID: "template", public: false });
+      }
+      if (path.endsWith("/tags")) {
+        const tags = [{ tag: "default", buildID: randomUUID(), createdAt: new Date().toISOString() }];
+        return Response.json(build === "built" ? tags : []);
       }
       if (request.method === "POST" && path === "/v2/sandboxes") {
         creates.push((await request.json()) as Record<string, unknown>);
@@ -74,32 +79,35 @@ function fakeE2bApi(built: boolean) {
   return { server, creates };
 }
 
-test("E2B refuses a launch whose VM recipe has not been built, before it creates a sandbox", async () => {
-  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
-  const api = fakeE2bApi(false);
-  try {
-    const driver = new E2bDriver({
-      apiKey: "test-controller-key",
-      apiUrl: api.server.url.origin,
-      sandboxUrl: api.server.url.origin,
-      namespace: "controller",
-      egressImage,
-      egressSigningKey: "signing",
-      inputs: inputs(root),
-    });
-    const launched = driver.create(await rivetLaunch());
-    await expect(launched).rejects.toBeInstanceOf(ProviderNotSubmittedError);
-    await expect(launched).rejects.toThrow(/template:e2b/);
-    expect(api.creates).toEqual([]);
-  } finally {
-    await api.server.stop(true);
-    await rm(root, { recursive: true, force: true });
-  }
-});
+test.each(["missing", "failed"] as const)(
+  "E2B refuses a launch whose VM recipe build is %s, before it creates a sandbox",
+  async (build) => {
+    const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+    const api = fakeE2bApi(build);
+    try {
+      const driver = new E2bDriver({
+        apiKey: "test-controller-key",
+        apiUrl: api.server.url.origin,
+        sandboxUrl: api.server.url.origin,
+        namespace: "controller",
+        egressImage,
+        egressSigningKey: "signing",
+        inputs: inputs(root),
+      });
+      const launched = driver.create(await rivetLaunch());
+      await expect(launched).rejects.toBeInstanceOf(ProviderNotSubmittedError);
+      await expect(launched).rejects.toThrow(/template:e2b/);
+      expect(api.creates).toEqual([]);
+    } finally {
+      await api.server.stop(true);
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test("E2B keeps a restricted workspace private and limits its VM egress to the controller and allowed domains", async () => {
   const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
-  const api = fakeE2bApi(true);
+  const api = fakeE2bApi("built");
   try {
     const driver = new E2bDriver({
       apiKey: "test-controller-key",

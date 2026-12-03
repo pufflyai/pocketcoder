@@ -7,14 +7,14 @@ import {
   type WorkspaceDriver,
   type WorkspaceLaunch,
 } from "@pstdio/pocketcoder-runtime-core";
-import { NotFoundError, Sandbox, Template } from "e2b";
+import { NotFoundError, Sandbox } from "e2b";
 import type { DockerInputProjectionOptions } from "../docker/docker-inputs";
 import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
 import { workloadReference } from "../workloads/workload-reference";
 import { sandboxCommand } from "./command";
 import { E2bInputs } from "./inputs";
-import { e2bTemplate } from "./template-recipe";
+import { e2bTemplate, e2bTemplateReady } from "./template-recipe";
 import { checkLaunch, launchWorkload, WORKLOAD, workspaceNetwork } from "./workload";
 
 // The controller alone talks to the private self-hosted E2B API and sandbox proxy.
@@ -178,7 +178,7 @@ export class E2bDriver implements WorkspaceDriver {
   private async builtTemplate({ workspace }: WorkspaceLaunch) {
     const { alias } = e2bTemplate(workspace.templateSnapshot.spec, this.options.egressImage);
     if (this.builtTemplates.has(alias)) return alias;
-    if (!(await Template.exists(alias, this.connection())))
+    if (!(await e2bTemplateReady(alias, this.connection())))
       throw new Error(
         `E2B template ${alias} is not built. Run \`bun run --cwd packages/drivers template:e2b <template.json>\` first.`,
       );
