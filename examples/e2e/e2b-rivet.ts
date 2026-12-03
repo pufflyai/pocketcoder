@@ -41,7 +41,6 @@ async function rivetTemplate() {
   const template = await imageSessionTemplate(image as string, "rivet-pi");
   template.spec.security.writableMemoryPaths = ["/tmp", "/workspace", "/home/agent"];
   const session = template.spec.services.session!.process!;
-  session.cwd = "/workspace";
   session.env = {
     HOME: "/home/agent",
     RIVET_AGENT: "pi",
