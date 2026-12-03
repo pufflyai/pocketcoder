@@ -4,7 +4,8 @@ FROM rivetdev/sandbox-agent:0.5.7@sha256:40e0ce126dc5e3771bf9f294cde14df72b51067
 
 USER root
 WORKDIR /opt/pi
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+# The image descriptor pins the bun image entrypoint that every PocketCoder image uses.
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/docker-entrypoint.sh /usr/local/bin/
 COPY --from=agents /usr/local/bin/node /usr/local/bin/node
 COPY --from=agents /home/sandbox/.local/share/sandbox-agent/bin/agent_processes/pi /home/sandbox/.local/share/sandbox-agent/bin/agent_processes/pi
 COPY --from=agents /home/sandbox/.local/share/sandbox-agent/bin/agent_processes/pi-acp /home/sandbox/.local/share/sandbox-agent/bin/agent_processes/pi-acp
@@ -22,7 +23,5 @@ ENV HOME=/home/agent \
     PI_ACP_PI_COMMAND=/opt/pi/node_modules/.bin/pi
 WORKDIR /
 USER 10001:10001
-# Clear the base image entrypoint: the template's reviewed command must replace
-# CMD, never be passed as arguments to sandbox-agent.
-ENTRYPOINT []
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["/usr/local/bin/bun", "/opt/pocketcoder/supervisor.js", "supervise", "--launch-input", "/run/pocketcoder/input"]
