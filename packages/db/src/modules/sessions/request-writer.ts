@@ -1,3 +1,4 @@
+import { commitRecoveryPoint } from "./recovery-points";
 import { randomUUID } from "node:crypto";
 import { canonicalJson, type ExecutionRecord } from "@pstdio/pocketcoder-contracts";
 import type { ManagedRequestRecord } from "@pstdio/pocketcoder-runtime-contracts";
@@ -90,5 +91,6 @@ export async function syncManagedExecution(
 ) {
   if (!row.managed) return;
   const request = requestObservation(row.managed.request, record);
+  await commitRecoveryPoint(context, tx, request, record, row.principalId, new Date());
   await writeManagedRequest(context, tx, row, { ...row.managed, request }, record.finalizedAt !== null);
 }

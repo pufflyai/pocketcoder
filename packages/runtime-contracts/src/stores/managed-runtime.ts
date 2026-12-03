@@ -1,6 +1,12 @@
 import type { managed } from "@pstdio/pocketcoder-contracts";
 import type { ManagedSessionIdentity } from "./managed-sessions";
-import type { ManagedCapacityStore, ManagedFileStore, ManagedRequestStore, ManagedStopResult } from "./managed-work";
+import type {
+  ManagedCapacityStore,
+  ManagedFileStore,
+  ManagedRecoveryPointStore,
+  ManagedRequestStore,
+  ManagedStopResult,
+} from "./managed-work";
 
 export type {
   ManagedCancelRecord,
@@ -10,6 +16,8 @@ export type {
   ManagedFileStore,
   ManagedPlacementIntent,
   ManagedQueueLimits,
+  ManagedRecoveryPoint,
+  ManagedRecoveryPointStore,
   ManagedRequestRecord,
   ManagedRequestStore,
   ManagedStopResult,
@@ -123,6 +131,7 @@ export interface ManagedRuntimeStore {
   profiles: ManagedProfileStore;
   sessions: ManagedSessionStore;
   requests: ManagedRequestStore;
+  recoveryPoints: ManagedRecoveryPointStore;
   files: ManagedFileStore;
   capacity: ManagedCapacityStore;
 }

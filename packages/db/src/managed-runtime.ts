@@ -1,3 +1,4 @@
+import { createManagedRecoveryPoints } from "./modules/sessions/recovery-points";
 import type { ManagedRuntimeStore } from "@pstdio/pocketcoder-runtime-contracts";
 import type { DatabaseContext } from "./database/context";
 import { createManagedCapacity } from "./modules/budgets/capacity";
@@ -15,6 +16,7 @@ export function createManagedRuntime(context: DatabaseContext): ManagedRuntimeSt
     recovery: createManagedRecovery(context),
     sessions: createManagedSessions(context),
     requests: createManagedRequests(context),
+    recoveryPoints: createManagedRecoveryPoints(context),
     files: createManagedFiles(context),
     capacity: createManagedCapacity(context),
   };

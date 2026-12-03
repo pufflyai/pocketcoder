@@ -49,6 +49,7 @@ export const {
   managedSessions,
   managedObservations,
   managedCapacity,
+  managedRecoveryPoints,
   workspaceLeases,
   workspaceLeaseFences,
   secrets,
