@@ -60,9 +60,13 @@ export function registerConversationRoute(app: OpenAPIHono<AppEnv>, store: Store
       const fingerprint = digestOf(turns);
       const changedTurns = reset || !cursor || cursor.live !== fingerprint ? turns : [];
       const messages = conversationMessages(snapshot, changedTurns);
+      const point = await store.managed.recoveryPoints.latest(c.get("principal").id, sessionId);
       return c.json(
         {
           session: { state: snapshot.session.state, reasonCode: snapshot.session.reasonCode },
+          recoveryPoint: point?.committedAt
+            ? { turnId: point.turnId, committedAt: point.committedAt.toISOString() }
+            : null,
           requests: snapshot.requests,
           messages: [...messages.values()].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt)),
           cursor: Buffer.from(

@@ -1,6 +1,7 @@
 // Live check: a Rivet/Pi conversation's files survive the loss of its E2B VM. The new VM starts
 // from the session's last completed turn, not from later unsaved edits, and the saved archive
-// holds no model credential. See e2b-live-fixture.ts for the host it needs.
+// holds no model credential. See e2b-live-fixture.ts for the host it needs. Pass --worker-loss
+// to lose the VM's whole worker instead (multi-worker installs, deploy/e2b-kubernetes).
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { e2bLiveFixture } from "./e2b-live-fixture";
@@ -9,6 +10,7 @@ import { waitFor } from "./local-process";
 const live = await e2bLiveFixture();
 const evidence: Record<string, unknown> = {};
 const lines = (text: string) => text.trim().split("\n");
+const workerLoss = process.argv.includes("--worker-loss");
 
 try {
   const template = await live.rivetTemplate();
@@ -39,9 +41,11 @@ try {
   }
   evidence.saved = { vm, archives: archives.length, credentialsChecked: secrets.length };
 
-  // The VM is lost. The next turn runs on a new VM that starts from the saved turn.
-  await live.kill(vm as string);
-  await waitFor(() => live.gone(vm as string), 60_000, "VM loss");
+  // The VM is lost. The next turn runs on a new VM that starts from the saved turn. With
+  // --worker-loss, the operator takes the VM's whole worker offline instead of the check killing it.
+  if (workerLoss) console.log(JSON.stringify({ waiting: "stop this VM's worker and delete its Node", vm }));
+  else await live.kill(vm as string);
+  await waitFor(() => live.gone(vm as string), workerLoss ? 1_800_000 : 60_000, "VM loss");
   const repeated = await completed(a.sessionId, "Repeat the earlier diagnostic token.", "turn on new VM");
   assert.equal(repeated.finalResponse, token, "the new VM's agent has the completed history");
   const [next] = await vmIds();

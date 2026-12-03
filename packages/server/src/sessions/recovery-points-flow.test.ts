@@ -14,6 +14,7 @@ import type { PrincipalRow, WorkspaceRow } from "@pstdio/pocketcoder-runtime-cor
 import { fakeProducer, managedFixture } from "./managed-fixture.test";
 import { createSessionRecovery, type PlacementLauncher } from "./recovery";
 import { type RecoveryArchives, recoveryArchives } from "./recovery-archives";
+import { sdkClient } from "./sdk-fixture.test";
 
 const MiB = 1024 * 1024;
 // The archive a producer uploads: the session directory in PocketCoder's checkpoint format.
@@ -100,6 +101,10 @@ test("a saved turn restores on replacement compute with history through that tur
     expect((await upload(archives, a.recovery, { "notes.txt": "replayed" })).status).toBe(401);
     producer.complete(a.requestId, "done A", { recoveryPoint: { id: a.recovery.pointId, archiveDigest } });
     await m.settle();
+    // Clients see which completed turn the session's files would restore from.
+    const { client } = await sdkClient(m);
+    const view = await client.sessions.conversation(sessionId);
+    expect(view.recoveryPoint?.turnId).toBe(view.requests[0]?.turnId);
 
     // B completes without saving its files, so A stays the session's recovery point.
     await m.submit(sessionId, "run B");

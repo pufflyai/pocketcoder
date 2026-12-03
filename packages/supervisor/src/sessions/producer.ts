@@ -25,6 +25,7 @@ import {
 } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
 import { type PublicationSelection, selectPublication } from "./publication";
+import { SessionRunError } from "./run-error";
 import { parseSessionRequest } from "./session-request";
 
 export interface SessionRun {
@@ -149,7 +150,8 @@ export class SessionProducer {
               message: (error instanceof Error ? error.message : String(error)).slice(0, 4096),
             },
           ]);
-        this.finish(entry, abort.signal.aborted ? "canceled" : "failed");
+        if (abort.signal.aborted) this.finish(entry, "canceled");
+        else this.finish(entry, "failed", undefined, error instanceof SessionRunError ? error.reasonCode : undefined);
       } finally {
         this.active.delete(key);
       }
@@ -300,6 +302,7 @@ export class SessionProducer {
     entry: Entry,
     status: "completed" | "failed" | "canceled" | "lost",
     recoveryPoint?: RecoveryPointReceipt,
+    reasonCode?: string,
   ) {
     for (const [index, message] of (entry.snapshot.messages ?? []).entries()) {
       if (!message.parts?.some((part) => part.type === "tool" && ["running", "pending"].includes(part.status)))
@@ -321,6 +324,7 @@ export class SessionProducer {
       status,
       finalResponse: response?.content ?? null,
       ...(recoveryPoint ? { recoveryPoint } : {}),
+      ...(reasonCode ? { reasonCode } : {}),
     };
     if (entry.snapshot.publication) entry.snapshot.publication.complete = status === "completed";
     this.emit(entry, "terminal", "system", [], { type: "turn_terminal", outcome: status });

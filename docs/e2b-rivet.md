@@ -132,6 +132,13 @@ last saved turn. See [session files](managed-runtime.md#session-files).
 checks this on a live installation: it removes the VM after two turns and
 reads the saved file on the new one.
 
+When a whole E2B worker is lost, E2B keeps reporting its VMs as running until
+the worker leaves service discovery. On Kubernetes, the dead worker's
+orchestrator pod stays `Running`, so delete the worker's Node
+(`kubectl delete node <worker>`). E2B then drops its VMs, and each session's next
+turn continues on another worker from its last saved turn. With `--worker-loss`,
+the check above waits for you to do this instead of removing the VM itself.
+
 A controller restart leaves the VMs running. Their supervisors reconnect, and a
 request that was running settles once, with the outcome the VM reports.
 `bun run example:e2e:e2b-controller-restart --image <Rivet image@sha256:...>`
