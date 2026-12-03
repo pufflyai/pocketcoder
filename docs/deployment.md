@@ -276,6 +276,23 @@ setup contract and are cleared before the harness starts; runtime environment
 secrets remain read-only projected files. Secret names/values are not stored in
 checkpoint manifests.
 
+## Self-hosted E2B
+
+The `e2b` driver runs service workspaces as Firecracker VMs on a private E2B
+installation. See [self-hosted E2B with Rivet](e2b-rivet.md) for setup.
+
+| Part | Location or pin |
+| --- | --- |
+| Driver | `packages/drivers/src/e2b/` |
+| VM recipe | `packages/drivers/src/e2b/template-recipe.ts`: Ubuntu 24.04 by digest, Docker 29.10.1 static x86_64 by SHA-256 |
+| Recipe build command | `bun run --cwd packages/drivers template:e2b <template.json>` |
+| Controller settings | `packages/server/src/config/e2b-config.ts` |
+| Rivet session producer | `packages/supervisor/src/sessions/rivet.ts` |
+| E2B SDK | `e2b` 2.64.0 |
+| E2B server | Upstream runtime `825e7fa31d93a64fc0b2456caa6c69d4c0ce1d47` (Embed) |
+| Rivet Sandbox Agent | `sandbox-agent` 0.5.7 and image `rivetdev/sandbox-agent:0.5.7` by digest |
+| Pi | `@earendil-works/pi-coding-agent` 0.83.0 |
+
 ## Store
 
 PocketCoder keeps its state in PostgreSQL or in embedded PGlite. Both use the
@@ -543,7 +560,10 @@ replay it so a restore cannot revive deleted data.
 | `POCKETCODER_AGENT_HTTP` | `0.0.0.0:8091` | Separate agent listener |
 | `POCKETCODER_WORKSPACE_SERVER_URL` | `http://host.docker.internal:8091` | Agent origin reachable from workspaces; Kubernetes uses the private `pocketcoder-agent` Service |
 | `POCKETCODER_INPUT_DIR` | OS tempdir | Provider input files (must be host-shared when the server is containerized) |
-| `POCKETCODER_DRIVER` | `docker` | `docker` or `kubernetes` runtime |
+| `POCKETCODER_DRIVER` | `docker` | `docker`, `kubernetes`, or `e2b` runtime |
+| `POCKETCODER_E2B_API_URL` / `POCKETCODER_E2B_SANDBOX_URL` | required for `e2b` | Private self-hosted E2B control API and sandbox proxy origins |
+| `POCKETCODER_E2B_API_KEY_FILE` | required for `e2b` | Controller-only file with the E2B team key |
+| `POCKETCODER_E2B_NAMESPACE` | required for `e2b` | Unique installation name stored on each VM |
 | `POCKETCODER_STORAGE_BACKEND` | `disabled` | `filesystem` for Docker or `controller-archive` for Kubernetes |
 | `POCKETCODER_WORKSPACE_DATA_DIR` | required with storage | Docker filesystem adapter root |
 | `POCKETCODER_CHECKPOINT_DIR` | required with storage | Private controller archive directory |

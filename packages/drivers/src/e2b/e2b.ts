@@ -7,19 +7,21 @@ import {
   type WorkspaceDriver,
   type WorkspaceLaunch,
 } from "@pstdio/pocketcoder-runtime-core";
-import { NotFoundError, Sandbox } from "e2b";
+import { NotFoundError, Sandbox, Template } from "e2b";
 import type { DockerInputProjectionOptions } from "../docker/docker-inputs";
 import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
 import { workloadReference } from "../workloads/workload-reference";
 import { sandboxCommand } from "./command";
 import { E2bInputs } from "./inputs";
-import { checkLaunch, launchWorkload, WORKLOAD } from "./workload";
+import { e2bTemplate } from "./template-recipe";
+import { checkLaunch, launchWorkload, WORKLOAD, workspaceNetwork } from "./workload";
 
+// The controller alone talks to the private self-hosted E2B API and sandbox proxy.
 export interface E2bDriverOptions extends EgressDriverOptions {
   apiKey: string;
-  apiUrl?: string;
-  template: string;
+  apiUrl: string;
+  sandboxUrl: string;
   namespace: string;
   inputs: DockerInputProjectionOptions;
 }
@@ -31,29 +33,33 @@ const DIGEST = "pocketcoder-template-digest";
 export class E2bDriver implements WorkspaceDriver {
   readonly kind = "e2b";
   private readonly inputs: E2bInputs;
+  private readonly builtTemplates = new Set<string>();
 
   constructor(private readonly options: E2bDriverOptions) {
     this.inputs = new E2bInputs(options.inputs);
   }
 
   private connection() {
-    return { apiKey: this.options.apiKey, apiUrl: this.options.apiUrl, requestTimeoutMs: 15_000 };
+    const { apiKey, apiUrl, sandboxUrl } = this.options;
+    return { apiKey, apiUrl, sandboxUrl, requestTimeoutMs: 15_000 };
   }
 
   async create(launch: WorkspaceLaunch) {
     const { workspace } = launch;
     const timeoutMs = workspace.deadlineAt.getTime() - Date.now();
+    let template: string;
     try {
       checkLaunch(launch);
       if (timeoutMs <= 0) throw new Error("Workspace deadline has passed.");
+      template = await this.builtTemplate(launch);
     } catch (error) {
       throw new ProviderNotSubmittedError(error);
     }
-    const sandbox = await Sandbox.create(this.options.template, {
+    const sandbox = await Sandbox.create(template, {
       ...this.connection(),
       idempotencyKey: `${this.options.namespace}-${workspace.id}-${workspace.launchAttempts}`,
       lifecycle: { onTimeout: "kill" },
-      network: { allowPublicTraffic: false },
+      network: workspaceNetwork(launch),
       timeoutMs,
       metadata: {
         [SCOPE]: this.options.namespace,
@@ -166,6 +172,18 @@ export class E2bDriver implements WorkspaceDriver {
 
   async purgeInput(workspaceId: string) {
     await this.inputs.purge(workspaceId);
+  }
+
+  // Builds take minutes, so operators build each recipe before launches use it.
+  private async builtTemplate({ workspace }: WorkspaceLaunch) {
+    const { alias } = e2bTemplate(workspace.templateSnapshot.spec, this.options.egressImage);
+    if (this.builtTemplates.has(alias)) return alias;
+    if (!(await Template.exists(alias, this.connection())))
+      throw new Error(
+        `E2B template ${alias} is not built. Run \`bun run --cwd packages/drivers template:e2b <template.json>\` first.`,
+      );
+    this.builtTemplates.add(alias);
+    return alias;
   }
 
   private async info(ref: ProviderRef) {

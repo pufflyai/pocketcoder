@@ -2,4 +2,4 @@
 "@pstdio/pocketcoder-cli": minor
 ---
 
-Add E2B hosted workspaces and Rivet Sandbox Agent support to the PocketCoder controller.
+Run service workspaces on a private self-hosted E2B installation, with Rivet Sandbox Agent sessions and prebuilt VM templates.

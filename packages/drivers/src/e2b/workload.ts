@@ -1,6 +1,6 @@
 import { INPUT_PROJECTION_TARGET } from "@pstdio/pocketcoder-contracts";
 import type { WorkspaceLaunch } from "@pstdio/pocketcoder-runtime-core";
-import type { Sandbox } from "e2b";
+import type { Sandbox, SandboxNetworkOpts } from "e2b";
 import { appendSecurityOptions, appendWorkspaceMounts } from "../docker/docker-args";
 import { createDockerEgress } from "../docker/docker-egress";
 import { type EgressDriverOptions, egressConfig, workspaceInput } from "../egress/egress";
@@ -23,6 +23,19 @@ export function checkLaunch(launch: WorkspaceLaunch) {
     throw new Error("E2B workspace mount overlaps the input projection.");
 }
 
+// The egress companion enforces the template policy. The VM rule is a second
+// boundary in case the companion fails open.
+export function workspaceNetwork({ workspace, input }: WorkspaceLaunch): SandboxNetworkOpts {
+  const policy = workspace.templateSnapshot.spec.network;
+  if (policy.mode !== "restricted") return { allowPublicTraffic: false };
+  const domains = policy.allow.map(({ domain }) => domain);
+  return {
+    allowPublicTraffic: false,
+    denyOut: ["0.0.0.0/0"],
+    allowOut: [...new Set([new URL(input.server_url).hostname, ...domains])],
+  };
+}
+
 export async function launchWorkload(
   sandbox: Sandbox,
   run: SandboxCommand,
@@ -39,8 +52,7 @@ export async function launchWorkload(
   await sandbox.files.write(inputFile, JSON.stringify(restricted ? workspaceInput(input) : input), { user: "root" });
   await run(["chmod", "0644", inputFile]);
 
-  // Pull before running workspace code, and require the content digest from the template.
-  await run(["docker", "pull", spec.image], 120_000);
+  // The VM template already holds the digest-pinned images, so launches never pull.
   if (restricted) {
     await sandbox.files.write(
       egressFile,
@@ -48,7 +60,6 @@ export async function launchWorkload(
       { user: "root" },
     );
     await run(["chmod", "0600", egressFile]);
-    await run(["docker", "pull", egress.egressImage as string], 120_000);
     await createDockerEgress(
       { ...egress, network: "", dockerBin: "docker", addHostGateway: false },
       EGRESS,
@@ -63,6 +74,7 @@ export async function launchWorkload(
   const args = [
     "run",
     "--detach",
+    "--pull=never",
     "--name",
     WORKLOAD,
     "--restart=no",

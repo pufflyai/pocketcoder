@@ -1,32 +1,40 @@
-# E2B workspaces with Rivet Sandbox Agent
+# Self-hosted E2B workspaces with Rivet Sandbox Agent
 
-Use `POCKETCODER_DRIVER=e2b` to run PocketCoder service templates in E2B.
-PocketCoder keeps the template catalog, HTTP API, CLI, and conversation history.
-Rivet runs the agent and sends structured events to the PocketCoder session
-producer. The example uses Pi.
+Use `POCKETCODER_DRIVER=e2b` to run PocketCoder service templates on a private,
+self-hosted E2B installation. PocketCoder keeps the template catalog, HTTP API,
+CLI, SDK, and conversation history. Rivet Sandbox Agent runs the coding agent
+and sends structured events to the PocketCoder session producer. The example
+uses Pi.
 
-Each workspace gets a fresh E2B VM. A Docker process inside that VM runs the
-digest-pinned workload image. This preserves the template's read-only root,
-resource limits, and read-only input mount. The controller holds the E2B API key.
-The workspace uses the usual expiring registration secret and model gateway
-credential. E2B's public sandbox ports require a traffic token.
+Each workspace gets a fresh Firecracker VM. Docker runs inside the VM and starts
+the digest-pinned workload image. This keeps the template's read-only root,
+resource limits, read-only input mount, and egress companion. The VM image
+already contains the workload images, so a launch never pulls from a registry.
 
-## Build the VM template and the Pi image
+Only the controller holds the E2B team key. Workspaces receive the usual
+expiring registration secret and model gateway lease. Sandbox ports are private:
+E2B's proxy requires a traffic token for every request.
 
-Run this from the repository root with `E2B_API_KEY` set in the operator's shell:
+## What you need
+
+- A self-hosted E2B installation on x86_64 KVM workers, with its control API and
+  sandbox proxy reachable from the controller. The reference is
+  [E2B Embed](https://github.com/e2b-dev/runtime/tree/825e7fa31d93a64fc0b2456caa6c69d4c0ce1d47/embed).
+- The team API key from that installation in a file only the controller can read.
+- The controller's agent listener on an HTTPS origin that the VMs can reach.
+- A model gateway that implements OpenAI Chat Completions and accepts the
+  workspace-scoped bearer issued by your deployment. See
+  [renewable credentials](runtime-credentials.md).
+
+## Build the Pi image
 
 ```sh
-bun run --cwd packages/drivers template:e2b pocketcoder-docker-v1
 bun build packages/supervisor/src/index.ts --target bun --outdir deploy/image/dist
 docker build -f examples/harnesses/rivet/Dockerfile -t pocketcoder-rivet:dev .
 ```
 
-Keep the template ID printed by the first command. The template has 4 CPUs and
-4 GiB of RAM, of which the example workload can use 2 CPUs and 2 GiB. Use a
-distinct versioned alias when you rebuild it.
-
-Publish the workload image to a registry the sandbox can read without
-credentials. Use its immutable registry digest. Read its runtime and adapter
+Publish the image to a registry the E2B template builder can read without
+credentials, and use its immutable registry digest. Read its runtime and adapter
 digests from its installed workload descriptor:
 
 ```sh
@@ -35,31 +43,53 @@ docker run --rm --entrypoint cat pocketcoder-rivet:dev /opt/pocketcoder/workload
 
 Render [rivet-pi.json](../examples/templates/rivet-pi.json) through the usual
 [template render command](cli.md#templates). Set the image digest, the runtime
-and adapter digests from that descriptor, the gateway URL and domain, and the
-gateway's model ID. The gateway must implement OpenAI Chat Completions and accept
-the workspace-scoped bearer issued by your deployment. See
-[renewable credentials](runtime-credentials.md).
+and adapter digests, the gateway URL and domain, and the gateway's model ID.
+
+## Build the VM template
+
+Each rendered template needs one E2B build. The build installs a pinned Docker
+release on a pinned Ubuntu base and loads the workload image, plus the egress
+image for restricted templates. Run it once per rendered template, with the same
+settings as the controller:
+
+```sh
+POCKETCODER_E2B_API_URL=http://e2b-api.internal:3000 \
+POCKETCODER_E2B_API_KEY_FILE=/etc/pocketcoder/e2b-team-key \
+POCKETCODER_EGRESS_IMAGE=ghcr.io/example/pocketcoder/egress@sha256:... \
+  bun run --cwd packages/drivers template:e2b /path/to/rivet-pi.json
+```
+
+The command prints the build alias, such as `pocketcoder-3f0c…`. The alias is a
+hash of the recipe, the images, and the VM size, so rebuilding the same template
+is a no-op. A launch whose build is missing fails before any VM is created and
+names this command. The VM gets one more CPU and 1 GiB more memory than the
+template's workload limits.
 
 ## Configure the controller
 
 | Setting | Value |
 | --- | --- |
 | `POCKETCODER_DRIVER` | `e2b` |
-| `E2B_API_KEY` | E2B project key in private controller configuration |
-| `POCKETCODER_E2B_TEMPLATE` | The reviewed E2B template ID or versioned alias |
-| `POCKETCODER_E2B_NAMESPACE` | A stable, unique installation name in the E2B project. Use lowercase letters, numbers, and hyphens |
-| `POCKETCODER_WORKSPACE_SERVER_URL` | The agent listener's HTTPS origin reachable from E2B |
-| `POCKETCODER_EGRESS_IMAGE` | The existing digest-pinned egress image for restricted templates |
+| `POCKETCODER_E2B_API_URL` | Origin of the private E2B control API |
+| `POCKETCODER_E2B_SANDBOX_URL` | Origin of the private E2B sandbox proxy |
+| `POCKETCODER_E2B_API_KEY_FILE` | File containing the E2B team key, readable only by the controller |
+| `POCKETCODER_E2B_NAMESPACE` | A stable, unique installation name in the E2B team. Use lowercase letters, numbers, and hyphens |
+| `POCKETCODER_WORKSPACE_SERVER_URL` | The agent listener's HTTPS origin reachable from the VMs |
+| `POCKETCODER_EGRESS_IMAGE` | The digest-pinned egress image for restricted templates |
 | `POCKETCODER_INPUT_STORAGE` | Canonical input storage plus a bounded, controller-local projection directory |
 | `POCKETCODER_WORKLOAD_LIMITS` | The deployment's limits for v1 workloads |
 | `POCKETCODER_TEMPLATE_DIR` | The directory containing the rendered template |
 
 Use the existing [input storage configuration](input-storage.md). On E2B, the
-projection directory is local to the controller. The driver checks the remote
-read-only mount and uploads every projection before dispatch. The Docker probe
-image field is part of the common configuration and is unused by this driver.
+projection directory is local to the controller. The driver checks the VM's
+read-only mount and uploads every projection before dispatch.
 
-Start the controller with a fresh data directory. Use the ordinary commands with your PocketCoder key:
+For a restricted template, the VM also denies all outbound traffic except the
+controller's agent host and the template's allowed domains. The egress companion
+still enforces ports and audits each connection.
+
+Start the controller with a fresh data folder, then use the ordinary commands
+with your PocketCoder key:
 
 ```sh
 pcd doctor --template rivet-pi
@@ -68,7 +98,11 @@ pcd workspaces chat --id "$workspace_id"
 pcd workspaces cancel --id "$workspace_id"
 ```
 
-This E2B driver supports fresh service workspaces and immutable input files.
-Checkpoint storage, private image pulls, source checkout, warm pools, and finite
-process templates need separate E2B support. The Pi example streams text and
-tool events. Files in the sandbox leave with the workspace.
+## Limits
+
+This driver supports fresh service workspaces and immutable input files.
+Checkpoints, private image pulls, source checkout, warm pools, finite process
+templates, and recovery on another worker are not supported yet. Files in the VM
+leave with the workspace. A canceled turn gives Pi three seconds to stop its
+model call, then retires that conversation's agent process. The next turn
+starts a new process from the stored history.

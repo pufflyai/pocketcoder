@@ -61,31 +61,44 @@ export function rivetRunner(directory: string, env = process.env) {
       const existing = active.get(id);
       const ready = existing ?? start(id);
       active.set(id, ready);
-      const { sdk, session: opened } = await ready.catch((error) => {
+      const opened = await ready.catch((error) => {
         active.delete(id);
         throw error;
       });
       run.signal.throwIfAborted();
-      const session = existing ? await sdk.resumeSession(id) : opened;
+      const { sdk } = opened;
+      const session = existing ? await sdk.resumeSession(id) : opened.session;
       run.signal.throwIfAborted();
       const events = new RivetEvents(run.emit);
       const unsubscribe = session.onEvent((event) => {
         if (event.sender === "agent") events.receive(event.payload);
       });
-      let canceling: Promise<unknown> | undefined;
+      const stopped = Promise.withResolvers<"canceled">();
+      let canceling: Promise<void> | undefined;
       const abort = () => {
-        canceling = sdk.destroySession(id).catch(() => {});
+        canceling = (async () => {
+          // Let Pi abort its model call first. A destroy that never answers must not hold the turn open.
+          await Promise.race([sdk.destroySession(id).catch(() => {}), Bun.sleep(3000)]);
+          // The next turn starts a fresh process and replays the controller's history.
+          if (active.get(id) === ready) active.delete(id);
+          await opened.close();
+        })();
+        void canceling.then(() => stopped.resolve("canceled"), stopped.reject);
       };
       run.signal.addEventListener("abort", abort, { once: true });
+      if (run.signal.aborted) abort();
       try {
-        const result = await session.prompt(prompt(run, !existing));
-        if (result.stopReason === "cancelled") return "canceled" as const;
+        const result = await Promise.race([session.prompt(prompt(run, !existing)), stopped.promise]);
+        if (result === "canceled" || result.stopReason === "cancelled") return "canceled" as const;
         if (result.stopReason === "refusal") throw new Error("The Rivet agent refused the prompt.");
         events.finalize();
+      } catch (error) {
+        if (run.signal.aborted) return await stopped.promise;
+        throw error;
       } finally {
-        await canceling;
         unsubscribe();
         run.signal.removeEventListener("abort", abort);
+        await canceling;
       }
     },
     async close() {

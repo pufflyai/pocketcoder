@@ -1,15 +1,33 @@
+import { readFileSync } from "node:fs";
 import type { E2bDriverOptions } from "@pstdio/pocketcoder-drivers";
 import type { ServerConfig } from "./config";
 
+function endpoint(env: Record<string, string | undefined>, name: string) {
+  const value = env[name];
+  if (!value) throw new Error(`E2B requires ${name}.`);
+  const url = new URL(value);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw new Error(`${name} must be an HTTP origin without credentials, a query string, or a fragment.`);
+  return url.origin;
+}
+
+// The team key stays in a controller-only file. Workspaces never receive it.
 export function e2bConfig(env: Record<string, string | undefined>) {
   const callback = env.POCKETCODER_WORKSPACE_SERVER_URL;
   if (!callback?.startsWith("https://")) throw new Error("E2B requires an HTTPS agent callback.");
-  const apiKey = env.E2B_API_KEY;
-  const template = env.POCKETCODER_E2B_TEMPLATE;
+  const apiUrl = endpoint(env, "POCKETCODER_E2B_API_URL");
+  const sandboxUrl = endpoint(env, "POCKETCODER_E2B_SANDBOX_URL");
   const namespace = env.POCKETCODER_E2B_NAMESPACE;
-  if (!apiKey || !template || !namespace || !/^[a-z0-9-]{1,100}$/.test(namespace))
-    throw new Error("E2B requires E2B_API_KEY, POCKETCODER_E2B_TEMPLATE, and a unique POCKETCODER_E2B_NAMESPACE.");
-  return { apiKey, template, namespace } satisfies Pick<E2bDriverOptions, "apiKey" | "template" | "namespace">;
+  if (!namespace || !/^[a-z0-9-]{1,100}$/.test(namespace))
+    throw new Error("E2B requires a unique POCKETCODER_E2B_NAMESPACE of lowercase letters, numbers, and hyphens.");
+  const keyFile = env.POCKETCODER_E2B_API_KEY_FILE;
+  if (!keyFile) throw new Error("E2B requires POCKETCODER_E2B_API_KEY_FILE.");
+  const apiKey = readFileSync(keyFile, "utf8").trim();
+  if (!apiKey) throw new Error("POCKETCODER_E2B_API_KEY_FILE does not contain an E2B team key.");
+  return { apiKey, apiUrl, sandboxUrl, namespace } satisfies Pick<
+    E2bDriverOptions,
+    "apiKey" | "apiUrl" | "sandboxUrl" | "namespace"
+  >;
 }
 
 export function assertCompatibleBackends(
