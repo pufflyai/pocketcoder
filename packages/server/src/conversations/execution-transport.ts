@@ -40,6 +40,7 @@ export function conversationTransport(deps: {
   inputs?: InputStorage;
   driver: Pick<WorkspaceDriver, "publishInputs" | "releaseInputProjection">;
   readCapacity?: ReadStorageCapacity;
+  sessionSeedBytes?: number;
 }): ExecutionTransport {
   async function call(
     record: ExecutionRecord,
@@ -153,6 +154,7 @@ export function conversationTransport(deps: {
         if (current?.finalizationBasis === "never_sent") await finalizeServiceExecution(deps, current, workspace);
         return;
       }
+      const seed = await deps.store.managed.requests.historySeed(record, workspace, deps.sessionSeedBytes);
       const reply = await call(record, workspace, "accept", {
         ...executionAcceptEnvelope(
           record.acceptance,
@@ -164,7 +166,7 @@ export function conversationTransport(deps: {
           ),
           record.requestInputIds,
         ),
-        ...(record.priorMessages ? { priorMessages: record.priorMessages } : {}),
+        ...(seed?.messages.length ? { priorMessages: seed.messages } : {}),
       });
       if ((await observe(record, workspace, reply)) === "absent")
         throw new ApiError("relay.upstream_error", "Producer did not accept the operation.");

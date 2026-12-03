@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { WorkloadAcceptance, WorkloadCapability } from "@pstdio/pocketcoder-contracts";
+import type { PriorMessage, WorkloadAcceptance, WorkloadCapability } from "@pstdio/pocketcoder-contracts";
 import { serviceExecutionTemplate } from "@pstdio/pocketcoder-db/testing";
 import { processDispatchFixture } from "../control-channel/process-dispatch-fixture.test";
 import { sessionStorageCapacity } from "./storage-fixture.test";
@@ -11,7 +11,7 @@ type Fact = { execution: Execution; fingerprint: string; phase: string; outcome?
 // prove what reached the producer and what never did.
 export function fakeProducer() {
   const facts = new Map<string, Fact>();
-  const journal: { action: string; message?: string; requestId: string }[] = [];
+  const journal: { action: string; message?: string; requestId: string; priorMessages?: PriorMessage[] }[] = [];
   const messages = new Map<string, string>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -19,14 +19,18 @@ export function fakeProducer() {
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (path === "/status") return Response.json({ status: "stable" });
-      const body = (await request.json()) as { acceptance?: WorkloadAcceptance; execution?: Execution };
+      const body = (await request.json()) as {
+        acceptance?: WorkloadAcceptance;
+        execution?: Execution;
+        priorMessages?: PriorMessage[];
+      };
       const execution = body.acceptance?.execution ?? body.execution;
       const requestId = execution?.requestId ?? "";
       const action = path.split("/").at(-1) ?? "";
       if (action === "accept" && body.acceptance) {
         const message = String(body.acceptance.input.message);
         messages.set(requestId, message);
-        journal.push({ action, message, requestId });
+        journal.push({ action, message, requestId, priorMessages: body.priorMessages });
         const base = { execution: body.acceptance.execution, fingerprint: body.acceptance.fingerprint };
         const startedAt = new Date().toISOString();
         const fact: Fact = message.startsWith("complete")
@@ -76,6 +80,7 @@ const CAPABILITIES: WorkloadCapability[] = [
   "stop-before-export",
   "unknown-outcome",
   "parallel-conversations",
+  "history-seed",
 ];
 
 // One shared workspace and a credential-free profile.

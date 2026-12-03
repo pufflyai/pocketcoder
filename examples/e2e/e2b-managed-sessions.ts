@@ -2,12 +2,10 @@
 // public-SDK reference consumer. See e2b-live-fixture.ts for the host it needs.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { type managed, PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
 import { PI_INTERRUPT_PROMPT } from "../harnesses/pi/fake-gateway";
-import { e2bLiveFixture, GATEWAY_POLICY } from "./e2b-live-fixture";
+import { e2bLiveFixture } from "./e2b-live-fixture";
 import { waitFor } from "./local-process";
 
 const live = await e2bLiveFixture();
@@ -16,37 +14,10 @@ const token = () => `pocketcoder-doctor-${randomUUID()}`;
 const ask = (value: string) => `Reply with exactly this diagnostic token: ${value}`;
 const sha256 = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
-async function configure(template: { name: string }) {
-  const keyFile = resolve(live.tempDir, "consumer.token");
-  const tokenFile = resolve(live.tempDir, "issuer.token");
-  const principalsFile = resolve(live.tempDir, "principals.json");
-  await writeFile(tokenFile, live.lease.config.authorization.replace(/^Bearer /, ""));
-  const principal = {
-    name: "consumer",
-    scopes: ["sessions:read", "sessions:write"],
-    templates: [template.name],
-    key: { target: { kind: "file", path: keyFile } },
-    issuers: {
-      [GATEWAY_POLICY]: { url: live.lease.config.url, tokenFile, policy: live.lease.config.policy, revoke: false },
-    },
-    profiles: {
-      // One shared VM per owner, holding two sessions of the same group.
-      chat: {
-        template: template.name,
-        issuer: GATEWAY_POLICY,
-        placement: "shared",
-        limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 2 },
-      },
-    },
-  };
-  await writeFile(principalsFile, JSON.stringify({ principals: [principal] }));
-  return { keyFile, principalsFile };
-}
-
 let client: PocketCoderClient | undefined;
 try {
   const template = await live.rivetTemplate();
-  const { keyFile, principalsFile } = await configure(template);
+  const { keyFile, principalsFile } = await live.consumerPrincipals(template.name);
   const { baseUrl } = await live.startController(template.directory, { POCKETCODER_PRINCIPALS_FILE: principalsFile });
   client = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
   const api = client;

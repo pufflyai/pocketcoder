@@ -55,12 +55,15 @@ function lastUserPrompt(body: ChatRequest): string {
 const OUTPUT_DIR = /Save every file you want to return to the user in (\S+)\. /;
 const WRITE_PROMPT = /^Write (\S+) containing: (.+)$/s;
 const PUBLISH_PROMPT = /^Publish (\S+) containing: (.+)$/s;
+// A side effect that takes a while, so a check can restart the controller in the middle of it
+// and then count the appended lines to prove the command ran once.
+const APPEND_PROMPT = /^Append (\S+) to (\S+) after (\d+) seconds$/;
 
 function textOf(content: ChatMessage["content"]) {
   return typeof content === "string" ? content : (content?.map((part) => part.text ?? "").join("") ?? "");
 }
 
-function toolCall(id: string, name: string, args: Record<string, string>) {
+function toolCall(id: string, name: string, args: Record<string, unknown>) {
   const call = { index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } };
   return { delta: { role: "assistant", tool_calls: [call] }, finishReason: "tool_calls" as const };
 }
@@ -105,6 +108,15 @@ function completion(body: ChatRequest): {
   const asked = lastUserPrompt(body);
   const publish = PUBLISH_PROMPT.exec(asked);
   if (publish?.[1] && publish[2]) return publishCompletion(body, publish[1], publish[2]);
+  const append = APPEND_PROMPT.exec(asked);
+  if (append) {
+    const [, line, file, seconds] = append;
+    if (hasToolResult(body)) return { delta: { role: "assistant", content: `Appended ${line}` }, finishReason: "stop" };
+    return toolCall("call_append_line", "bash", {
+      command: `sleep ${seconds} && echo ${line} >> /workspace/${file}`,
+      timeout: 120,
+    });
+  }
   const write = WRITE_PROMPT.exec(asked);
   if (write?.[1] && write[2]) return writeCompletion(body, write[1], write[2]);
   const token = /^Reply with exactly this diagnostic token: (pocketcoder-doctor-[\da-f-]+)$/.exec(

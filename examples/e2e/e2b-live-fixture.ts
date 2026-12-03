@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { NotFoundError, Sandbox } from "e2b";
-import { startFakePiGateway } from "../harnesses/pi/fake-gateway";
+import { type ChatRequest, startFakePiGateway } from "../harnesses/pi/fake-gateway";
 import { localInputEnvironment } from "../local/input-environment";
 import { startLeaseGateway } from "../local/lease-gateway";
 import { imageSessionTemplate } from "../local/session-template";
@@ -32,7 +32,9 @@ export async function e2bLiveFixture() {
   const namespace = `live-check-${runId}`;
   const tempDir = await mkdtemp(resolve(tmpdir(), "pocketcoder-e2b-"));
   const hostBearer = randomBytes(24).toString("base64url");
-  const model = startFakePiGateway(hostBearer);
+  // Every model request, so a check can count how often the agent was asked to act.
+  const modelRequests: ChatRequest[] = [];
+  const model = startFakePiGateway(hostBearer, (body) => modelRequests.push(body));
   const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer: hostBearer });
   let server: ReturnType<typeof Bun.spawn> | undefined;
 
@@ -72,6 +74,34 @@ export async function e2bLiveFixture() {
     return { directory, alias: build.stdout.split("\n").at(-1), name: template.metadata.name };
   }
 
+  // One consumer principal whose "chat" profile shares one VM per owner between two sessions.
+  async function consumerPrincipals(templateName: string) {
+    const keyFile = resolve(tempDir, "consumer.token");
+    const tokenFile = resolve(tempDir, "issuer.token");
+    const principalsFile = resolve(tempDir, "principals.json");
+    await writeFile(tokenFile, lease.config.authorization.replace(/^Bearer /, ""));
+    const principal = {
+      name: "consumer",
+      scopes: ["sessions:read", "sessions:write"],
+      templates: [templateName],
+      key: { target: { kind: "file", path: keyFile } },
+      issuers: {
+        [GATEWAY_POLICY]: { url: lease.config.url, tokenFile, policy: lease.config.policy, revoke: false },
+      },
+      profiles: {
+        chat: {
+          template: templateName,
+          issuer: GATEWAY_POLICY,
+          placement: "shared",
+          limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 2 },
+        },
+      },
+    };
+    await writeFile(principalsFile, JSON.stringify({ principals: [principal] }));
+    return { keyFile, principalsFile };
+  }
+
+  // A restart reuses the data directory, keys and ports, as an operator restarting the process would.
   async function startController(templateDir: string, env: Record<string, string> = {}) {
     const pepper = randomBytes(32).toString("base64url");
     const dataDir = resolve(tempDir, "pc_data");
@@ -80,37 +110,49 @@ export async function e2bLiveFixture() {
     await writeFile(issuerCa, lease.ca);
     const port = freePort();
     const agentPort = freePort();
-    server = Bun.spawn(["bun", "--no-env-file", "packages/server/src/index.ts"], {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        ...localInputEnvironment(tempDir),
-        POCKETCODER_DIR: dataDir,
-        POCKETCODER_AUTH_PEPPER: pepper,
-        POCKETCODER_SECRET_KEY: randomBytes(32).toString("base64url"),
-        POCKETCODER_ISSUER_CA_FILE: issuerCa,
-        POCKETCODER_HOST: "127.0.0.1",
-        POCKETCODER_PORT: String(port),
-        POCKETCODER_AGENT_HTTP: `0.0.0.0:${agentPort}`,
-        POCKETCODER_TEMPLATE_DIR: templateDir,
-        POCKETCODER_WORKSPACE_SERVER_URL: `http://${hostIp}:${agentPort}`,
-        POCKETCODER_DRIVER: "e2b",
-        POCKETCODER_E2B_NAMESPACE: namespace,
-        ...env,
-      },
-      stdout: "inherit",
-      stderr: "inherit",
-    });
+    const controllerEnv = {
+      ...process.env,
+      ...localInputEnvironment(tempDir),
+      POCKETCODER_DIR: dataDir,
+      POCKETCODER_AUTH_PEPPER: pepper,
+      POCKETCODER_SECRET_KEY: randomBytes(32).toString("base64url"),
+      POCKETCODER_ISSUER_CA_FILE: issuerCa,
+      POCKETCODER_HOST: "127.0.0.1",
+      POCKETCODER_PORT: String(port),
+      POCKETCODER_AGENT_HTTP: `0.0.0.0:${agentPort}`,
+      POCKETCODER_TEMPLATE_DIR: templateDir,
+      POCKETCODER_WORKSPACE_SERVER_URL: `http://${hostIp}:${agentPort}`,
+      POCKETCODER_DRIVER: "e2b",
+      POCKETCODER_E2B_NAMESPACE: namespace,
+      ...env,
+    };
     const baseUrl = `http://127.0.0.1:${port}`;
-    await waitFor(
-      () =>
-        fetch(`${baseUrl}/v1/openapi.json`)
-          .then((response) => response.ok)
-          .catch(() => false),
-      30_000,
-      "PocketCoder controller",
-    );
-    return { baseUrl, ownerKey };
+    async function spawn() {
+      server = Bun.spawn(["bun", "--no-env-file", "packages/server/src/index.ts"], {
+        cwd: ROOT,
+        env: controllerEnv,
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+      await waitFor(
+        () =>
+          fetch(`${baseUrl}/v1/openapi.json`)
+            .then((response) => response.ok)
+            .catch(() => false),
+        30_000,
+        "PocketCoder controller",
+      );
+    }
+    await spawn();
+    return {
+      baseUrl,
+      ownerKey,
+      async restart() {
+        server?.kill("SIGTERM");
+        await server?.exited;
+        await spawn();
+      },
+    };
   }
 
   return {
@@ -118,8 +160,16 @@ export async function e2bLiveFixture() {
     runId,
     tempDir,
     lease,
+    modelRequests,
+    consumerPrincipals,
     rivetTemplate,
     startController,
+    // Reads a file in the workspace container that the driver runs inside a VM.
+    async readFile(sandboxId: string, path: string) {
+      const vm = await Sandbox.connect(sandboxId, connection);
+      const result = await vm.commands.run(`docker exec pocketcoder-workspace cat ${path}`, { user: "root" });
+      return result.stdout;
+    },
     // Running VMs of this check's controller only; other workloads on the E2B team are untouched.
     async vms() {
       const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });

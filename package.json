@@ -113,7 +113,8 @@
     "test:extensions": "bun run build:native && bun --no-env-file test --timeout 10000 ./.pstdio/extensions/pocketcoder ./.pstdio/extensions/pocketcoder-workspaces",
     "ci:test": "bun --no-env-file test --timeout 10000 scripts/ci",
     "example:e2e:e2b-rivet": "bun --no-env-file examples/e2e/e2b-rivet.ts",
-    "example:e2e:e2b-managed-sessions": "bun --no-env-file examples/e2e/e2b-managed-sessions.ts"
+    "example:e2e:e2b-managed-sessions": "bun --no-env-file examples/e2e/e2b-managed-sessions.ts",
+    "example:e2e:e2b-controller-restart": "bun --no-env-file examples/e2e/e2b-controller-restart.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.6",
