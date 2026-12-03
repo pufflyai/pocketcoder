@@ -35,6 +35,7 @@ const hostBearer = randomBytes(24).toString("base64url");
 const model = startFakePiGateway(hostBearer);
 const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer: hostBearer });
 let server: ReturnType<typeof Bun.spawn> | undefined;
+let workspace: Awaited<ReturnType<typeof createHarnessWorkspace>> | undefined;
 
 async function rivetTemplate() {
   await command(["docker", "pull", "--quiet", image as string], { quiet: true });
@@ -134,15 +135,16 @@ try {
   });
   const alias = build.stdout.split("\n").at(-1);
   const { baseUrl, key } = await startController(template.directory);
-  const workspace = await createHarnessWorkspace({ baseUrl, key, template: "rivet-pi", readyTimeoutMs: 300_000 });
+  workspace = await createHarnessWorkspace({ baseUrl, key, template: "rivet-pi", readyTimeoutMs: 300_000 });
+  const { workspaceId } = workspace;
   const pager = Sandbox.list({
     ...connection,
-    query: { metadata: { "pocketcoder-workspace-id": workspace.workspaceId } },
+    query: { metadata: { "pocketcoder-workspace-id": workspaceId } },
   });
   const [vm] = await pager.nextItems();
   if (!vm) throw new Error("E2B has no VM for the new workspace");
   const marker = `PC-212-${randomUUID()}`;
-  const chat = exampleSession(workspace.request, workspace.workspaceId);
+  const chat = exampleSession(workspace.request, workspaceId);
   await chat.wait(await chat.send(`Write pc212.txt containing: ${marker}`), 600_000);
   const reply = responseText(await chat.messages(), 0);
   const sandbox = await Sandbox.connect(vm.sandboxId, { ...connection, timeoutMs: 60_000 });
@@ -158,7 +160,7 @@ try {
       {
         revision,
         template: alias,
-        workspaceId: workspace.workspaceId,
+        workspaceId,
         sandboxId: vm.sandboxId,
         readyInMs: workspace.readyInMs,
         reply,
@@ -170,6 +172,14 @@ try {
       2,
     ),
   );
+} catch (error) {
+  // The VM is gone after a failure, so its service output survives only in the controller.
+  const logs = await workspace
+    ?.request(`/v1/workspaces/${workspace.workspaceId}/logs`)
+    .then((response) => response.text())
+    .catch(() => "");
+  if (logs) console.log(`workspace logs: ${logs}`);
+  throw error;
 } finally {
   server?.kill("SIGTERM");
   await Promise.race([server?.exited, Bun.sleep(5000)]);

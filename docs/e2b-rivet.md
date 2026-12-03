@@ -24,6 +24,10 @@ E2B's proxy requires a traffic token for every request.
 - The controller's agent listener on an origin that the VMs can reach. Keep it on
   the private network that also carries E2B traffic, as with the Kubernetes
   driver's agent Service. Use HTTPS if that path crosses a network you do not control.
+  E2B blocks every private address range from inside its VMs. On each E2B
+  orchestrator, set `ALLOW_SANDBOX_INTERNAL_CIDRS` to the listener's address
+  only, for example `10.0.0.5/32`. A wider range would let every VM on that
+  node reach other private hosts.
 - A model gateway that implements OpenAI Chat Completions and accepts the
   workspace-scoped bearer issued by your deployment. See
   [renewable credentials](runtime-credentials.md).

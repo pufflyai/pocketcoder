@@ -292,6 +292,7 @@ installation. See [self-hosted E2B with Rivet](e2b-rivet.md) for setup.
 | E2B server | Upstream runtime `825e7fa31d93a64fc0b2456caa6c69d4c0ce1d47` (Embed) |
 | Rivet Sandbox Agent | `sandbox-agent` 0.5.7 and image `rivetdev/sandbox-agent:0.5.7` by digest |
 | Pi | `@earendil-works/pi-coding-agent` 0.83.0 |
+| E2B settings PocketCoder needs | `disk_mb` and `max_length_hours` raised in the team tables, and `ALLOW_SANDBOX_INTERNAL_CIDRS` set to the agent listener's address on each orchestrator |
 
 ## Store
 
