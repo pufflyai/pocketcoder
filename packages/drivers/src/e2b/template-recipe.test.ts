@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { e2bTemplateAlias } from "./template-recipe";
+import { e2bTemplateAlias, e2bVmResources } from "./template-recipe";
 
 const workload = `registry.example/workspace@sha256:${"a".repeat(64)}`;
 const egress = `registry.example/egress@sha256:${"b".repeat(64)}`;
@@ -17,4 +17,10 @@ test("names one E2B build per set of digest-pinned workload images and VM size",
 test("refuses images that a later build could resolve differently", () => {
   expect(() => e2bTemplateAlias(["registry.example/workspace:latest"], vm)).toThrow("digest-pinned");
   expect(() => e2bTemplateAlias([], vm)).toThrow("digest-pinned");
+});
+
+test("sizes the VM in whole even CPUs, as E2B requires, with memory beside the workload limit", () => {
+  expect(e2bVmResources({ cpu: "2", memory: "2Gi" })).toEqual({ cpuCount: 2, memoryMB: 3072 });
+  expect(e2bVmResources({ cpu: "3", memory: "512Mi" })).toEqual({ cpuCount: 4, memoryMB: 1536 });
+  expect(e2bVmResources({ cpu: "500m", memory: "513Mi" })).toEqual({ cpuCount: 2, memoryMB: 1538 });
 });

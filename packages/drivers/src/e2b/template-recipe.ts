@@ -18,11 +18,14 @@ export interface E2bVmResources {
   memoryMB: number;
 }
 
-// The workload limits apply inside the VM. Leave one CPU and 1 GiB beside them for Docker and the egress companion.
-function vmResources({ cpu, memory }: RuntimeTemplatePolicy["resources"]): E2bVmResources {
+const even = (value: number) => 2 * Math.ceil(value / 2);
+
+// E2B accepts 1 or an even number of vCPUs. Docker's `--cpus` still caps the workload,
+// and the extra 1 GiB holds Docker and the egress companion beside its memory limit.
+export function e2bVmResources({ cpu, memory }: Pick<RuntimeTemplatePolicy["resources"], "cpu" | "memory">) {
   const cores = cpu.endsWith("m") ? Number(cpu.slice(0, -1)) / 1000 : Number(cpu);
   const mebibytes = memory.endsWith("Gi") ? Number(memory.slice(0, -2)) * 1024 : Number(memory.slice(0, -2));
-  return { cpuCount: Math.ceil(cores) + 1, memoryMB: mebibytes + 1024 };
+  return { cpuCount: even(cores), memoryMB: even(mebibytes + 1024) } satisfies E2bVmResources;
 }
 
 export function e2bTemplateAlias(images: string[], resources: E2bVmResources) {
@@ -36,7 +39,7 @@ export function e2bTemplate(spec: RuntimeTemplatePolicy, egressImage?: string) {
   if (spec.network.mode === "restricted" && !egressImage)
     throw new Error("Restricted E2B workspaces need POCKETCODER_EGRESS_IMAGE.");
   const images = spec.network.mode === "restricted" ? [spec.image, egressImage as string] : [spec.image];
-  const resources = vmResources(spec.resources);
+  const resources = e2bVmResources(spec.resources);
   return { images, resources, alias: e2bTemplateAlias(images, resources) };
 }
 

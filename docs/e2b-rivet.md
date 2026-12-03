@@ -64,8 +64,15 @@ POCKETCODER_EGRESS_IMAGE=ghcr.io/example/pocketcoder/egress@sha256:... \
 The command prints the build alias, such as `pocketcoder-3f0c…`. The alias is a
 hash of the recipe, the images, and the VM size, so rebuilding the same template
 is a no-op. A launch whose build is missing fails before any VM is created and
-names this command. The VM gets one more CPU and 1 GiB more memory than the
-template's workload limits.
+names this command. The VM gets the workload's CPU limit rounded up to an even
+number, because E2B accepts only 1 or an even number of vCPUs, and 1 GiB more
+memory than the workload limit.
+
+The build loads the images into the VM disk, so the E2B team's build disk must
+hold them. A fresh E2B Embed install seeds 512 MiB (`disk_mb` in its `tiers`,
+`default_limits` and `project_limits` tables). Raise it to fit the images, for
+example 10 GiB, before the first build. Otherwise the build fails with
+`no space left on device`.
 
 ## Configure the controller
 
