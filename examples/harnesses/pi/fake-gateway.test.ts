@@ -29,6 +29,19 @@ describe("Pi E2E fake model gateway", () => {
     });
   });
 
+  // Rivet replays the controller's history as text in the first prompt of a fresh agent process.
+  test("repeats the earlier token from history seeded into the prompt", async () => {
+    gateway = startFakePiGateway("test-bearer");
+    const token = `pocketcoder-doctor-${crypto.randomUUID()}`;
+    const seeded = `Previous conversation:\n${JSON.stringify([{ role: "assistant", content: token }])}\n\nNew message:\nRepeat the earlier diagnostic token.`;
+    const response = await fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-bearer", "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: seeded }] }),
+    });
+    expect(await response.json()).toMatchObject({ choices: [{ message: { content: token } }] });
+  });
+
   test("asks Pi to read the fixture, then returns its contents", async () => {
     gateway = startFakePiGateway("test-bearer");
     const first = await fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, {

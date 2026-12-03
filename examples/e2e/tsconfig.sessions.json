@@ -3,6 +3,8 @@
   "include": [
     "local.ts",
     "e2b-rivet.ts",
+    "e2b-live-fixture.ts",
+    "e2b-managed-sessions.ts",
     "local-echo.ts",
     "private-image.ts",
     "contract*.ts",

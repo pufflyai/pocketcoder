@@ -68,11 +68,11 @@ function completion(body: ChatRequest): {
   delta: Record<string, unknown>;
   finishReason: "stop" | "tool_calls";
 } {
-  if (lastUserPrompt(body) === "Repeat the earlier diagnostic token.") {
-    const previous = body.messages
-      ?.filter((m) => m.role === "assistant")
-      .map((m) => textOf(m.content))
-      .findLast((text) => /^pocketcoder-doctor-[\da-f-]+$/.test(text));
+  if (lastUserPrompt(body).endsWith("Repeat the earlier diagnostic token.")) {
+    // Pi keeps earlier turns as messages; Rivet seeds them as text into a fresh process's first prompt.
+    const previous = (body.messages ?? [])
+      .flatMap((m) => textOf(m.content).match(/pocketcoder-doctor-[\da-f-]{36}/g) ?? [])
+      .at(-1);
     return { delta: { role: "assistant", content: previous ?? "No earlier context." }, finishReason: "stop" };
   }
   const write = WRITE_PROMPT.exec(lastUserPrompt(body).split("\n\nAttached files")[0] ?? "");
