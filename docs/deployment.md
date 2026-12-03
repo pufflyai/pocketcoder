@@ -541,7 +541,7 @@ checksum drift stop startup. Schema changes require `bun run db:generate`;
 `bun run db:seed` rebuilds the seed and embedded SQL registry.
 
 `recovery/` holds managed sessions' saved files: one archive per recovery point,
-at most 512 MiB and 100,000 files each, two kept per session. Size the volume for
+at most 512 MiB and 100,000 files each, two kept per open session. Size the volume for
 your active sessions. `pcd backup` does not include these archives. After a
 restore, a session without its archive continues from its history alone until
 its next completed turn saves a new point.

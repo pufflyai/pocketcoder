@@ -80,7 +80,8 @@ newest point, the request also carries a one-use restore grant. The producer
 installs the point only when the session directory does not exist yet. Its
 history seed then ends at the restored turn, so the agent's memory matches its
 files. The controller keeps the two newest points of each session. It deletes
-older points, and points whose turn never completed once their grant expires.
+older points, points whose turn never completed once their grant expires, and
+every point of a closed session.
 
 Each credential slot has a separate session lease and install acknowledgement.
 A session dispatches credentialed work only while ready. Every delivery is a

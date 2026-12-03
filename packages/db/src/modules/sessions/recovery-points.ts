@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExecutionRecord, managed } from "@pstdio/pocketcoder-contracts";
 import type { ManagedRecoveryPointStore } from "@pstdio/pocketcoder-runtime-contracts";
-import { and, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, isNotNull, lt, or } from "drizzle-orm";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { operationAdapterCapabilities } from "../workspaces/execution-validation";
 
@@ -114,6 +114,17 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
       return row ? point(row) : null;
     },
     async sweep(at) {
+      const sessions = tables.managedSessions;
+      const closed = db
+        .select({ sessionId: sessions.sessionId })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.principalId, points.principalId),
+            eq(sessions.sessionId, points.sessionId),
+            isNotNull(sessions.close),
+          ),
+        );
       return db
         .select({ id: points.id, archiveName: points.archiveName })
         .from(points)
@@ -121,6 +132,8 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
           or(
             eq(points.state, "retired"),
             and(inArray(points.state, ["granted", "uploaded"]), lt(points.grantExpiresAt, at)),
+            // A closed session never resumes. Checking here also covers a turn that commits after close.
+            exists(closed),
           ),
         );
     },

@@ -121,6 +121,12 @@ test("a grant opens one upload and expires; old points are retired past retentio
     // The newest point and the one before it stay; the oldest is retired.
     expect((await points.latest(f.principal.id, f.sessionId))?.id).toBe(committed[2]?.grant.id);
     expect((await points.sweep(new Date())).map((row) => row.id)).toEqual([a.grant.id]);
+
+    // A closed session cannot resume, so none of its points are kept.
+    await f.store.managed.sessions.close(f.keyId, f.sessionId, new Date());
+    expect((await points.sweep(new Date())).map((row) => row.id).sort()).toEqual(
+      committed.map((sent) => sent.grant.id).sort(),
+    );
   } finally {
     await f.dispose();
   }
