@@ -22,6 +22,7 @@ import type { InputStorage } from "../attachments/input-storage";
 import { prepareExecutionInputs } from "../control-channel/execution-inputs";
 import type { Hub } from "../control-channel/hub";
 import { finalizeServiceExecution } from "./execution-finalization";
+import type { RecoveryArchives } from "../sessions/recovery-archives";
 import type { LiveTurns } from "./live-turns";
 
 function refusalMessage(status: number, body: string | undefined) {
@@ -41,6 +42,7 @@ export function conversationTransport(deps: {
   driver: Pick<WorkspaceDriver, "publishInputs" | "releaseInputProjection">;
   readCapacity?: ReadStorageCapacity;
   sessionSeedBytes?: number;
+  recovery?: RecoveryArchives;
 }): ExecutionTransport {
   async function call(
     record: ExecutionRecord,
@@ -154,7 +156,13 @@ export function conversationTransport(deps: {
         if (current?.finalizationBasis === "never_sent") await finalizeServiceExecution(deps, current, workspace);
         return;
       }
-      const seed = await deps.store.managed.requests.historySeed(record, workspace, deps.sessionSeedBytes);
+      const grants = (await deps.recovery?.grants(record, workspace)) ?? {};
+      const seed = await deps.store.managed.requests.historySeed(
+        record,
+        workspace,
+        deps.sessionSeedBytes,
+        grants.restoredTurnId,
+      );
       const reply = await call(record, workspace, "accept", {
         ...executionAcceptEnvelope(
           record.acceptance,
@@ -167,6 +175,8 @@ export function conversationTransport(deps: {
           record.requestInputIds,
         ),
         ...(seed?.messages.length ? { priorMessages: seed.messages } : {}),
+        ...(grants.recovery ? { recovery: grants.recovery } : {}),
+        ...(grants.restore ? { restore: grants.restore } : {}),
       });
       if ((await observe(record, workspace, reply)) === "absent")
         throw new ApiError("relay.upstream_error", "Producer did not accept the operation.");
