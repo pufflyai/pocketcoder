@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -64,6 +64,9 @@ export function recoveryArchives(deps: { store: Store; directory: string; agentU
       const identity = record.conversationIdentity;
       const latest = identity && (await points.latest(record.acceptance.callerPrincipalId, identity.conversation_id));
       if (!latest?.archiveDigest || latest.workspaceId === workspace.id) return { recovery };
+      // A data folder restored from an older backup can lack the archive. The session then
+      // continues from its full history instead of failing every turn.
+      if (!latest.archiveName || !existsSync(join(folder, latest.archiveName))) return { recovery };
       const restoreToken = randomBytes(32).toString("base64url");
       await points.grantRestore(latest.id, digest(restoreToken), expires);
       const restore: RecoveryRestoreGrant = {

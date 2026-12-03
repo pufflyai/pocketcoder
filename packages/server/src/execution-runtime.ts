@@ -6,7 +6,13 @@ import { processTransport } from "./control-channel/process-dispatch";
 import { conversationTransport, executionTransport } from "./conversations/execution-transport";
 import type { LiveTurns } from "./conversations/live-turns";
 import type { Readiness } from "./observability/health";
-import type { RecoveryArchives } from "./sessions/recovery-archives";
+import { type RecoveryArchives, recoveryArchives } from "./sessions/recovery-archives";
+
+// Managed sessions' recovery archives live in the controller's data folder when it has one.
+export function composeRecoveryArchives(deps: BuildDeps) {
+  if (!deps.recoveryDir) return undefined;
+  return recoveryArchives({ store: deps.store, directory: deps.recoveryDir, agentUrl: deps.workspaceServerUrl });
+}
 
 export function composeExecutionDispatcher(
   deps: BuildDeps & { readiness: Readiness },

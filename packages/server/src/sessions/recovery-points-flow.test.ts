@@ -137,6 +137,30 @@ test("a saved turn restores on replacement compute with history through that tur
     expect(`sha256:${createHash("sha256").update(bytes).digest("hex")}`).toBe(archiveDigest);
     expect((await read("wrong-token")).status).toBe(401);
 
+    // Without A's archive, as after restoring a data folder from an older backup, the next
+    // request skips the restore and carries the full history instead.
+    producer.complete(c.requestId, "done C");
+    for (let i = 0; i < 3; i++) {
+      await replacement.dispatcher.tick();
+      await replacement.dispatcher.drain();
+    }
+    await rm(join(directory, "recovery-points"), { recursive: true, force: true });
+    await m.submit(sessionId, "run D");
+    for (let i = 0; i < 3; i++) {
+      await replacement.dispatcher.tick();
+      await replacement.dispatcher.drain();
+    }
+    const [d] = producer.sent("run D");
+    expect(d?.restore).toBeUndefined();
+    expect(d?.priorMessages?.map((message) => message.content)).toEqual([
+      "run A",
+      "done A",
+      "run B",
+      "done B",
+      "run C",
+      "done C",
+    ]);
+
     // B's grant never produced a point; once it expires the sweep forgets it. A stays.
     const later = recoveryArchives({
       store: m.f.store,
