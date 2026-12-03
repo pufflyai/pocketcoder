@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { PocketCoderClient, TERMINAL_WORKSPACE_STATES } from "@pstdio/pocketcoder-sdk";
 import { NotFoundError, Sandbox } from "e2b";
 import { startFakePiGateway } from "../harnesses/pi/fake-gateway";
 import { localInputEnvironment } from "../local/input-environment";
@@ -11,10 +12,8 @@ import { startLeaseGateway } from "../local/lease-gateway";
 import { LOCAL_PI_PRINCIPAL_SCOPES } from "../local/options";
 import { imageSessionTemplate } from "../local/session-template";
 import { bootstrapExampleOwner, issueExampleAccess } from "./administration";
-import { createHarnessWorkspace } from "./contract";
 import { responseText } from "./contract-messages";
 import { command, flag, freePort, waitFor } from "./local-process";
-import { exampleSession } from "./session";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const image = flag("--image");
@@ -35,7 +34,6 @@ const hostBearer = randomBytes(24).toString("base64url");
 const model = startFakePiGateway(hostBearer);
 const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer: hostBearer });
 let server: ReturnType<typeof Bun.spawn> | undefined;
-let workspace: Awaited<ReturnType<typeof createHarnessWorkspace>> | undefined;
 
 async function rivetTemplate() {
   await command(["docker", "pull", "--quiet", image as string], { quiet: true });
@@ -127,6 +125,31 @@ async function gone(sandboxId: string) {
   }
 }
 
+async function cli(args: string[], baseUrl: string, key: string) {
+  const env = { POCKETCODER_URL: baseUrl, POCKETCODER_KEY: key };
+  return command(["bun", "packages/cli/src/index.ts", ...args], { env, quiet: true });
+}
+
+async function agentTurn(client: PocketCoderClient, workspaceId: string, message: string) {
+  const conversationId = randomUUID();
+  const accepted = await client.workspaceRequests.submit(workspaceId, {
+    requestId: randomUUID(),
+    conversationId,
+    message,
+    files: [],
+  });
+  const { requestId } = accepted.acceptance.execution;
+  await waitFor(
+    async () => Boolean((await client.workspaceRequests.get(workspaceId, requestId, conversationId)).finalizedAt),
+    600_000,
+    "Rivet/Pi turn",
+  );
+  const { items } = await client.conversations.read(workspaceId, conversationId, { limit: 200 });
+  return responseText(items, 0);
+}
+
+let client: PocketCoderClient | undefined;
+let workspaceId: string | undefined;
 try {
   const template = await rivetTemplate();
   const build = await command(["bun", "run", "--cwd", "packages/drivers", "template:e2b", template.path], {
@@ -135,24 +158,42 @@ try {
   });
   const alias = build.stdout.split("\n").at(-1);
   const { baseUrl, key } = await startController(template.directory);
-  workspace = await createHarnessWorkspace({ baseUrl, key, template: "rivet-pi", readyTimeoutMs: 300_000 });
-  const { workspaceId } = workspace;
-  const pager = Sandbox.list({
+  // The CLI's doctor runs its own probe workspace and correlated turn on E2B.
+  const doctor = await cli(["doctor", "--template", "rivet-pi", "--turn-timeout-seconds", "300"], baseUrl, key);
+  if (!doctor.stdout.includes("doctor: ok")) throw new Error(`doctor did not pass:\n${doctor.stdout}`);
+  client = new PocketCoderClient({ baseUrl, apiKey: key });
+  const startedAt = Date.now();
+  const created = await client.workspaces.create({
+    externalId: `e2b-live-${runId}`,
+    templateName: "rivet-pi",
+    launchInput: { example: "e2b-live-check" },
+  });
+  workspaceId = created.id;
+  await client.workspaces.waitForReady(created, 300_000);
+  const readyInMs = Date.now() - startedAt;
+  const [vm] = await Sandbox.list({
     ...connection,
     query: { metadata: { "pocketcoder-workspace-id": workspaceId } },
-  });
-  const [vm] = await pager.nextItems();
+  }).nextItems();
   if (!vm) throw new Error("E2B has no VM for the new workspace");
   const marker = `PC-212-${randomUUID()}`;
-  const chat = exampleSession(workspace.request, workspaceId);
-  await chat.wait(await chat.send(`Write pc212.txt containing: ${marker}`), 600_000);
-  const reply = responseText(await chat.messages(), 0);
+  const reply = await agentTurn(client, workspaceId, `Write pc212.txt containing: ${marker}`);
   const sandbox = await Sandbox.connect(vm.sandboxId, { ...connection, timeoutMs: 60_000 });
   const file = await sandbox.commands.run("docker exec pocketcoder-workspace cat /workspace/pc212.txt", {
     user: "root",
   });
   if (file.stdout.trim() !== marker) throw new Error(`Agent file has ${JSON.stringify(file.stdout)}`);
-  const terminalState = await workspace.cancel();
+  await cli(["workspaces", "cancel", "--id", workspaceId], baseUrl, key);
+  let terminalState = "";
+  await waitFor(
+    async () => {
+      const { state } = await (client as PocketCoderClient).workspaces.get(workspaceId as string);
+      terminalState = state;
+      return TERMINAL_WORKSPACE_STATES.has(state);
+    },
+    120_000,
+    "workspace cancel",
+  );
   await waitFor(() => gone(vm.sandboxId), 120_000, "E2B VM termination");
   const revision = (await command(["git", "rev-parse", "HEAD"], { quiet: true })).stdout;
   console.log(
@@ -160,9 +201,10 @@ try {
       {
         revision,
         template: alias,
+        doctor: doctor.stdout.split("\n").find((line) => line.includes("doctor: ok")),
         workspaceId,
         sandboxId: vm.sandboxId,
-        readyInMs: workspace.readyInMs,
+        readyInMs,
         reply,
         file: file.stdout.trim(),
         terminalState,
@@ -174,11 +216,10 @@ try {
   );
 } catch (error) {
   // The VM is gone after a failure, so its service output survives only in the controller.
-  const logs = await workspace
-    ?.request(`/v1/workspaces/${workspace.workspaceId}/logs`)
-    .then((response) => response.text())
-    .catch(() => "");
-  if (logs) console.log(`workspace logs: ${logs}`);
+  if (client && workspaceId) {
+    const logs = await client.logs.list(workspaceId, { limit: 200 }).catch(() => undefined);
+    for (const chunk of logs?.items ?? []) process.stdout.write(`[workspace ${chunk.stream}] ${chunk.content}`);
+  }
   throw error;
 } finally {
   server?.kill("SIGTERM");
