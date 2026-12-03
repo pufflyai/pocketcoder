@@ -2,8 +2,7 @@
 // controller restarts while its E2B VM stays alive. See e2b-live-fixture.ts for the host it needs.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { type managed, PocketCoderClient, PocketCoderError } from "@pstdio/pocketcoder-sdk";
-import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
+import { PocketCoderError } from "@pstdio/pocketcoder-sdk";
 import { PI_INTERRUPT_PROMPT } from "../harnesses/pi/fake-gateway";
 import { e2bLiveFixture } from "./e2b-live-fixture";
 import { waitFor } from "./local-process";
@@ -18,26 +17,7 @@ try {
   const template = await live.rivetTemplate();
   const { keyFile, principalsFile } = await live.consumerPrincipals(template.name);
   const controller = await live.startController(template.directory, { POCKETCODER_PRINCIPALS_FILE: principalsFile });
-  const api = new PocketCoderClient({ baseUrl: controller.baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
-  const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
-  async function settled(sessionId: string, requestId: string, label: string) {
-    let current: managed.Request | undefined;
-    await waitFor(
-      async () => {
-        current = await api.requests.get(sessionId, requestId);
-        return current.state === "terminal" && current.collection.state === "settled";
-      },
-      300_000,
-      label,
-    );
-    return current as managed.Request;
-  }
-  async function completed(sessionId: string, message: string, label: string, requestId?: string) {
-    const accepted = await consumer.ask("user", sessionId, message, { requestId });
-    const done = await settled(sessionId, accepted.requestId, label);
-    assert.equal(done.outcome, "completed", `${label}: ${JSON.stringify(done)}`);
-    return done;
-  }
+  const { api, consumer, settled, completed } = await live.managedClient(controller.baseUrl, keyFile);
   const vmIds = async () => (await live.vms()).map((vm) => vm.sandboxId);
 
   // A completed turn, then a controller restart with the VM alive. The next turn has the context.
