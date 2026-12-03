@@ -20,6 +20,8 @@ E2B's proxy requires a traffic token for every request.
 - A self-hosted E2B installation on x86_64 KVM workers, with its control API and
   sandbox proxy reachable from the controller. The reference is
   [E2B Embed](https://github.com/e2b-dev/runtime/tree/825e7fa31d93a64fc0b2456caa6c69d4c0ce1d47/embed).
+  To spread sandboxes over several workers, and resume a paused sandbox on
+  another worker, see [E2B on several Kubernetes workers](../deploy/e2b-kubernetes/README.md).
 - The team API key from that installation in a file only the controller can read.
 - The controller's agent listener on an origin that the VMs can reach. Keep it on
   the private network that also carries E2B traffic, as with the Kubernetes
