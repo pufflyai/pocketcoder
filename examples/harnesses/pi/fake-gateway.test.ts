@@ -65,8 +65,10 @@ describe("Pi E2E fake model gateway", () => {
       });
       return ((await response.json()) as { choices: { message: Record<string, unknown> }[] }).choices[0]?.message;
     };
-    const command = (message: Record<string, unknown> | undefined) =>
-      JSON.parse((message?.tool_calls as { function: { arguments: string } }[])[0]?.function.arguments ?? "{}");
+    const command = (message: Record<string, unknown> | undefined) => {
+      const calls = (message?.tool_calls ?? []) as { function: { arguments: string } }[];
+      return JSON.parse(calls[0]?.function.arguments ?? "{}");
+    };
     expect(command(await step([user]))).toEqual({ path: "/workspace/report.txt", content: "quarterly numbers" });
     expect(command(await step([user, { role: "tool", content: "written" }]))).toEqual({
       command: "pocketcoder-supervisor session publish-file --file /workspace/report.txt --media-type text/plain",
