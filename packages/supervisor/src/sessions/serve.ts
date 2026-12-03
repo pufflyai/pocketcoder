@@ -65,6 +65,8 @@ export async function sessionResponse(producer: SessionProducer, request: Reques
             priorMessages: z.array(PriorMessageSchema).optional(),
             requestInputIds: z.array(z.uuid()).optional(),
             publicationPolicy: z.unknown().optional(),
+            recovery: z.unknown().optional(),
+            restore: z.unknown().optional(),
           })
           .parse(body),
       ),

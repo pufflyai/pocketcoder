@@ -73,7 +73,8 @@ function publishCompletion(body: ChatRequest, name: string, text: string) {
   const messages = body.messages ?? [];
   const done = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1);
   const results = done.filter((message) => message.role === "tool").length;
-  const path = `/workspace/${name}`;
+  // Relative to the agent's working directory, which holds the session's files.
+  const path = name;
   if (results === 0) return toolCall("call_write_output", "write", { path, content: text });
   if (results === 1)
     return toolCall("call_publish_output", "bash", {
@@ -86,8 +87,9 @@ function writeCompletion(body: ChatRequest, name: string, text: string) {
   if (hasToolResult(body))
     return { delta: { role: "assistant", content: `Saved ${name}` }, finishReason: "stop" as const };
   const system = body.messages?.find((message) => message.role === "system" || message.role === "developer");
-  const directory = OUTPUT_DIR.exec(textOf(system?.content))?.[1] ?? "/workspace";
-  const call = { name: "write", arguments: JSON.stringify({ path: `${directory}/${name}`, content: text }) };
+  const directory = OUTPUT_DIR.exec(textOf(system?.content))?.[1];
+  const path = directory ? `${directory}/${name}` : name;
+  const call = { name: "write", arguments: JSON.stringify({ path, content: text }) };
   return {
     delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_write_output", type: "function", function: call }] },
     finishReason: "tool_calls" as const,
@@ -113,7 +115,7 @@ function completion(body: ChatRequest): {
     const [, line, file, seconds] = append;
     if (hasToolResult(body)) return { delta: { role: "assistant", content: `Appended ${line}` }, finishReason: "stop" };
     return toolCall("call_append_line", "bash", {
-      command: `sleep ${seconds} && echo ${line} >> /workspace/${file}`,
+      command: `sleep ${seconds} && echo ${line} >> ${file}`,
       timeout: 120,
     });
   }

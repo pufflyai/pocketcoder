@@ -76,7 +76,7 @@ try {
   const again = await consumer.ask("user", a.sessionId, append, { requestId: appendId });
   assert.equal(again.turnId, appended.turnId);
   assert.equal((await settled(a.sessionId, appendId, "append retry")).outcome, appended.outcome);
-  const ledger = (await live.readFile(vm as string, "/workspace/ledger.txt")).trim().split("\n");
+  const ledger = (await live.readFile(vm as string, `/workspace/${a.sessionId}/ledger.txt`)).trim().split("\n");
   assert.deepEqual(ledger, [line], "the command ran exactly once");
   const asked = live.modelRequests.filter((body) => JSON.stringify(body).includes(`echo ${line}`)).length;
   evidence.sideEffect = { outcome: appended.outcome, ledgerLines: ledger.length, modelRoundsAfterCommand: asked };
