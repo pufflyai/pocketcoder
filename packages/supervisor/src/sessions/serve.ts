@@ -7,6 +7,7 @@ import { z } from "zod";
 import { echoRunner } from "./echo";
 import { piRunner } from "./pi";
 import { SessionProducer } from "./producer";
+import { rivetRunner } from "./rivet";
 
 const Target = z.object({ execution: WorkloadExecutionReferenceSchema, fingerprint: z.string().optional() });
 
@@ -15,14 +16,13 @@ export function serveSessions(args: string[]) {
   const command = separator < 0 ? [] : args.slice(separator + 1);
   const options = separator < 0 ? args : args.slice(0, separator);
   const adapter = options[0];
-  if (adapter !== "echo" && adapter !== "pi") throw new Error("session serve requires echo or pi");
+  if (adapter !== "echo" && adapter !== "pi" && adapter !== "rivet")
+    throw new Error("session serve requires echo, pi, or rivet");
   if (adapter === "pi" && !command.length) throw new Error("Pi requires its native RPC command after --");
   const directory = process.env.POCKETCODER_SESSION_DIRECTORY ?? "/tmp/pocketcoder-sessions";
-  const producer = new SessionProducer(
-    `${directory}/requests`,
-    adapter === "echo" ? echoRunner : piRunner(command, `${directory}/pi`),
-    publishMessage,
-  );
+  const rivet = adapter === "rivet" ? rivetRunner(`${directory}/rivet`) : undefined;
+  const runner = rivet?.run ?? (adapter === "echo" ? echoRunner : piRunner(command, `${directory}/pi`));
+  const producer = new SessionProducer(`${directory}/requests`, runner, publishMessage);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: Number(process.env.POCKETCODER_SESSION_PORT ?? 3284),
@@ -37,6 +37,7 @@ export function serveSessions(args: string[]) {
   });
   const shutdown = async () => {
     await producer.shutdown();
+    await rivet?.close();
     await server.stop(true);
   };
   process.once("SIGTERM", () => void shutdown());

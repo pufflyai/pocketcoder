@@ -1,0 +1,6 @@
+**
+!examples/harnesses/pi/starter/package.json
+!examples/harnesses/pi/starter/bun.lock
+!deploy/image/dist/index.js
+!deploy/image/write-session-image.ts
+!deploy/image/quiesce.ts
