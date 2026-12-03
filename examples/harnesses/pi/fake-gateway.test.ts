@@ -29,6 +29,74 @@ describe("Pi E2E fake model gateway", () => {
     });
   });
 
+  // Rivet replays the controller's history as text in the first prompt of a fresh agent process.
+  test("repeats the earlier token from history seeded into the prompt", async () => {
+    gateway = startFakePiGateway("test-bearer");
+    const token = `pocketcoder-doctor-${crypto.randomUUID()}`;
+    const seeded = `Previous conversation:\n${JSON.stringify([{ role: "assistant", content: token }])}\n\nNew message:\nRepeat the earlier diagnostic token.`;
+    const response = await fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-bearer", "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: seeded }] }),
+    });
+    expect(await response.json()).toMatchObject({ choices: [{ message: { content: token } }] });
+  });
+
+  test("answers the new message after a seeded history and without appended instructions", async () => {
+    gateway = startFakePiGateway("test-bearer");
+    const token = `pocketcoder-doctor-${crypto.randomUUID()}`;
+    const seeded = `Previous conversation:\n[]\n\nNew message:\nReply with exactly this diagnostic token: ${token}\n\nTo return a generated file, run: pocketcoder-supervisor session publish-file\nRead the attached files at these read-only paths:\n/run/x`;
+    const response = await fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-bearer", "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: seeded }] }),
+    });
+    expect(await response.json()).toMatchObject({ choices: [{ message: { content: token } }] });
+  });
+
+  test("writes, then publishes a generated file, then reports it", async () => {
+    gateway = startFakePiGateway("test-bearer");
+    const user = { role: "user", content: "Publish report.txt containing: quarterly numbers" };
+    const step = async (messages: unknown[]) => {
+      const response = await fetch(`http://127.0.0.1:${gateway?.port}/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: "Bearer test-bearer", "content-type": "application/json" },
+        body: JSON.stringify({ messages }),
+      });
+      return ((await response.json()) as { choices: { message: Record<string, unknown> }[] }).choices[0]?.message;
+    };
+    const command = (message: Record<string, unknown> | undefined) => {
+      const calls = (message?.tool_calls ?? []) as { function: { arguments: string } }[];
+      return JSON.parse(calls[0]?.function.arguments ?? "{}");
+    };
+    expect(command(await step([user]))).toEqual({ path: "/workspace/report.txt", content: "quarterly numbers" });
+    expect(command(await step([user, { role: "tool", content: "written" }]))).toEqual({
+      command: "pocketcoder-supervisor session publish-file --file /workspace/report.txt --media-type text/plain",
+    });
+    const done = await step([user, { role: "tool", content: "written" }, { role: "tool", content: "staged" }]);
+    expect(done).toMatchObject({ content: "Published report.txt" });
+  });
+
+  test("appends one ledger line after a delay with one shell command, then reports it", async () => {
+    gateway = startFakePiGateway("test-bearer");
+    const user = { role: "user", content: "Append line-1 to ledger.txt after 20 seconds" };
+    const step = async (messages: unknown[]) => {
+      const response = await fetch(`http://127.0.0.1:${gateway?.port}/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: "Bearer test-bearer", "content-type": "application/json" },
+        body: JSON.stringify({ messages }),
+      });
+      return ((await response.json()) as { choices: { message: Record<string, unknown> }[] }).choices[0]?.message;
+    };
+    const first = (await step([user]))?.tool_calls as { function: { name: string; arguments: string } }[];
+    expect(first[0]?.function.name).toBe("bash");
+    expect(JSON.parse(first[0]?.function.arguments ?? "{}")).toEqual({
+      command: "sleep 20 && echo line-1 >> /workspace/ledger.txt",
+      timeout: 120,
+    });
+    expect(await step([user, { role: "tool", content: "" }])).toMatchObject({ content: "Appended line-1" });
+  });
+
   test("asks Pi to read the fixture, then returns its contents", async () => {
     gateway = startFakePiGateway("test-bearer");
     const first = await fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, {

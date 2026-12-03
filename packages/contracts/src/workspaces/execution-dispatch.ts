@@ -18,6 +18,8 @@ export const ExecutionPhaseSchema = z.enum([
 export type ExecutionPhase = z.infer<typeof ExecutionPhaseSchema>;
 export const ExecutionRecordSchema = z.strictObject({
   acceptance: WorkloadAcceptanceSchema,
+  // Written by earlier controllers, which stored the seed with the request. Kept readable so their
+  // unsettled requests still settle after an upgrade; the seed is now built on each send.
   priorMessages: z.array(PriorMessageSchema).optional(),
   requestInputIds: z.array(z.uuid()).optional(),
   conversationIdentity: ConversationRequestIdentitySchema.nullable(),

@@ -57,6 +57,17 @@ export interface ManagedRequestStore {
   get(keyId: string, sessionId: string, requestId: string): Promise<managed.Request>;
   cancel(keyId: string, sessionId: string, requestId: string, at: Date): Promise<ManagedStopResult>;
   prepare(at: Date, seedBytes?: number): Promise<void>;
+  // The committed history sent with a managed request, for an agent that starts without its own
+  // memory. Null when the request is not managed or its adapter takes no history seed.
+  historySeed(
+    record: import("@pstdio/pocketcoder-contracts").ExecutionRecord,
+    workspace: import("./workspaces").WorkspaceRow,
+    maxBytes?: number,
+  ): Promise<{
+    messages: import("@pstdio/pocketcoder-contracts").PriorMessage[];
+    trimmed: boolean;
+    position: number;
+  } | null>;
 }
 export interface ManagedFileStore {
   register(

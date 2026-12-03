@@ -99,11 +99,10 @@ export async function prepareManagedRequests(context: DatabaseContext, at: Date,
           true,
         );
         await pinExecutionInputs(context, tx, acceptance, at);
-        const seed = await firstTurnSeed(context, tx, rows, current, workspace.id, capabilities, seedBytes);
+        const trimmed = await firstTurnTrimmed(context, tx, rows, current, workspace.id, capabilities, seedBytes);
         const execution: ExecutionRecord = {
           acceptance,
           requestInputIds: current.managed.input.attachments,
-          ...(seed ? { priorMessages: seed.messages } : {}),
           conversationIdentity: current.identity,
           outcome: null,
           acceptedAt: current.acceptedAt.toISOString(),
@@ -124,7 +123,7 @@ export async function prepareManagedRequests(context: DatabaseContext, at: Date,
             state: "waiting",
             outcome: null,
             endedAt: null,
-            reasonCode: seed?.trimmed ? "context_trimmed" : null,
+            reasonCode: trimmed ? "context_trimmed" : null,
           },
         });
       })
@@ -208,7 +207,9 @@ export async function expireRequest(
   );
 }
 
-async function firstTurnSeed(
+// The seed itself is built when the request is sent (see managedHistorySeed). The request
+// reports trimming once, on the session's first turn on this compute, where context is rebuilt.
+async function firstTurnTrimmed(
   context: DatabaseContext,
   tx: Transaction,
   rows: DatabaseContext["tables"]["conversationRequests"]["$inferSelect"][],
@@ -217,7 +218,7 @@ async function firstTurnSeed(
   capabilities: readonly string[],
   seedBytes: number,
 ) {
-  if (!capabilities.includes("history-seed")) return null;
+  if (!capabilities.includes("history-seed")) return false;
   const hasRun = rows.some(
     (q) =>
       q.principalId === current.principalId &&
@@ -226,7 +227,8 @@ async function firstTurnSeed(
       q.execution?.acceptance.execution.workspaceId === workspaceId &&
       q.execution.producerSendClaimedAt,
   );
-  return hasRun ? null : sessionHistorySeed(context, tx, current.principalId, current.conversationId, seedBytes);
+  if (hasRun) return false;
+  return (await sessionHistorySeed(context, tx, current.principalId, current.conversationId, seedBytes)).trimmed;
 }
 
 async function pendingRequest(context: DatabaseContext, tx: Transaction, key: SQL | undefined) {

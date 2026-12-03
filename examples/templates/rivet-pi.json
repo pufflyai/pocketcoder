@@ -1,0 +1,149 @@
+{
+  "apiVersion": "pocketcoder.dev/v1",
+  "kind": "Template",
+  "metadata": {
+    "name": "rivet-pi",
+    "description": "Pi through Rivet Sandbox Agent"
+  },
+  "spec": {
+    "version": "1.0.0",
+    "image": "example.invalid/pocketcoder-rivet@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "runtime": {
+      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "protocol": "pocketcoder.workload/v1"
+    },
+    "profile": "service",
+    "adapters": {
+      "session": {
+        "kind": "service",
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "protocol": "pocketcoder.execution/v1",
+        "env": {},
+        "service": "session"
+      }
+    },
+    "operations": {
+      "message": {
+        "adapter": "session",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": ["message"],
+          "additionalProperties": false
+        },
+        "requiredCapabilities": [
+          "request-lookup",
+          "deduplicated-accept",
+          "targeted-cancel",
+          "immutable-inputs",
+          "history-seed"
+        ],
+        "outputRoots": ["/workspace"]
+      }
+    },
+    "services": {
+      "session": {
+        "baseUrl": "http://127.0.0.1:3284",
+        "required": true,
+        "healthPath": "/healthz",
+        "routes": [
+          {
+            "method": "POST",
+            "path": "/executions/accept",
+            "query": [],
+            "responseMode": "buffered",
+            "maxRequestBytes": 1048576,
+            "maxResponseBytes": 8388608,
+            "deadlineSeconds": 30
+          },
+          {
+            "method": "POST",
+            "path": "/executions/lookup",
+            "query": [],
+            "responseMode": "buffered",
+            "maxRequestBytes": 1048576,
+            "maxResponseBytes": 8388608,
+            "deadlineSeconds": 30
+          },
+          {
+            "method": "POST",
+            "path": "/executions/cancel",
+            "query": [],
+            "responseMode": "buffered",
+            "maxRequestBytes": 1048576,
+            "maxResponseBytes": 8388608,
+            "deadlineSeconds": 30
+          },
+          {
+            "method": "POST",
+            "path": "/executions/ack",
+            "query": [],
+            "responseMode": "buffered",
+            "maxRequestBytes": 1048576,
+            "maxResponseBytes": 8388608,
+            "deadlineSeconds": 30
+          }
+        ],
+        "process": {
+          "command": ["/usr/local/bin/bun", "/opt/pocketcoder/supervisor.js", "session", "serve", "rivet"],
+          "env": {
+            "RIVET_AGENT": "pi",
+            "RIVET_MODEL": "replace-with-your-model",
+            "RIVET_PI_GATEWAY_URL": "https://gateway.example.invalid/v1",
+            "RIVET_PI_BEARER_FILE": "credentialSlot:model-gateway",
+            "POCKETCODER_SESSION_DIRECTORY": "/tmp/pocketcoder-sessions"
+          }
+        }
+      }
+    },
+    "previews": {},
+    "credentialSlots": {
+      "model-gateway": {
+        "policyRef": "model-gateway",
+        "policyVersion": "1",
+        "binding": "fixed-scope",
+        "delivery": "workspace-expiring-file",
+        "maxLeaseSeconds": 600
+      }
+    },
+    "resources": {
+      "cpu": "2",
+      "memory": "2Gi"
+    },
+    "network": {
+      "mode": "restricted",
+      "allow": [
+        {
+          "domain": "gateway.example.invalid",
+          "ports": [443]
+        }
+      ]
+    },
+    "security": {
+      "uid": 10001,
+      "gid": 10001,
+      "readOnlyRoot": true,
+      "writableMemoryPaths": ["/tmp", "/workspace", "/home/agent"],
+      "dropCapabilities": ["ALL"],
+      "allowPrivilegeEscalation": false,
+      "seccomp": "RuntimeDefault"
+    },
+    "lifecycle": { "timeouts": { "start": "3m", "maxAge": "30m" } },
+    "limits": {
+      "deadlineSeconds": 1800,
+      "finalizationSeconds": 30,
+      "inputFileBytes": 16777216,
+      "stagedInputBytes": 67108864,
+      "inputFiles": 100,
+      "inFlightTransfers": 2,
+      "exportBytes": 16777216,
+      "exportFiles": 100,
+      "unreferencedInputRetentionSeconds": 3600,
+      "exportRetentionSeconds": 86400
+    }
+  }
+}
