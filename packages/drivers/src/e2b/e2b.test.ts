@@ -53,7 +53,7 @@ async function rivetLaunch(): Promise<WorkspaceLaunch> {
 
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
 // A failed build leaves its alias behind without the "default" tag that a finished build gets.
-function fakeE2bApi(build: "missing" | "failed" | "built") {
+function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
   const creates: Record<string, unknown>[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -71,7 +71,7 @@ function fakeE2bApi(build: "missing" | "failed" | "built") {
       }
       if (request.method === "POST" && path === "/v2/sandboxes") {
         creates.push((await request.json()) as Record<string, unknown>);
-        return Response.json({ code: 507, message: "Test provider is full" }, { status: 507 });
+        return Response.json({ code: createStatus, message: "Test provider refused" }, { status: createStatus });
       }
       return new Response(null, { status: 404 });
     },
@@ -119,7 +119,7 @@ test("E2B keeps a restricted workspace private and limits its VM egress to the c
       inputs: inputs(root),
     });
     const launch = await rivetLaunch();
-    await expect(driver.create(launch)).rejects.toThrow("Test provider is full");
+    await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
     expect(api.creates).toHaveLength(1);
     expect(api.creates[0]).toMatchObject({
       templateID: expect.stringMatching(/^pocketcoder-[0-9a-f]{20}$/),
@@ -179,6 +179,28 @@ test("E2B refuses to stop a foreign workspace and distinguishes a provider error
     await expect(driver.inspectState(ref)).rejects.toThrow("Test provider status");
   } finally {
     await server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("E2B reports a create the API refuses outright as never submitted", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      egressImage,
+      egressSigningKey: "signing",
+      inputs: inputs(root),
+    });
+    const launched = driver.create(await rivetLaunch());
+    await expect(launched).rejects.toBeInstanceOf(ProviderNotSubmittedError);
+    await expect(launched).rejects.toThrow("Test provider refused");
+  } finally {
+    await api.server.stop(true);
     await rm(root, { recursive: true, force: true });
   }
 });

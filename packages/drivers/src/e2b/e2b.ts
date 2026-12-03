@@ -7,7 +7,7 @@ import {
   type WorkspaceDriver,
   type WorkspaceLaunch,
 } from "@pstdio/pocketcoder-runtime-core";
-import { NotFoundError, Sandbox } from "e2b";
+import { AuthenticationError, NotFoundError, Sandbox, SandboxError } from "e2b";
 import type { DockerInputProjectionOptions } from "../docker/docker-inputs";
 import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
@@ -27,6 +27,8 @@ export interface E2bDriverOptions extends EgressDriverOptions {
 }
 
 const SCOPE = "pocketcoder-installation";
+// These replies mean E2B created nothing. Timeouts, conflicts, rate limits and server errors stay uncertain.
+const REFUSED = /^(400|403|404|422): /;
 const WORKSPACE = "pocketcoder-workspace-id";
 const DIGEST = "pocketcoder-template-digest";
 
@@ -66,6 +68,10 @@ export class E2bDriver implements WorkspaceDriver {
         [WORKSPACE]: workspace.id,
         [DIGEST]: workspace.templateDigest,
       },
+    }).catch((error) => {
+      if (error instanceof AuthenticationError || (error instanceof SandboxError && REFUSED.test(error.message)))
+        throw new ProviderNotSubmittedError(error);
+      throw error;
     });
     try {
       const container = await launchWorkload(sandbox, sandboxCommand(sandbox), launch, this.options);
