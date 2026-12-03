@@ -27,6 +27,9 @@ export function rivetRunner(directory: string, env = process.env) {
   const agent = env.RIVET_AGENT ?? "pi";
   const model = env.RIVET_MODEL;
   const cwd = env.RIVET_WORKSPACE ?? "/workspace";
+  // Without it the SDK resolves its CLI package, and Bun would fetch an unpinned build at run time.
+  const binaryPath = env.SANDBOX_AGENT_BIN;
+  if (!binaryPath) throw new Error("Set SANDBOX_AGENT_BIN to the image's pinned sandbox-agent binary.");
   const active = new Map<string, ReturnType<typeof start>>();
   async function start(id: string) {
     const sessionEnv = sessionEnvironment(env, id);
@@ -34,7 +37,7 @@ export function rivetRunner(directory: string, env = process.env) {
     const selection = gateway ? `openai/${model}` : model;
     const sdk = await SandboxAgent.start({
       sandbox: local({
-        binaryPath: env.SANDBOX_AGENT_BIN,
+        binaryPath,
         env: gateway?.env,
       }),
     }).catch(async (error) => {

@@ -18,6 +18,7 @@ COPY deploy/image/write-session-image.ts deploy/image/quiesce.ts /opt/pocketcode
 RUN bun /opt/pocketcoder/write-session-image.ts rivet
 
 ENV HOME=/home/agent \
+    SANDBOX_AGENT_BIN=/usr/local/bin/sandbox-agent \
     SANDBOX_AGENT_LOG_STDOUT=1 \
     XDG_DATA_HOME=/home/sandbox/.local/share \
     PI_ACP_PI_COMMAND=/opt/pi/node_modules/.bin/pi
