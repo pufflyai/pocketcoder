@@ -77,33 +77,6 @@ export async function e2bLiveFixture() {
     return { directory, alias: build.stdout.split("\n").at(-1), name: template.metadata.name };
   }
 
-  // One consumer principal whose "chat" profile shares one VM per owner between two sessions.
-  async function consumerPrincipals(templateName: string) {
-    const keyFile = resolve(tempDir, "consumer.token");
-    const tokenFile = resolve(tempDir, "issuer.token");
-    const principalsFile = resolve(tempDir, "principals.json");
-    await writeFile(tokenFile, lease.config.authorization.replace(/^Bearer /, ""));
-    const principal = {
-      name: "consumer",
-      scopes: ["sessions:read", "sessions:write"],
-      templates: [templateName],
-      key: { target: { kind: "file", path: keyFile } },
-      issuers: {
-        [GATEWAY_POLICY]: { url: lease.config.url, tokenFile, policy: lease.config.policy, revoke: false },
-      },
-      profiles: {
-        chat: {
-          template: templateName,
-          issuer: GATEWAY_POLICY,
-          placement: "shared",
-          limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 2 },
-        },
-      },
-    };
-    await writeFile(principalsFile, JSON.stringify({ principals: [principal] }));
-    return { keyFile, principalsFile };
-  }
-
   // A restart reuses the data directory, keys and ports, as an operator restarting the process would.
   async function startController(templateDir: string, env: Record<string, string> = {}) {
     const pepper = randomBytes(32).toString("base64url");
@@ -193,11 +166,14 @@ export async function e2bLiveFixture() {
 
   return {
     connection,
+    guestFiles: (sandboxId: string) => guestFiles(connection, sandboxId),
+    gatewayAccepts: (credential: string) => gatewayAccepts(lease.url, credential),
     runId,
     tempDir,
     lease,
     modelRequests,
-    consumerPrincipals,
+    consumerPrincipals: (templateName: string, names = ["consumer"], revoke = false) =>
+      writePrincipals(tempDir, lease, templateName, names, revoke),
     rivetTemplate,
     startController,
     managedClient,
@@ -245,4 +221,61 @@ export async function e2bLiveFixture() {
       await rm(tempDir, { recursive: true, force: true });
     },
   };
+}
+
+type E2BConnection = { apiUrl: string; sandboxUrl: string; apiKey: string };
+
+// Everything a guest could keep a credential in: the VM's PocketCoder data, the workspace
+// container's writable paths, and its configuration including the environment.
+async function guestFiles(connection: E2BConnection, sandboxId: string) {
+  const vm = await Sandbox.connect(sandboxId, connection);
+  const files = ["/root/vm.tar", "/root/workspace.tar", "/root/inspect.json"];
+  await vm.commands.run(
+    "tar -cf /root/vm.tar /var/lib/pocketcoder; docker exec pocketcoder-workspace tar -cf - /tmp /workspace /home/agent > /root/workspace.tar; docker inspect pocketcoder-workspace > /root/inspect.json; true",
+    { user: "root" },
+  );
+  const parts = await Promise.all(files.map((file) => vm.files.read(file, { format: "bytes", user: "root" })));
+  await vm.commands.run(`rm -f ${files.join(" ")}`, { user: "root" });
+  return Buffer.concat(parts);
+}
+
+// Whether the model gateway still accepts a leased credential.
+async function gatewayAccepts(gateway: string, credential: string) {
+  const response = await fetch(`${gateway}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: "pocketcoder-test", messages: [{ role: "user", content: "ping" }] }),
+  });
+  await response.body?.cancel();
+  return response.status !== 401;
+}
+
+type Lease = Awaited<ReturnType<typeof startLeaseGateway>>;
+
+// One consumer principal per name, each with its own key file. "chat" shares one VM per owner
+// between two sessions. With revoke, the issuer revokes a lost generation's model leases.
+async function writePrincipals(tempDir: string, lease: Lease, templateName: string, names: string[], revoke: boolean) {
+  const tokenFile = resolve(tempDir, "issuer.token");
+  const principalsFile = resolve(tempDir, "principals.json");
+  await writeFile(tokenFile, lease.config.authorization.replace(/^Bearer /, ""));
+  const keyFiles = Object.fromEntries(names.map((name) => [name, resolve(tempDir, `${name}.token`)]));
+  const principals = names.map((name) => ({
+    name,
+    scopes: ["sessions:read", "sessions:write"],
+    templates: [templateName],
+    key: { target: { kind: "file", path: keyFiles[name] } },
+    issuers: {
+      [GATEWAY_POLICY]: { url: lease.config.url, tokenFile, policy: lease.config.policy, revoke },
+    },
+    profiles: {
+      chat: {
+        template: templateName,
+        issuer: GATEWAY_POLICY,
+        placement: "shared",
+        limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 2 },
+      },
+    },
+  }));
+  await writeFile(principalsFile, JSON.stringify({ principals }));
+  return { keyFile: keyFiles[names[0] as string] as string, keyFiles, principalsFile };
 }

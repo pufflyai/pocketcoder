@@ -117,6 +117,9 @@ export async function startLeaseGateway(options: { upstreamUrl: string; upstream
     config: { url: `https://127.0.0.1:${issuer.port}/leases`, authorization, policy },
     // Every credential issued so far, so a check can prove none of them was persisted.
     credentials: () => [...leases.keys()],
+    // Which session and generation each credential was leased to.
+    leases: () =>
+      [...leases.values()].map(({ credential, sessionId, generation }) => ({ credential, sessionId, generation })),
     async close() {
       leases.clear();
       await Promise.all([server.stop(true), issuer.stop(true)]);
