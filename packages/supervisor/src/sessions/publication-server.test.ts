@@ -28,8 +28,11 @@ test("a conversation's publication endpoint publishes for whichever request is r
   try {
     for (const input of [envelope(), envelope()]) {
       await producer.accept({ ...input, publicationPolicy: { roots: [directory], bytes: 1024, files: 1 } });
-      await producer.quiesce();
-      const snapshot = await producer.lookup(input.acceptance.execution);
+      let snapshot = await producer.lookup(input.acceptance.execution);
+      while (snapshot.phase !== "terminal") {
+        await Bun.sleep(10);
+        snapshot = await producer.lookup(input.acceptance.execution);
+      }
       expect(snapshot).toMatchObject({ phase: "terminal", publication: { complete: true, objects: [{}] } });
     }
     await writeFile(join(directory, "late.txt"), "late");
