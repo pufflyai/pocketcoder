@@ -65,9 +65,13 @@ function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
           ? Response.json({ code: 404, message: "not found" }, { status: 404 })
           : Response.json({ templateID: "template", public: false });
       }
-      if (path.endsWith("/tags")) {
-        const tags = [{ tag: "default", buildID: randomUUID(), createdAt: new Date().toISOString() }];
-        return Response.json(build === "built" ? tags : []);
+      // E2B tags a build when it is requested, so a failed build still has the "default" tag.
+      if (path === "/templates/template/tags") {
+        return Response.json([{ tag: "default", buildID: "build", createdAt: new Date().toISOString() }]);
+      }
+      if (path === "/templates/template/builds/build/status") {
+        const status = build === "built" ? "ready" : "error";
+        return Response.json({ templateID: "template", buildID: "build", status, logs: [], logEntries: [] });
       }
       if (request.method === "POST" && path === "/v2/sandboxes") {
         creates.push((await request.json()) as Record<string, unknown>);

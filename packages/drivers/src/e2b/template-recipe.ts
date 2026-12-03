@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { RuntimeTemplatePolicy } from "@pstdio/pocketcoder-contracts";
-import { type ConnectionOpts, Template } from "e2b";
+import { ApiClient, ConnectionConfig, type ConnectionOpts, Template } from "e2b";
 
 // Change RECIPE whenever the build steps change, so every workload gets a fresh E2B build.
 const RECIPE = "pocketcoder-e2b-docker/v1";
@@ -43,10 +43,18 @@ export function e2bTemplate(spec: RuntimeTemplatePolicy, egressImage?: string) {
   return { images, resources, alias: e2bTemplateAlias(images, resources) };
 }
 
-// The alias exists from the first build request, so only the "default" tag proves a finished build.
+// E2B creates the alias and its "default" tag when a build is requested, even if that
+// build later fails. Only the status of the tagged build shows that the VM image exists.
 export async function e2bTemplateReady(alias: string, connection: ConnectionOpts) {
-  if (!(await Template.exists(alias, connection))) return false;
-  return (await Template.getTags(alias, connection)).some(({ tag }) => tag === "default");
+  const client = new ApiClient(new ConnectionConfig(connection));
+  const found = await client.api.GET("/templates/aliases/{alias}", { params: { path: { alias } } });
+  if (found.response.status === 404) return false;
+  if (!found.data) throw new Error(`E2B alias lookup failed with HTTP ${found.response.status}`);
+  const templateId = found.data.templateID;
+  const tag = (await Template.getTags(templateId, connection)).find(({ tag }) => tag === "default");
+  if (!tag) return false;
+  const build = await Template.getBuildStatus({ templateId, buildId: tag.buildId }, connection);
+  return build.status === "ready";
 }
 
 // The VM boots with Docker running and the workload images already loaded,
