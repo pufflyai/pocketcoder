@@ -66,6 +66,8 @@ try {
   ];
   for (const vm of vms) {
     const files = (await live.guestFiles(vm)).toString("latin1");
+    const own = vm === vmA ? sessionA.sessionId : sessionB.sessionId;
+    assert.ok(files.includes(`workspace/${own}/`), `the capture of VM ${vm} holds its session directory`);
     for (const secret of longLived) assert.ok(!files.includes(secret), `VM ${vm} holds a long-lived credential`);
   }
   evidence.guests = { vms, credentialsChecked: longLived.length };
