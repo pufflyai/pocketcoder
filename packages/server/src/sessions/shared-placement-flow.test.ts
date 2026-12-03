@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { managed } from "@pstdio/pocketcoder-contracts";
 import type { WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 import { eq } from "drizzle-orm";
 import { fakeProducer, managedFixture } from "./managed-fixture.test";
@@ -41,9 +42,12 @@ async function placementFixture(port: number | undefined) {
       stopped.push(id);
     },
   };
+  // The recovery tick's clock; request activity keeps the real time.
+  const clock = { offsetMs: 0 };
   const recovery = createSessionRecovery({
     store: m.f.store,
     launcher,
+    now: () => new Date(Date.now() + clock.offsetMs),
     credentials: {
       deliver: async (identity) => {
         credentials.push(`deliver:${identity.sessionId}`);
@@ -65,7 +69,36 @@ async function placementFixture(port: number | undefined) {
   };
   const close = (sessionId: string) => m.f.store.managed.sessions.close(m.keyId, sessionId, new Date());
   const state = async (sessionId: string) => (await m.f.store.managed.sessions.get(m.keyId, sessionId)).state;
-  return { m, launched, stopped, credentials, installed, placedSession, ticks, close, state };
+  const session = (sessionId: string) => m.f.store.managed.sessions.get(m.keyId, sessionId);
+  const configure = (config: Partial<managed.ProfileConfig>) =>
+    m.f.store.managed.profiles.reconcile(
+      m.f.principal.id,
+      {
+        [m.profileId]: {
+          template: m.f.runtime.template.name,
+          templateVersion: m.f.runtime.template.version,
+          placement: "shared",
+          limits: { workspacesPerOwner: 5, sessionsPerWorkspace: 8 },
+          dispatchDeadlineSeconds: 600,
+          ...config,
+        },
+      },
+      {},
+    );
+  return {
+    m,
+    launched,
+    stopped,
+    credentials,
+    installed,
+    clock,
+    placedSession,
+    ticks,
+    close,
+    state,
+    session,
+    configure,
+  };
 }
 
 test("a shared session joins compute with room, and closing one session leaves its siblings running", async () => {
@@ -173,5 +206,41 @@ test("a ready session whose credentials are no longer confirmed goes back to pro
     p.installed.value = true;
     await p.ticks(1);
     expect(await p.state(sessionId)).toBe("ready");
+  });
+});
+
+test("a workspace idle past its profile's warm period is drained, and its session suspends until new work", async () => {
+  await sharedPlacement(async (p) => {
+    await p.configure({ idleSeconds: 60 });
+    const sessionId = await p.placedSession();
+    await p.ticks(3);
+    await p.m.settle();
+    expect(await p.state(sessionId)).toBe("ready");
+
+    p.clock.offsetMs = 30_000;
+    await p.ticks(2);
+    expect(p.stopped).toEqual([]);
+
+    p.clock.offsetMs = 61_000;
+    await p.ticks(2);
+    expect(p.stopped).toEqual(p.launched.map((next) => next.id));
+    expect(await p.session(sessionId)).toMatchObject({ state: "suspended", reasonCode: "workspace_idle" });
+  });
+});
+
+test("queued work and profiles without a warm period keep idle compute", async () => {
+  await sharedPlacement(async (p) => {
+    const quiet = await p.placedSession();
+    await p.ticks(3);
+    await p.m.settle();
+    p.clock.offsetMs = 24 * 60 * 60_000;
+    await p.ticks(2);
+    expect(p.stopped).toEqual([]);
+
+    await p.configure({ idleSeconds: 60 });
+    await p.m.submit(quiet, "complete");
+    await p.ticks(2);
+    expect(p.stopped).toEqual([]);
+    expect(await p.state(quiet)).toBe("ready");
   });
 });
