@@ -13,6 +13,9 @@ export const ProfileConfigSchema = z.strictObject({
     })
     .default({ workspacesPerOwner: 1, sessionsPerWorkspace: 1 }),
   dispatchDeadlineSeconds: z.number().int().positive().default(600),
+  // Compute with no queued or unfinished request for this long is released; the next message
+  // places new compute and restores the session from its last recovery point.
+  idleSeconds: z.number().int().positive().optional(),
 });
 export type ProfileConfig = z.infer<typeof ProfileConfigSchema>;
 export const SessionProfileSchema = ProfileConfigSchema.extend({
