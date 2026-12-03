@@ -2,9 +2,10 @@ import { randomBytes } from "node:crypto";
 import type { SessionRun } from "./producer";
 import { PublicationSelectionSchema } from "./publication";
 
-export function publicationServer(run: SessionRun) {
-  const publish = run.publishFile;
-  if (!publish) return;
+// Pi gets one endpoint per request. Rivet keeps one agent process per conversation, so its
+// endpoint follows whichever request of that conversation is running.
+export function publicationServer(active: () => SessionRun | undefined) {
+  if (!active()?.publishFile) return;
   const token = randomBytes(32).toString("base64url");
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -18,8 +19,10 @@ export function publicationServer(run: SessionRun) {
       )
         return new Response("Forbidden", { status: 403 });
       try {
+        const run = active();
+        if (!run?.publishFile) throw new Error("No request is running");
         run.signal.throwIfAborted();
-        return Response.json(publish(PublicationSelectionSchema.parse(await request.json())));
+        return Response.json(run.publishFile(PublicationSelectionSchema.parse(await request.json())));
       } catch (error) {
         return Response.json(
           { error: error instanceof Error ? error.message : "File publication failed" },
@@ -35,4 +38,10 @@ export function publicationServer(run: SessionRun) {
     },
     stop: () => server.stop(true),
   };
+}
+
+export function publicationInstructions(run: SessionRun) {
+  if (!run.publishFile) return "";
+  const policy = run.publicationPolicy;
+  return `\n\nTo return a generated file, run: pocketcoder-supervisor session publish-file --file <path> --media-type <type>. This stages an immutable snapshot under this request. Its download becomes ready after the controller retains the result. Use --id <new-uuid> for a deliberate revision of an already published path. Allowed output roots: ${JSON.stringify(policy?.roots)}. Total publication limit: ${policy?.bytes} bytes and ${policy?.files} files.`;
 }

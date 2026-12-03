@@ -14,6 +14,8 @@ RUN bun install --production --frozen-lockfile \
   && useradd --uid 10001 --home-dir /home/agent --no-create-home pocketcoder \
   && mkdir -p /home/agent /workspace
 COPY deploy/image/dist/index.js /opt/pocketcoder/supervisor.js
+# Agents publish generated files with this command.
+COPY --chmod=0755 deploy/image/pocketcoder-supervisor /usr/local/bin/pocketcoder-supervisor
 COPY deploy/image/write-session-image.ts deploy/image/quiesce.ts /opt/pocketcoder/
 RUN bun /opt/pocketcoder/write-session-image.ts rivet
 

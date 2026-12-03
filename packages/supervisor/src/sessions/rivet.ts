@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { SandboxAgent } from "sandbox-agent";
 import { local } from "sandbox-agent/local";
 import type { SessionRun } from "./producer";
+import { publicationInstructions, publicationServer } from "./publication-server";
 import { RivetEvents } from "./rivet-events";
 import { rivetPiModel } from "./rivet-model";
 import { sessionEnvironment } from "./session-env";
@@ -11,7 +12,7 @@ function prompt(run: SessionRun, seed: boolean) {
   if (seed && run.priorMessages?.length) {
     parts.push(`Previous conversation:\n${JSON.stringify(run.priorMessages)}\n\nNew message:`);
   }
-  parts.push(String(run.acceptance.input.message));
+  parts.push(String(run.acceptance.input.message) + publicationInstructions(run));
   if (run.inputDirectory && run.acceptance.inputs.objects.length) {
     parts.push("Read the attached files at these read-only paths:");
     parts.push(
@@ -31,26 +32,33 @@ export function rivetRunner(directory: string, env = process.env) {
   const binaryPath = env.SANDBOX_AGENT_BIN;
   if (!binaryPath) throw new Error("Set SANDBOX_AGENT_BIN to the image's pinned sandbox-agent binary.");
   const active = new Map<string, ReturnType<typeof start>>();
-  async function start(id: string) {
+  async function start(id: string, first: SessionRun) {
     const sessionEnv = sessionEnvironment(env, id);
     const gateway = agent === "pi" && model ? await rivetPiModel(join(directory, id), model, sessionEnv) : undefined;
     const selection = gateway ? `openai/${model}` : model;
+    // The agent process outlives a request, so its publication endpoint follows the running one.
+    const turn: { run?: SessionRun } = { run: first };
+    const publication = publicationServer(() => turn.run);
+    const stopAll = async () => {
+      publication?.stop();
+      await gateway?.close();
+    };
     const sdk = await SandboxAgent.start({
       sandbox: local({
         binaryPath,
-        env: gateway?.env,
+        env: { ...gateway?.env, ...publication?.environment },
       }),
     }).catch(async (error) => {
-      await gateway?.close();
+      await stopAll();
       throw error;
     });
     const close = async () => {
-      await gateway?.close();
+      await stopAll();
       await sdk.destroySandbox();
     };
     try {
       const session = await sdk.createSession({ id, agent, cwd, ...(selection ? { model: selection } : {}) });
-      return { sdk, session, close };
+      return { sdk, session, close, turn };
     } catch (error) {
       await close();
       throw error;
@@ -62,14 +70,15 @@ export function rivetRunner(directory: string, env = process.env) {
       const id = run.identity.conversation_id;
       run.signal.throwIfAborted();
       const existing = active.get(id);
-      const ready = existing ?? start(id);
+      const ready = existing ?? start(id, run);
       active.set(id, ready);
       const opened = await ready.catch((error) => {
         active.delete(id);
         throw error;
       });
       run.signal.throwIfAborted();
-      const { sdk } = opened;
+      const { sdk, turn } = opened;
+      turn.run = run;
       const session = existing ? await sdk.resumeSession(id) : opened.session;
       run.signal.throwIfAborted();
       const events = new RivetEvents(run.emit);
@@ -100,6 +109,7 @@ export function rivetRunner(directory: string, env = process.env) {
         throw error;
       } finally {
         unsubscribe();
+        if (turn.run === run) turn.run = undefined;
         run.signal.removeEventListener("abort", abort);
         await canceling;
       }
