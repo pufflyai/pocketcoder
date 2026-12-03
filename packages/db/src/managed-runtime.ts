@@ -5,6 +5,7 @@ import { createManagedProfiles } from "./modules/managed/profiles";
 import { createManagedFiles } from "./modules/sessions/files";
 import { createManagedHistory } from "./modules/sessions/history";
 import { createManagedRecovery } from "./modules/sessions/recovery";
+import { createManagedRecoveryPoints } from "./modules/sessions/recovery-points";
 import { createManagedRequests } from "./modules/sessions/requests";
 import { createManagedSessions } from "./modules/sessions/sessions";
 
@@ -15,6 +16,7 @@ export function createManagedRuntime(context: DatabaseContext): ManagedRuntimeSt
     recovery: createManagedRecovery(context),
     sessions: createManagedSessions(context),
     requests: createManagedRequests(context),
+    recoveryPoints: createManagedRecoveryPoints(context),
     files: createManagedFiles(context),
     capacity: createManagedCapacity(context),
   };

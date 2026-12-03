@@ -9,6 +9,7 @@ import { type AppEnv, errorHandler, requestId, requestLogging } from "../http/mi
 import { accountPurgeGate } from "../maintenance/account-purge";
 import type { StructuredLogger } from "../observability/observability";
 import type { CheckpointTransferService } from "../persistence/checkpoint-transfer";
+import type { RecoveryArchives } from "../sessions/recovery-archives";
 import { type PoolConnectionHub, poolConnectValidator, poolWsEvents } from "./pool-ws";
 import { agentConnectValidator, agentWsEvents } from "./ws";
 import type { WsDeps } from "./ws-types";
@@ -19,6 +20,7 @@ interface AgentAppDeps {
   connection: WsDeps;
   poolHub: PoolConnectionHub;
   checkpointTransfers?: Pick<CheckpointTransferService, "handleUpload" | "handleDownload">;
+  recovery?: Pick<RecoveryArchives, "upload" | "download">;
   warmPool?: WarmPoolManager;
   eventSigningKey: string;
   logger: StructuredLogger;
@@ -31,6 +33,7 @@ export function createAgentApp({
   screenshots,
   poolHub,
   checkpointTransfers,
+  recovery,
   warmPool,
   eventSigningKey,
   logger,
@@ -67,6 +70,10 @@ export function createAgentApp({
     app.get("/v1/agent/checkpoints/:operationId/archive", (c) =>
       checkpointTransfers.handleDownload(c.req.raw, c.req.param("operationId")),
     );
+  }
+  if (recovery) {
+    app.put("/v1/agent/recovery-points/:id/archive", (c) => recovery.upload(c.req.raw, c.req.param("id")));
+    app.get("/v1/agent/recovery-points/:id/archive", (c) => recovery.download(c.req.raw, c.req.param("id")));
   }
   app.post("/v1/internal/egress/events", async (c) => {
     const authorization = c.req.header("authorization") ?? "";

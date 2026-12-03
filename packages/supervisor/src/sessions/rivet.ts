@@ -1,8 +1,12 @@
+import { existsSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { RecoveryRestoreGrant } from "@pstdio/pocketcoder-contracts";
 import { SandboxAgent } from "sandbox-agent";
 import { local } from "sandbox-agent/local";
 import type { SessionRun } from "./producer";
 import { publicationInstructions, publicationServer } from "./publication-server";
+import { installRecoveryPoint, saveRecoveryPoint } from "./recovery-point";
 import { RivetEvents } from "./rivet-events";
 import { rivetPiModel } from "./rivet-model";
 import { sessionEnvironment } from "./session-env";
@@ -24,6 +28,34 @@ function prompt(run: SessionRun, seed: boolean) {
   return [{ type: "text" as const, text: parts.join("\n") }];
 }
 
+// Each conversation works in its own directory, so its files can be saved and restored without
+// touching siblings on shared compute. New compute starts from the session's last saved turn;
+// a directory that already exists is never overwritten.
+async function prepareSessionDirectory(directory: string, restore?: RecoveryRestoreGrant) {
+  if (existsSync(directory)) return;
+  if (!restore) {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    return;
+  }
+  try {
+    await installRecoveryPoint(directory, restore);
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+// A failed save keeps the previous point authoritative; the turn itself still completed.
+async function saveTurn(directory: string, run: SessionRun) {
+  if (!run.recovery) return undefined;
+  try {
+    return { recoveryPoint: await saveRecoveryPoint(directory, run.recovery, run.signal) };
+  } catch (error) {
+    console.error(`recovery point not saved: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+}
+
 export function rivetRunner(directory: string, env = process.env) {
   const agent = env.RIVET_AGENT ?? "pi";
   const model = env.RIVET_MODEL;
@@ -33,6 +65,7 @@ export function rivetRunner(directory: string, env = process.env) {
   if (!binaryPath) throw new Error("Set SANDBOX_AGENT_BIN to the image's pinned sandbox-agent binary.");
   const active = new Map<string, ReturnType<typeof start>>();
   async function start(id: string, first: SessionRun) {
+    await prepareSessionDirectory(join(cwd, id), first.restore);
     const sessionEnv = sessionEnvironment(env, id);
     const gateway = agent === "pi" && model ? await rivetPiModel(join(directory, id), model, sessionEnv) : undefined;
     const selection = gateway ? `openai/${model}` : model;
@@ -57,7 +90,12 @@ export function rivetRunner(directory: string, env = process.env) {
       await sdk.destroySandbox();
     };
     try {
-      const session = await sdk.createSession({ id, agent, cwd, ...(selection ? { model: selection } : {}) });
+      const session = await sdk.createSession({
+        id,
+        agent,
+        cwd: join(cwd, id),
+        ...(selection ? { model: selection } : {}),
+      });
       return { sdk, session, close, turn };
     } catch (error) {
       await close();
@@ -104,6 +142,7 @@ export function rivetRunner(directory: string, env = process.env) {
         if (result === "canceled" || result.stopReason === "cancelled") return "canceled" as const;
         if (result.stopReason === "refusal") throw new Error("The Rivet agent refused the prompt.");
         events.finalize();
+        return await saveTurn(join(cwd, id), run);
       } catch (error) {
         if (run.signal.aborted) return await stopped.promise;
         throw error;

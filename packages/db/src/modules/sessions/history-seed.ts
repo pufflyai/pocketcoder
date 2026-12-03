@@ -24,19 +24,23 @@ export async function sessionHistorySeed(
   principalId: string,
   sessionId: string,
   maxBytes: number,
+  // Restored compute holds the files of this turn, so its context stops there too.
+  throughTurnId?: string,
 ) {
   const { conversations, conversationRecords } = context.tables;
   const [document] = await tx
     .select()
     .from(conversations)
     .where(and(eq(conversations.principalId, principalId), eq(conversations.conversationId, sessionId)));
-  const records = document
+  const completed = document
     ? await tx
         .select()
         .from(conversationRecords)
         .where(and(eq(conversationRecords.conversationRef, document.id), eq(conversationRecords.status, "completed")))
         .orderBy(asc(conversationRecords.recordSeq))
     : [];
+  const through = completed.findIndex((record) => record.recordKey === throughTurnId);
+  const records = through < 0 ? completed : completed.slice(0, through + 1);
   const messages: PriorMessage[] = [];
   for (const { document: record } of records) {
     for (const m of record.messages) {
@@ -59,6 +63,7 @@ export async function managedHistorySeed(
   record: ExecutionRecord,
   workspace: WorkspaceRow,
   maxBytes = 1048576,
+  throughTurnId?: string,
 ) {
   const identity = record.conversationIdentity;
   if (!identity || !operationAdapterCapabilities(workspace, record.acceptance).includes("history-seed")) return null;
@@ -75,5 +80,5 @@ export async function managedHistorySeed(
       ),
     );
   if (!row?.managed) return null;
-  return sessionHistorySeed(context, context.db, principalId, identity.conversation_id, maxBytes);
+  return sessionHistorySeed(context, context.db, principalId, identity.conversation_id, maxBytes, throughTurnId);
 }

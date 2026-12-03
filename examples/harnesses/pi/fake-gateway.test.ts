@@ -69,9 +69,9 @@ describe("Pi E2E fake model gateway", () => {
       const calls = (message?.tool_calls ?? []) as { function: { arguments: string } }[];
       return JSON.parse(calls[0]?.function.arguments ?? "{}");
     };
-    expect(command(await step([user]))).toEqual({ path: "/workspace/report.txt", content: "quarterly numbers" });
+    expect(command(await step([user]))).toEqual({ path: "report.txt", content: "quarterly numbers" });
     expect(command(await step([user, { role: "tool", content: "written" }]))).toEqual({
-      command: "pocketcoder-supervisor session publish-file --file /workspace/report.txt --media-type text/plain",
+      command: "pocketcoder-supervisor session publish-file --file report.txt --media-type text/plain",
     });
     const done = await step([user, { role: "tool", content: "written" }, { role: "tool", content: "staged" }]);
     expect(done).toMatchObject({ content: "Published report.txt" });
@@ -91,7 +91,7 @@ describe("Pi E2E fake model gateway", () => {
     const first = (await step([user]))?.tool_calls as { function: { name: string; arguments: string } }[];
     expect(first[0]?.function.name).toBe("bash");
     expect(JSON.parse(first[0]?.function.arguments ?? "{}")).toEqual({
-      command: "sleep 20 && echo line-1 >> /workspace/ledger.txt",
+      command: "sleep 20 && echo line-1 >> ledger.txt",
       timeout: 120,
     });
     expect(await step([user, { role: "tool", content: "" }])).toMatchObject({ content: "Appended line-1" });

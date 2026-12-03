@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { signEvent } from "@pstdio/pocketcoder-auth";
 import { OutboxDispatcher, RuntimeMetrics, resolveWarmPools, type Store } from "@pstdio/pocketcoder-runtime-core";
 import { startLocalAdmin } from "../administration/local-admin";
@@ -148,6 +149,7 @@ export async function startPocketCoderServer(
       workloadLimits: config.workloadLimits,
       ...managedSessionDeps(config),
       workspaceServerUrl: config.workspaceServerUrl,
+      recoveryDir: join(config.dataDir, "recovery"),
       persistenceLimits: config.persistenceLimits,
       checkpointTransferOptions: transferOptions,
       ...(options.instanceId ? { instanceId: options.instanceId } : {}),

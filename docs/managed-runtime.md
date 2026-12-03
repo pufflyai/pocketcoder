@@ -65,6 +65,24 @@ clients and operators, but they are never model context. The default limit is
 needed. The first turn on new compute then reports `reasonCode:
 context_trimmed`.
 
+## Session files
+
+A producer that reports `recovery-points` works in one directory per session
+and saves it after each completed turn. Each request carries a one-use upload
+grant: a bearer token that names one recovery point and expires after an hour.
+The controller checks every entry of the archive and keeps it in its data
+folder. The point becomes the session's recovery point in the same transaction
+that records the completed turn. A failed, canceled, interrupted or lost turn,
+or a failed upload, keeps the previous point.
+
+When a session's next request runs on other compute than the one that saved its
+newest point, the request also carries a one-use restore grant. The producer
+installs the point only when the session directory does not exist yet. Its
+history seed then ends at the restored turn, so the agent's memory matches its
+files. The controller keeps the two newest points of each session. It deletes
+older points, points whose turn never completed once their grant expires, and
+every point of a closed session.
+
 Each credential slot has a separate session lease and install acknowledgement.
 A session dispatches credentialed work only while ready. Every delivery is a
 fresh mint. Rotation reads the current issuer token file, so session age and

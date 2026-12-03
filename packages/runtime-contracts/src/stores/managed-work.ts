@@ -63,6 +63,8 @@ export interface ManagedRequestStore {
     record: import("@pstdio/pocketcoder-contracts").ExecutionRecord,
     workspace: import("./workspaces").WorkspaceRow,
     maxBytes?: number,
+    // Stops at this completed turn, when restored compute holds that turn's files.
+    throughTurnId?: string,
   ): Promise<{
     messages: import("@pstdio/pocketcoder-contracts").PriorMessage[];
     trimmed: boolean;
@@ -124,4 +126,39 @@ export interface ManagedCapacityStore {
     at: Date,
   ): Promise<managed.CleanupReceipt | null>;
   processStopped(identity: ManagedCapacityIdentity, incarnationId: string, at: Date): Promise<void>;
+}
+
+// A session's files saved after one completed turn, held by the controller.
+export interface ManagedRecoveryPoint {
+  id: string;
+  principalId: string;
+  sessionId: string;
+  requestId: string;
+  turnId: string;
+  workspaceId: string;
+  generation: number;
+  templateDigest: string;
+  archiveName: string | null;
+  archiveDigest: string | null;
+  archiveBytes: number | null;
+  committedAt: Date | null;
+}
+export interface ManagedRecoveryPointStore {
+  // Opens one upload for a managed request on an adapter with `recovery-points`; null otherwise.
+  grant(
+    record: import("@pstdio/pocketcoder-contracts").ExecutionRecord,
+    workspace: import("./workspaces").WorkspaceRow,
+    grantDigest: string,
+    expiresAt: Date,
+    at: Date,
+  ): Promise<{ id: string } | null>;
+  claimUpload(id: string, grantDigest: string, at: Date): Promise<ManagedRecoveryPoint | null>;
+  uploaded(id: string, archive: { name: string; digest: string; bytes: number }): Promise<void>;
+  // Lets the session's next compute read its committed point once.
+  grantRestore(id: string, grantDigest: string, expiresAt: Date): Promise<void>;
+  claimRestore(id: string, grantDigest: string, at: Date): Promise<ManagedRecoveryPoint | null>;
+  latest(principalId: string, sessionId: string): Promise<ManagedRecoveryPoint | null>;
+  // Retired points, and points that never committed once their grant expired.
+  sweep(at: Date): Promise<{ id: string; archiveName: string | null }[]>;
+  forget(ids: string[]): Promise<void>;
 }
