@@ -158,13 +158,33 @@ Run on 2026-12-03 with the versions above:
 | Restart the control pod while a sandbox runs on B | The sandbox stayed reachable with the same hashes. The `base` template was not rebuilt. |
 | One worker (the other VM stopped) | Boot, pause and resume on the same worker in 0.2 s; hashes matched. |
 | Restart the stopped worker's VM | It registered again as `ready` within two minutes. |
+| PocketCoder session on worker B; stop B and delete its Node | The next turn ran on worker A with the completed history and the saved files. |
 
 After a worker's VM stops, the E2B API marks it `unhealthy` within seconds,
 while Kubernetes still reports the node Ready. Once the control pod restarts,
 the API drops the lost worker entirely.
 
+## Losing a worker
+
+A paused sandbox resumes on another worker by itself. A running sandbox does
+not: E2B keeps reporting it as `running` while its worker is down, and both
+connect and kill fail. E2B's Kubernetes discovery keeps every orchestrator pod
+whose phase is `Running`, and the pod on a dead node keeps that phase. Delete the
+dead worker's Node:
+
+```sh
+sudo k3s kubectl delete node <worker>
+```
+
+E2B then drops the worker within a minute. Its paused sandboxes return as
+`paused`, and its other sandboxes disappear. A restarted worker joins again by
+itself. PocketCoder sessions continue on another worker from their last saved
+turn; `bun run example:e2e:e2b-recovery-points --worker-loss` checks this.
+
 ## Known gaps
 
+- Nothing deletes a dead worker's Node automatically. Until an operator or a
+  cloud node controller does, the worker's running sandboxes look alive.
 - `pause` returns before the snapshot upload finishes. The upload took about
   1.4 s for this sandbox. If the worker is lost in that window, the snapshot is
   lost. There is no API signal for a finished upload; the orchestrator logs
