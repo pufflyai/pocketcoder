@@ -42,10 +42,10 @@ describe("Pi E2E fake model gateway", () => {
     expect(await response.json()).toMatchObject({ choices: [{ message: { content: token } }] });
   });
 
-  test("answers the new message after a seeded history", async () => {
+  test("answers the new message after a seeded history and without appended instructions", async () => {
     gateway = startFakePiGateway("test-bearer");
     const token = `pocketcoder-doctor-${crypto.randomUUID()}`;
-    const seeded = `Previous conversation:\n[]\n\nNew message:\nReply with exactly this diagnostic token: ${token}`;
+    const seeded = `Previous conversation:\n[]\n\nNew message:\nReply with exactly this diagnostic token: ${token}\n\nTo return a generated file, run: pocketcoder-supervisor session publish-file\nRead the attached files at these read-only paths:\n/run/x`;
     const response = await fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, {
       method: "POST",
       headers: { authorization: "Bearer test-bearer", "content-type": "application/json" },

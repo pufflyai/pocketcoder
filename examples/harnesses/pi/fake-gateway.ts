@@ -41,8 +41,14 @@ function lastUserPrompt(body: ChatRequest): string {
           ?.filter((part) => part.type === "text")
           .map((part) => part.text)
           .join("");
-  // Rivet seeds a fresh agent process with earlier turns before the new message.
-  return prompt?.split("\n\nNew message:\n").at(-1)?.trim() ?? "";
+  // Rivet seeds a fresh agent process with earlier turns before the new message. Producers
+  // append publication instructions and input file lists after it.
+  const request = prompt?.split("\n\nNew message:\n").at(-1) ?? "";
+  return (
+    request
+      .split(/\n+(?:Attached files|To return a generated file|Read the attached files|Read these immutable)/)[0]
+      ?.trim() ?? ""
+  );
 }
 
 // The managed producer tells Pi where returned files go; the fixture reads it back from there.
@@ -96,8 +102,7 @@ function completion(body: ChatRequest): {
       .at(-1);
     return { delta: { role: "assistant", content: previous ?? "No earlier context." }, finishReason: "stop" };
   }
-  // Drop the producer's appended instructions and file lists; only the request itself matters.
-  const asked = lastUserPrompt(body).split(/\n\n(?:Attached files|To return a generated file)/)[0] ?? "";
+  const asked = lastUserPrompt(body);
   const publish = PUBLISH_PROMPT.exec(asked);
   if (publish?.[1] && publish[2]) return publishCompletion(body, publish[1], publish[2]);
   const write = WRITE_PROMPT.exec(asked);
