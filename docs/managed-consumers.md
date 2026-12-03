@@ -29,7 +29,8 @@ Mount this file only into the controller and set `POCKETCODER_PRINCIPALS_FILE`:
         "issuer": "chat",
         "placement": "shared",
         "limits": { "workspacesPerOwner": 1, "sessionsPerWorkspace": 5 },
-        "dispatchDeadlineSeconds": 600
+        "dispatchDeadlineSeconds": 600,
+        "idleSeconds": 900
       }
     }
   }]

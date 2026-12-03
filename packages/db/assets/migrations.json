@@ -457,5 +457,12 @@
     "folderMillis": 1796303424000,
     "hash": "7d05caf4aa8a44fc769e2b45378513ad861ce7fd192d5405e747c928443fc5a3",
     "name": "20261203131024_pretty_tomas"
+  },
+  {
+    "sql": ["ALTER TABLE \"managed_profiles\" ADD COLUMN \"idle_seconds\" integer;"],
+    "bps": true,
+    "folderMillis": 1796340739000,
+    "hash": "14a6189a6dd7560ef83bc0a7917d5d41c96ea10c0ca3cbd834ee8a639978ae8b",
+    "name": "20261203233219_mighty_triton"
   }
 ]

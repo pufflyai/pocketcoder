@@ -50,6 +50,7 @@ export function createManagedTables(
       workspacesPerOwner: integer("workspaces_per_owner").notNull(),
       sessionsPerWorkspace: integer("sessions_per_workspace").notNull(),
       dispatchDeadlineSeconds: integer("dispatch_deadline_seconds").notNull(),
+      idleSeconds: integer("idle_seconds"),
       disabled: boolean("disabled").notNull().default(false),
       updatedAt: timestamptz("updated_at").notNull(),
     },

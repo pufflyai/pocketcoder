@@ -46,6 +46,13 @@ cleanup evidence for that workspace generation. Its sessions become suspended
 and place again when they have work. A new message also moves an older live
 binding to the profile's current template release once its work has finished.
 
+A profile's optional `idleSeconds` sets a warm period. When a workspace has had
+no queued or unfinished request for that long, PocketCoder drains it the same
+way, and its sessions become `suspended` with reason `workspace_idle`. The next
+message places new compute and starts the session from its last saved turn (see
+[session files](#session-files)), so the chat keeps its ID, history and files.
+Without `idleSeconds`, idle compute stays until its deadline or a drain for room.
+
 The controller-wide and per-principal admission limits still apply. Managed
 placements wait when the principal limit is full; they do not bypass admission.
 
