@@ -6,6 +6,7 @@
     "e2b-live-fixture.ts",
     "e2b-managed-sessions.ts",
     "e2b-controller-restart.ts",
+    "e2b-idle-reclaim.ts",
     "e2b-recovery-points.ts",
     "e2b-tenants.ts",
     "local-echo.ts",
