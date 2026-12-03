@@ -9,6 +9,7 @@ import { publicationInstructions, publicationServer } from "./publication-server
 import { installRecoveryPoint, saveRecoveryPoint } from "./recovery-point";
 import { RivetEvents } from "./rivet-events";
 import { rivetPiModel } from "./rivet-model";
+import { SessionRunError } from "./run-error";
 import { sessionEnvironment } from "./session-env";
 
 function prompt(run: SessionRun, seed: boolean) {
@@ -40,8 +41,9 @@ async function prepareSessionDirectory(directory: string, restore?: RecoveryRest
   try {
     await installRecoveryPoint(directory, restore);
   } catch (error) {
+    // The point stays committed, so the next request tries the restore again.
     await rm(directory, { recursive: true, force: true });
-    throw error;
+    throw new SessionRunError("restore_failed", `Could not restore the session's files: ${String(error)}`);
   }
 }
 
