@@ -6,6 +6,7 @@ import { processTransport } from "./control-channel/process-dispatch";
 import { conversationTransport, executionTransport } from "./conversations/execution-transport";
 import type { LiveTurns } from "./conversations/live-turns";
 import type { Readiness } from "./observability/health";
+import type { RecoveryArchives } from "./sessions/recovery-archives";
 
 export function composeExecutionDispatcher(
   deps: BuildDeps & { readiness: Readiness },
@@ -13,6 +14,7 @@ export function composeExecutionDispatcher(
   inputs: InputStorage | undefined,
   log: (message: string) => void,
   liveTurns: LiveTurns,
+  recovery?: RecoveryArchives,
 ) {
   const { store, driver, limits, readiness } = deps;
   return new ExecutionDispatcher({
@@ -32,6 +34,7 @@ export function composeExecutionDispatcher(
         liveTurns,
         readCapacity: deps.inputStorageOptions?.capacity,
         sessionSeedBytes: deps.sessionSeedBytes,
+        recovery,
       }),
     ),
     inspect: (workspace) => {

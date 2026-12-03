@@ -60,6 +60,7 @@ import type { createWorkspaceLeaseService } from "./secrets/lease-service";
 import { registerSecretRoutes } from "./secrets/secret-routes";
 import { controllerVault } from "./secrets/secret-vault";
 import { composeSessionRecovery, type ManagedSessionDeps, registerManagedSessionRoutes } from "./sessions/compose";
+import { type RecoveryArchives, recoveryArchives } from "./sessions/recovery-archives";
 import { registerCatalogRoutes } from "./templates/catalog-routes";
 import { terminalCallbacks } from "./terminals/terminal-audit";
 import { terminalConnectValidator, terminalWsEvents } from "./terminals/terminal-ws";
@@ -89,6 +90,8 @@ export interface BuildDeps extends ManagedSessionDeps {
   limits: AdmissionLimits;
   workloadLimits?: SchedulerDeps["workloadLimits"];
   workspaceServerUrl: string;
+  // Where managed sessions' recovery archives are kept.
+  recoveryDir?: string;
   instanceId?: string;
   logger?: StructuredLogger;
   metrics?: MetricSink;
@@ -113,6 +116,7 @@ export interface BuiltServer {
   service: WorkspaceService;
   persistence: PersistenceService;
   checkpointTransfers?: ReturnType<typeof composeCheckpointRuntime>["checkpointTransfers"];
+  recovery?: RecoveryArchives;
   warmPool?: WarmPoolManager;
   metrics: MetricSink;
 }
@@ -204,7 +208,10 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const readiness = deps.readiness;
   const producerStore = controlStore(store, deps.assertAccountAllowed);
   const liveTurns = new LiveTurns(producerStore);
-  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns);
+  const recovery = deps.recoveryDir
+    ? recoveryArchives({ store, directory: deps.recoveryDir, agentUrl: deps.workspaceServerUrl })
+    : undefined;
+  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery);
   const persistence = new PersistenceService({
     drainExecutions: (id) => executionDispatcher.drain(id),
     purgeInputs: async (id) => {
@@ -279,6 +286,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     screenshots,
     poolHub,
     ...(checkpointTransfers ? { checkpointTransfers } : {}),
+    ...(recovery ? { recovery } : {}),
     warmPool,
     eventSigningKey: deps.eventSigningKey ?? pepper,
     logger,
@@ -351,6 +359,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     persistence,
     metrics,
     ...(checkpointTransfers ? { checkpointTransfers } : {}),
+    ...(recovery ? { recovery } : {}),
     ...(warmPool ? { warmPool } : {}),
   };
 }

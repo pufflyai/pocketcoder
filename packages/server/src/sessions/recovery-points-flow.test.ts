@@ -38,7 +38,7 @@ async function upload(archives: RecoveryArchives, grant: RecoveryUploadGrant, fi
     }
   }
   const header = {
-    format: CHECKPOINT_ARCHIVE_FORMAT,
+    format: CHECKPOINT_ARCHIVE_FORMAT as typeof CHECKPOINT_ARCHIVE_FORMAT,
     checkpoint_id: grant.pointId,
     workspace_id: grant.workspaceId,
     template_digest: grant.templateDigest,

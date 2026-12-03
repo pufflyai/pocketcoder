@@ -76,7 +76,12 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
     async uploaded(id, archive) {
       await db
         .update(points)
-        .set({ state: "uploaded", archiveName: archive.name, archiveDigest: archive.digest, archiveBytes: archive.bytes })
+        .set({
+          state: "uploaded",
+          archiveName: archive.name,
+          archiveDigest: archive.digest,
+          archiveBytes: archive.bytes,
+        })
         .where(and(eq(points.id, id), eq(points.state, "granted")));
     },
     async grantRestore(id, grantDigest, expiresAt) {

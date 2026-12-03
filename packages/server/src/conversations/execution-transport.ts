@@ -21,8 +21,8 @@ import {
 import type { InputStorage } from "../attachments/input-storage";
 import { prepareExecutionInputs } from "../control-channel/execution-inputs";
 import type { Hub } from "../control-channel/hub";
-import { finalizeServiceExecution } from "./execution-finalization";
 import type { RecoveryArchives } from "../sessions/recovery-archives";
+import { finalizeServiceExecution } from "./execution-finalization";
 import type { LiveTurns } from "./live-turns";
 
 function refusalMessage(status: number, body: string | undefined) {

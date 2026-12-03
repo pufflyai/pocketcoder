@@ -63,6 +63,8 @@ export interface ManagedRequestStore {
     record: import("@pstdio/pocketcoder-contracts").ExecutionRecord,
     workspace: import("./workspaces").WorkspaceRow,
     maxBytes?: number,
+    // Stops at this completed turn, when restored compute holds that turn's files.
+    throughTurnId?: string,
   ): Promise<{
     messages: import("@pstdio/pocketcoder-contracts").PriorMessage[];
     trimmed: boolean;

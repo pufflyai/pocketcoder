@@ -84,7 +84,11 @@ export function fakeProducer() {
     complete(requestId: string, finalResponse: string, extra: Record<string, unknown> = {}) {
       const known = facts.get(requestId);
       if (known)
-        facts.set(requestId, { ...known, phase: "terminal", outcome: { status: "completed", finalResponse, ...extra } });
+        facts.set(requestId, {
+          ...known,
+          phase: "terminal",
+          outcome: { status: "completed", finalResponse, ...extra },
+        });
     },
     sent: (message: string) => journal.filter((entry) => entry.action === "accept" && entry.message === message),
   };

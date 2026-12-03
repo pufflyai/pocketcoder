@@ -17,13 +17,24 @@ async function recoveryFixture() {
   // Sends one request and returns its execution with the recovery grant the controller made for it.
   async function send() {
     const requestId = randomUUID();
-    await f.store.managed.requests.accept(f.keyId, f.sessionId, { requestId, message: "work", attachments: [] }, limits);
+    await f.store.managed.requests.accept(
+      f.keyId,
+      f.sessionId,
+      { requestId, message: "work", attachments: [] },
+      limits,
+    );
     await f.store.managed.requests.prepare(new Date());
     const record = (await f.store.executions.pending()).find(
       (row) => row.conversationIdentity?.request_id === requestId,
     ) as ExecutionRecord;
     const workspace = await f.store.getWorkspace(f.id);
-    const grant = await points.grant(record, workspace!, `sha256:${requestId}`, new Date(Date.now() + hour), new Date());
+    const grant = await points.grant(
+      record,
+      workspace!,
+      `sha256:${requestId}`,
+      new Date(Date.now() + hour),
+      new Date(),
+    );
     await f.store.executions.claim(record.acceptance.execution, new Date());
     return { requestId, record, grant: grant! };
   }

@@ -9,14 +9,20 @@ import {
   type RecoveryRestoreGrant,
   type RecoveryUploadGrant,
 } from "@pstdio/pocketcoder-contracts";
-import { createCheckpointArchivePublication, createVerifiedCheckpointArchive } from "@pstdio/pocketcoder-db/checkpoints";
+import {
+  createCheckpointArchivePublication,
+  createVerifiedCheckpointArchive,
+} from "@pstdio/pocketcoder-db/checkpoints";
 import type { Store, WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 
 const GRANT_MS = 60 * 60_000;
 const digest = (token: string) => `sha256:${createHash("sha256").update(token).digest("hex")}`;
 const bearer = (request: Request) => request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
 
-function authorizeHeader(header: CheckpointArchiveHeader, point: { id: string; workspaceId: string; templateDigest: string }) {
+function authorizeHeader(
+  header: CheckpointArchiveHeader,
+  point: { id: string; workspaceId: string; templateDigest: string },
+) {
   if (
     header.checkpoint_id !== point.id ||
     header.workspace_id !== point.workspaceId ||

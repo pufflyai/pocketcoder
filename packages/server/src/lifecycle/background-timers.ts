@@ -26,6 +26,7 @@ export function startBackgroundTimers(
     liveTurns: import("../conversations/live-turns").LiveTurns;
     executionDispatcher: import("../app").BuiltServer["executionDispatcher"];
     sessionRecovery: { tick(): Promise<void> };
+    recovery?: { sweep(): Promise<number> };
     maintenance: Maintenance;
     log: ServerLog;
     managedPrincipals?: () => Promise<void>;
@@ -61,6 +62,7 @@ export function startBackgroundTimers(
         await deps.inputs?.reconcile();
         await deps.store.binaryOutputs.prune(new Date());
         await deps.store.exports.prune(new Date());
+        await deps.recovery?.sweep();
         if (config.sessionEventRetention) await deps.store.managed.history.prune(config.sessionEventRetention);
         const { deleted, skipped } = await persistence.pruneExpired();
         if (deleted > 0 || skipped > 0) log(`retention: deleted=${deleted} skipped=${skipped}`);
@@ -112,5 +114,6 @@ export function builtTimerDeps(built: import("../app").BuiltServer) {
     liveTurns: built.liveTurns,
     executionDispatcher: built.executionDispatcher,
     sessionRecovery: built.sessionRecovery,
+    recovery: built.recovery,
   };
 }

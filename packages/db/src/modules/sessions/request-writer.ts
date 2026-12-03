@@ -1,4 +1,3 @@
-import { commitRecoveryPoint } from "./recovery-points";
 import { randomUUID } from "node:crypto";
 import { canonicalJson, type ExecutionRecord } from "@pstdio/pocketcoder-contracts";
 import type { ManagedRequestRecord } from "@pstdio/pocketcoder-runtime-contracts";
@@ -6,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { commitManagedHistory } from "./history-record";
 import { sessionWriter } from "./observations";
+import { commitRecoveryPoint } from "./recovery-points";
 import { withoutRequestContent } from "./request-content";
 import { requestObservation } from "./request-observation";
 
