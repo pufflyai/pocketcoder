@@ -127,7 +127,12 @@ test("E2B keeps a restricted workspace private and limits its VM egress to the c
     expect(api.creates).toHaveLength(1);
     expect(api.creates[0]).toMatchObject({
       templateID: expect.stringMatching(/^pocketcoder-[0-9a-f]{20}$/),
-      metadata: { "pocketcoder-installation": "controller", "pocketcoder-workspace-id": launch.workspace.id },
+      // The sandbox records the exact VM build it starts from, not just the recipe alias.
+      metadata: {
+        "pocketcoder-installation": "controller",
+        "pocketcoder-workspace-id": launch.workspace.id,
+        "pocketcoder-template-build": "build",
+      },
       network: {
         allowPublicTraffic: false,
         denyOut: ["0.0.0.0/0"],
