@@ -5,6 +5,7 @@ import { managedPrincipalsConfig } from "../bootstrap/managed-principals/startup
 import { conversationRetentionPolicy } from "../conversations/conversation-retention";
 import { launchPolicyConfig } from "../lifecycle/launch-policy";
 import { DEFAULT_PERSISTENCE_LIMITS, type PersistenceLimits } from "../persistence/persistence";
+import { assertCompatibleBackends, e2bConfig } from "./e2b-config";
 import { parseHttpAddress } from "./http-address";
 import { type InputStorageConfig, inputStorageConfig } from "./input-storage-config";
 import { resolveKubernetesScheduling } from "./kubernetes-scheduling-config";
@@ -41,7 +42,8 @@ export interface ServerConfig extends Partial<SessionConfig> {
   eventSinkUrl: string | null;
   egressImage: string | null;
   templateDir: string | null;
-  driverKind: "docker" | "kubernetes";
+  driverKind: "docker" | "kubernetes" | "e2b";
+  e2b?: ReturnType<typeof e2bConfig>;
   // Directory for workspace provider input files. When the server itself
   // runs in a container against the host Docker daemon, this must be a
   // host path mounted into the server at the same absolute path so the
@@ -252,25 +254,6 @@ function resolvePersistenceLimits(env: Environment): PersistenceLimits {
   };
 }
 
-function assertCompatibleBackends(
-  driverKind: ServerConfig["driverKind"],
-  storage: ReturnType<typeof resolveStorage>,
-  secrets: ReturnType<typeof resolveSecrets>,
-): void {
-  if (driverKind === "docker" && ["controller-archive", "kubernetes-shared"].includes(storage.storageBackend)) {
-    throw new Error("POCKETCODER_DRIVER=docker cannot use controller-archive storage");
-  }
-  if (driverKind === "kubernetes" && storage.storageBackend === "filesystem") {
-    throw new Error("POCKETCODER_STORAGE_BACKEND=filesystem cannot be used with Kubernetes");
-  }
-  if (driverKind === "docker" && secrets.secretProvider === "kubernetes") {
-    throw new Error("POCKETCODER_DRIVER=docker cannot use the Kubernetes secret provider");
-  }
-  if (driverKind === "kubernetes" && secrets.secretProvider === "file") {
-    throw new Error("POCKETCODER_SECRET_PROVIDER=file cannot be used with Kubernetes");
-  }
-}
-
 export function configSummary(config: ServerConfig) {
   return {
     listen: `${config.listenHost}:${config.listenPort}`,
@@ -310,7 +293,10 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
   const listenPort = operator.listenPort;
   if (agent.listenPort === listenPort) throw new Error("Operator and agent listeners must use different ports");
   if (listenPort > 65_535) throw new Error("POCKETCODER_PORT must be at most 65535");
-  const driverKind = enumEnv(env, "POCKETCODER_DRIVER", ["docker", "kubernetes"] as const, "docker");
+  const driverKind = enumEnv(env, "POCKETCODER_DRIVER", ["docker", "kubernetes", "e2b"] as const, "docker");
+  const e2b = driverKind === "e2b" ? e2bConfig(env) : undefined;
+  const inputStorage = inputStorageConfig(env.POCKETCODER_INPUT_STORAGE);
+  const warmPools = resolveWarmPools(env);
   const kubernetesNamespace = env.POCKETCODER_KUBERNETES_NAMESPACE ?? "default";
   const scheduling = resolveKubernetesScheduling(env);
   const storage = resolveStorage(env);
@@ -320,13 +306,19 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
     storage.storageBackend,
   );
   const secrets = resolveSecrets(env);
-  assertCompatibleBackends(driverKind, storage, secrets);
+  assertCompatibleBackends(driverKind, {
+    storageBackend: storage.storageBackend,
+    secretProvider: secrets.secretProvider,
+    inputProjection: Boolean(inputStorage?.projection),
+    warmPools: warmPools.length,
+  });
   const egressImage = env.POCKETCODER_EGRESS_IMAGE ?? null;
   if (egressImage && !/@sha256:[0-9a-f]{64}$/.test(egressImage)) {
     throw new Error("POCKETCODER_EGRESS_IMAGE must be an immutable sha256 digest reference");
   }
   return {
-    inputStorage: inputStorageConfig(env.POCKETCODER_INPUT_STORAGE),
+    inputStorage,
+    e2b,
     kubernetesSharedStorage: shared,
     publicViews: publicViewConfig(env.POCKETCODER_PUBLIC_VIEWS),
     ...(env.POCKETCODER_PURGE_CONFIG ? { purgeConfigFile: env.POCKETCODER_PURGE_CONFIG } : {}),
@@ -368,7 +360,7 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
     schedulerIntervalMs: intEnv(env, "POCKETCODER_SCHEDULER_INTERVAL_MS", 1000),
     outboxIntervalMs: intEnv(env, "POCKETCODER_OUTBOX_INTERVAL_MS", 1000),
     persistenceLimits: resolvePersistenceLimits(env),
-    warmPools: resolveWarmPools(env),
+    warmPools,
   };
 }
 

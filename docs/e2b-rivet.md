@@ -1,0 +1,140 @@
+# Self-hosted E2B workspaces with Rivet Sandbox Agent
+
+Use `POCKETCODER_DRIVER=e2b` to run PocketCoder service templates on a private,
+self-hosted E2B installation. PocketCoder keeps the template catalog, HTTP API,
+CLI, SDK, and conversation history. Rivet Sandbox Agent runs the coding agent
+and sends structured events to the PocketCoder session producer. The example
+uses Pi.
+
+Each workspace gets a fresh Firecracker VM. Docker runs inside the VM and starts
+the digest-pinned workload image. This keeps the template's read-only root,
+resource limits, read-only input mount, and egress companion. The VM image
+already contains the workload images, so a launch never pulls from a registry.
+
+Only the controller holds the E2B team key. Workspaces receive the usual
+expiring registration secret and model gateway lease. Sandbox ports are private:
+E2B's proxy requires a traffic token for every request.
+
+## What you need
+
+- A self-hosted E2B installation on x86_64 KVM workers, with its control API and
+  sandbox proxy reachable from the controller. The reference is
+  [E2B Embed](https://github.com/e2b-dev/runtime/tree/825e7fa31d93a64fc0b2456caa6c69d4c0ce1d47/embed).
+- The team API key from that installation in a file only the controller can read.
+- The controller's agent listener on an origin that the VMs can reach. Keep it on
+  the private network that also carries E2B traffic, as with the Kubernetes
+  driver's agent Service. Use HTTPS if that path crosses a network you do not control.
+  E2B blocks every private address range from inside its VMs. On each E2B
+  orchestrator, set `ALLOW_SANDBOX_INTERNAL_CIDRS` to the listener's address
+  only, for example `10.0.0.5/32`. A wider range would let every VM on that
+  node reach other private hosts.
+- A model gateway that implements OpenAI Chat Completions and accepts the
+  workspace-scoped bearer issued by your deployment. See
+  [renewable credentials](runtime-credentials.md).
+
+## Build the Pi image
+
+```sh
+bun build packages/supervisor/src/index.ts --target bun --outdir deploy/image/dist
+docker build -f examples/harnesses/rivet/Dockerfile -t pocketcoder-rivet:dev .
+```
+
+Publish the image to a registry the E2B template builder can read without
+credentials, and use its immutable registry digest. Read its runtime and adapter
+digests from its installed workload descriptor:
+
+```sh
+docker run --rm --entrypoint cat pocketcoder-rivet:dev /opt/pocketcoder/workload.json
+```
+
+Render [rivet-pi.json](../examples/templates/rivet-pi.json) through the usual
+[template render command](cli.md#templates). Set the image digest, the runtime
+and adapter digests, the gateway URL and domain, and the gateway's model ID.
+
+## Build the VM template
+
+Each rendered template needs one E2B build. The build installs a pinned Docker
+release on a pinned Ubuntu base and loads the workload image, plus the egress
+image for restricted templates. Run it once per rendered template, with the same
+settings as the controller:
+
+```sh
+POCKETCODER_E2B_API_URL=http://e2b-api.internal:3000 \
+POCKETCODER_E2B_API_KEY_FILE=/etc/pocketcoder/e2b-team-key \
+POCKETCODER_EGRESS_IMAGE=ghcr.io/example/pocketcoder/egress@sha256:... \
+  bun run --cwd packages/drivers template:e2b /path/to/rivet-pi.json
+```
+
+The command prints the build alias, such as `pocketcoder-3f0c…`. The alias is a
+hash of the recipe, the images, and the VM size, so rebuilding the same template
+is a no-op. A launch whose build is missing fails before any VM is created and
+names this command. The VM gets the workload's CPU limit rounded up to an even
+number, because E2B accepts only 1 or an even number of vCPUs, and 1 GiB more
+memory than the workload limit.
+
+A fresh E2B Embed install has two limits that are too small for PocketCoder.
+Both live in its `tiers`, `default_limits` and `project_limits` tables:
+
+- `disk_mb` is 512 MiB. The build loads the images into the VM disk, so raise
+  it to fit them, for example 10 GiB, before the first build. Otherwise the
+  build fails with `no space left on device`.
+- `max_length_hours` is 1. Each VM lives until its workspace's deadline
+  (`lifecycle.timeouts.maxAge`), so raise it to at least the longest `maxAge`
+  in your templates. Otherwise E2B refuses the launch with
+  `Timeout cannot be greater than 1 hours`, and the workspace fails with
+  `launch_failed`.
+
+## Configure the controller
+
+| Setting | Value |
+| --- | --- |
+| `POCKETCODER_DRIVER` | `e2b` |
+| `POCKETCODER_E2B_API_URL` | Origin of the private E2B control API |
+| `POCKETCODER_E2B_SANDBOX_URL` | Origin of the private E2B sandbox proxy |
+| `POCKETCODER_E2B_API_KEY_FILE` | File containing the E2B team key, readable only by the controller |
+| `POCKETCODER_E2B_NAMESPACE` | A stable, unique installation name in the E2B team. Use lowercase letters, numbers, and hyphens |
+| `POCKETCODER_WORKSPACE_SERVER_URL` | The agent listener's origin reachable from the VMs |
+| `POCKETCODER_EGRESS_IMAGE` | The digest-pinned egress image for restricted templates |
+| `POCKETCODER_INPUT_STORAGE` | Canonical input storage plus a bounded, controller-local projection directory |
+| `POCKETCODER_WORKLOAD_LIMITS` | The deployment's limits for v1 workloads |
+| `POCKETCODER_TEMPLATE_DIR` | The directory containing the rendered template |
+
+Use the existing [input storage configuration](input-storage.md). On E2B, the
+projection directory is local to the controller. The driver checks the VM's
+read-only mount and uploads every projection before dispatch.
+
+For a restricted template, the VM also denies all outbound traffic except the
+controller's agent host and the template's allowed domains. The egress companion
+still enforces ports and audits each connection.
+
+Start the controller with a fresh data folder, then use the ordinary commands
+with your PocketCoder key:
+
+```sh
+pcd doctor --template rivet-pi
+pcd workspaces create --template rivet-pi --wait
+pcd workspaces chat --id "$workspace_id"
+pcd workspaces cancel --id "$workspace_id"
+```
+
+## Managed sessions
+
+Managed session profiles work on E2B without changes. Point a profile at the
+rendered Rivet template; see [managed consumers](managed-consumers.md). Accepted
+requests, conversation history, attachments and generated files stay on the
+controller, so they outlive any VM. When compute is replaced, the next turn
+starts a new agent process and replays the stored history to it.
+
+To return a generated file, the agent runs `pocketcoder-supervisor session
+publish-file`, as with native Pi. The Rivet image ships that command, and the
+example template declares `/workspace` as its output root. See
+[publish a generated file](managed-session-work.md#publish-a-generated-file).
+
+## Limits
+
+This driver supports fresh service workspaces and immutable input files.
+Checkpoints, private image pulls, source checkout, warm pools, finite process
+templates, and recovery on another worker are not supported yet. Files in the VM
+leave with the workspace. A canceled turn gives Pi three seconds to stop its
+model call, then retires that conversation's agent process. The next turn
+starts a new process from the stored history.

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const [mode, ...options] = process.argv.slice(2);
-if (mode !== "echo" && mode !== "pi" && mode !== "onefin") throw new Error("Choose echo, pi, or onefin");
+if (mode !== "echo" && mode !== "pi" && mode !== "onefin" && mode !== "rivet")
+  throw new Error("Choose echo, pi, onefin, or rivet");
 // An image that extends this one names the extra environment its agent reads: `--env NAME`.
 const extraEnvironment = options.flatMap((option, index) => (option === "--env" ? [options[index + 1]] : []));
 if (extraEnvironment.some((name) => !name || !/^[A-Z][A-Z0-9_]{0,127}$/.test(name)))
@@ -30,7 +31,7 @@ const descriptor = {
     artifact: runtime,
     command: ["/usr/local/bin/bun", runtime, "supervise", "--launch-input", "/run/pocketcoder/input"],
     entrypoint: ["/usr/local/bin/docker-entrypoint.sh"],
-    capabilities: ["workspace-services", ...(mode === "pi" ? ["explicit-publication"] : [])],
+    capabilities: ["workspace-services", ...(mode === "pi" || mode === "rivet" ? ["explicit-publication"] : [])],
   },
   checkpoint: {
     artifact: "/opt/pocketcoder/quiesce.ts",
@@ -56,7 +57,8 @@ const descriptor = {
         "unknown-outcome",
         "parallel-conversations",
         "immutable-inputs",
-        ...(mode === "pi" ? ["history-seed", "explicit-publication"] : []),
+        ...(mode === "pi" || mode === "rivet" ? ["history-seed"] : []),
+        ...(mode === "pi" || mode === "rivet" ? ["explicit-publication"] : []),
       ],
       environment: [
         "POCKETCODER_SESSION_DIRECTORY",
@@ -72,6 +74,9 @@ const descriptor = {
         "PI_CODING_AGENT_DIR",
         "HOME",
         "PI_WORKSPACE_DIR",
+        ...(mode === "rivet"
+          ? ["RIVET_AGENT", "RIVET_MODEL", "RIVET_PI_GATEWAY_URL", "RIVET_PI_BEARER_FILE", "RIVET_WORKSPACE"]
+          : []),
         ...extraEnvironment,
       ],
     },

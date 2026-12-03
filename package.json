@@ -111,7 +111,9 @@
     "operator:bundle": "bun deploy/digitalocean/production/bundle.ts",
     "operator:cloud-init": "bun --no-env-file deploy/digitalocean/production/write-cloud-init.ts",
     "test:extensions": "bun run build:native && bun --no-env-file test --timeout 10000 ./.pstdio/extensions/pocketcoder ./.pstdio/extensions/pocketcoder-workspaces",
-    "ci:test": "bun --no-env-file test --timeout 10000 scripts/ci"
+    "ci:test": "bun --no-env-file test --timeout 10000 scripts/ci",
+    "example:e2e:e2b-rivet": "bun --no-env-file examples/e2e/e2b-rivet.ts",
+    "example:e2e:e2b-managed-sessions": "bun --no-env-file examples/e2e/e2b-managed-sessions.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.6",
@@ -130,6 +132,7 @@
     "@types/bun": "1.4.2",
     "@types/semver": "^7",
     "drizzle-orm": "1.0.0-rc.4",
+    "e2b": "2.64.0",
     "knip": "^6.29.0",
     "lerna": "^9.0.7",
     "nx": "^23.1.0",
