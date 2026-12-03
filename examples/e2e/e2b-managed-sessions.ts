@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { type managed, PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
+import { PI_INTERRUPT_PROMPT } from "../harnesses/pi/fake-gateway";
 import { e2bLiveFixture, GATEWAY_POLICY } from "./e2b-live-fixture";
 import { waitFor } from "./local-process";
 
@@ -13,6 +14,7 @@ const live = await e2bLiveFixture();
 const evidence: Record<string, unknown> = {};
 const token = () => `pocketcoder-doctor-${randomUUID()}`;
 const ask = (value: string) => `Reply with exactly this diagnostic token: ${value}`;
+const sha256 = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 async function configure(template: { name: string }) {
   const keyFile = resolve(live.tempDir, "consumer.token");
@@ -105,17 +107,34 @@ try {
   await completed(b.sessionId, "Write b.txt containing: sibling B", "sibling turn");
   const c = await consumer.startSession("chat", "carol", randomUUID(), "team-x");
   await completed(c.sessionId, ask(token()), "other owner turn");
+  // Carol's agent publishes a generated file; the controller retains an immutable copy.
+  const report = `Report for carol ${randomUUID()}`;
+  const publishing = await completed(c.sessionId, `Publish report.txt containing: ${report}`, "publication turn");
+  const [generated] = (await api.files.exports(c.sessionId, publishing.requestId)).items;
+  assert.equal(generated?.sha256, sha256(report), JSON.stringify(generated));
   const placed = await vmOf();
   assert.equal(placed.length, 2, "alice's two sessions share one VM and carol has her own");
   evidence.sharedPlacement = placed;
 
-  // A third sibling waits at the owner's capacity, then runs once B closes; A keeps working.
+  // While both siblings are busy, a third waits at the owner's capacity. Idle siblings would be
+  // drained to make room instead. It runs once B closes, and A keeps working.
+  const busyA = await consumer.ask("user", a.sessionId, PI_INTERRUPT_PROMPT);
+  const busyB = await consumer.ask("user", b.sessionId, PI_INTERRUPT_PROMPT);
+  const running = async (sessionId: string, requestId: string) =>
+    (await request(sessionId, requestId)).state === "running";
+  await waitFor(
+    async () => (await running(a.sessionId, busyA.requestId)) && (await running(b.sessionId, busyB.requestId)),
+    120_000,
+    "busy siblings",
+  );
   const d = await consumer.startSession("chat", "alice", randomUUID(), "team-1");
   const waiting = await consumer.ask("user", d.sessionId, ask(token()));
   await Bun.sleep(20_000);
   const held = await request(d.sessionId, waiting.requestId);
   assert.notEqual(held.state, "terminal", "the third sibling waits for capacity");
   evidence.atCapacity = held.state;
+  await api.requests.cancel(a.sessionId, busyA.requestId);
+  assert.equal((await settled(a.sessionId, busyA.requestId, "busy A canceled")).outcome, "canceled");
   await consumer.close("user", b.sessionId);
   assert.equal((await settled(d.sessionId, waiting.requestId, "waiting sibling")).outcome, "completed");
   const latestA = token();
@@ -137,12 +156,14 @@ try {
   const repeat = await completed(a.sessionId, "Repeat the earlier diagnostic token.", "A on replaced compute");
   assert.equal(repeat.finalResponse, latestA, "A's history reaches the new VM");
   const kept = await api.files.get(a.sessionId, upload.inputId);
-  const digest = `sha256:${createHash("sha256").update(brief).digest("hex")}`;
-  assert.equal(kept.reference.sha256, digest, "the attachment keeps its digest across compute");
+  assert.equal(kept.reference.sha256, sha256(brief), "the attachment keeps its digest across compute");
   evidence.replacement = { before, after, repeated: repeat.finalResponse, attachment: kept.reference.sha256 };
 
   await Promise.all([a, c, d, e].map((s) => consumer.close("user", s.sessionId)));
   await waitFor(async () => (await live.vms()).length === 0, 180_000, "managed VM cleanup");
+  const retained = new TextDecoder().decode(await api.files.content(c.sessionId, generated.exportId));
+  assert.equal(retained, report, "the generated file is still readable after its VM is gone");
+  evidence.generatedFile = { name: generated.name, sha256: generated.sha256, readAfterStop: true };
   console.log(JSON.stringify({ revision: await live.revision(), template: template.alias, ...evidence }, null, 2));
 } finally {
   await live.close();

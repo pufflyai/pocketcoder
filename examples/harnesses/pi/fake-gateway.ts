@@ -41,15 +41,36 @@ function lastUserPrompt(body: ChatRequest): string {
           ?.filter((part) => part.type === "text")
           .map((part) => part.text)
           .join("");
-  return prompt?.trim() ?? "";
+  // Rivet seeds a fresh agent process with earlier turns before the new message.
+  return prompt?.split("\n\nNew message:\n").at(-1)?.trim() ?? "";
 }
 
 // The managed producer tells Pi where returned files go; the fixture reads it back from there.
 const OUTPUT_DIR = /Save every file you want to return to the user in (\S+)\. /;
 const WRITE_PROMPT = /^Write (\S+) containing: (.+)$/s;
+const PUBLISH_PROMPT = /^Publish (\S+) containing: (.+)$/s;
 
 function textOf(content: ChatMessage["content"]) {
   return typeof content === "string" ? content : (content?.map((part) => part.text ?? "").join("") ?? "");
+}
+
+function toolCall(id: string, name: string, args: Record<string, string>) {
+  const call = { index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } };
+  return { delta: { role: "assistant", tool_calls: [call] }, finishReason: "tool_calls" as const };
+}
+
+// Writes the file, publishes it with the installed command, then reports it.
+function publishCompletion(body: ChatRequest, name: string, text: string) {
+  const messages = body.messages ?? [];
+  const done = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1);
+  const results = done.filter((message) => message.role === "tool").length;
+  const path = `/workspace/${name}`;
+  if (results === 0) return toolCall("call_write_output", "write", { path, content: text });
+  if (results === 1)
+    return toolCall("call_publish_output", "bash", {
+      command: `pocketcoder-supervisor session publish-file --file ${path} --media-type text/plain`,
+    });
+  return { delta: { role: "assistant", content: `Published ${name}` }, finishReason: "stop" as const };
 }
 
 function writeCompletion(body: ChatRequest, name: string, text: string) {
@@ -68,14 +89,18 @@ function completion(body: ChatRequest): {
   delta: Record<string, unknown>;
   finishReason: "stop" | "tool_calls";
 } {
-  if (lastUserPrompt(body).endsWith("Repeat the earlier diagnostic token.")) {
+  if (lastUserPrompt(body) === "Repeat the earlier diagnostic token.") {
     // Pi keeps earlier turns as messages; Rivet seeds them as text into a fresh process's first prompt.
     const previous = (body.messages ?? [])
       .flatMap((m) => textOf(m.content).match(/pocketcoder-doctor-[\da-f-]{36}/g) ?? [])
       .at(-1);
     return { delta: { role: "assistant", content: previous ?? "No earlier context." }, finishReason: "stop" };
   }
-  const write = WRITE_PROMPT.exec(lastUserPrompt(body).split("\n\nAttached files")[0] ?? "");
+  // Drop the producer's appended instructions and file lists; only the request itself matters.
+  const asked = lastUserPrompt(body).split(/\n\n(?:Attached files|To return a generated file)/)[0] ?? "";
+  const publish = PUBLISH_PROMPT.exec(asked);
+  if (publish?.[1] && publish[2]) return publishCompletion(body, publish[1], publish[2]);
+  const write = WRITE_PROMPT.exec(asked);
   if (write?.[1] && write[2]) return writeCompletion(body, write[1], write[2]);
   const token = /^Reply with exactly this diagnostic token: (pocketcoder-doctor-[\da-f-]+)$/.exec(
     lastUserPrompt(body),

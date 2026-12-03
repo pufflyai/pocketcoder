@@ -42,7 +42,9 @@ export async function e2bLiveFixture() {
     const template = await imageSessionTemplate(image as string, "rivet-pi");
     template.spec.security.writableMemoryPaths = ["/tmp", "/workspace", "/home/agent"];
     const session = template.spec.services.session?.process;
-    if (!session) throw new Error("The Rivet image has no session service");
+    const message = template.spec.operations.message;
+    if (!session || !message) throw new Error("The Rivet image has no session service");
+    message.outputRoots = ["/workspace"];
     session.env = {
       HOME: "/home/agent",
       RIVET_AGENT: "pi",
