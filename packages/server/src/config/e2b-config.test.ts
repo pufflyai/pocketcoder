@@ -20,7 +20,7 @@ async function keyFile(contents: string) {
 
 async function selfHosted(overrides: Record<string, string | undefined> = {}) {
   return {
-    POCKETCODER_WORKSPACE_SERVER_URL: "https://agents.example.test",
+    POCKETCODER_WORKSPACE_SERVER_URL: "http://10.0.0.5:8091",
     POCKETCODER_E2B_API_URL: "http://e2b-api.e2b.svc:3000",
     POCKETCODER_E2B_SANDBOX_URL: "http://e2b-proxy.e2b.svc:3002",
     POCKETCODER_E2B_API_KEY_FILE: await keyFile(`e2b_${"0".repeat(40)}\n`),
@@ -29,8 +29,8 @@ async function selfHosted(overrides: Record<string, string | undefined> = {}) {
   };
 }
 
-test("requires an HTTPS agent callback when E2B hosts the workspace", () => {
-  expect(() => loadConfig({ POCKETCODER_DRIVER: "e2b" })).toThrow("HTTPS agent callback");
+test("requires an explicit agent origin when E2B hosts the workspace", () => {
+  expect(() => loadConfig({ POCKETCODER_DRIVER: "e2b" })).toThrow("POCKETCODER_WORKSPACE_SERVER_URL");
 });
 
 test("connects to a private self-hosted E2B API and sandbox proxy with a controller-only key file", async () => {

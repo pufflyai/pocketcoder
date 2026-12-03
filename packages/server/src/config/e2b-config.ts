@@ -13,8 +13,8 @@ function endpoint(env: Record<string, string | undefined>, name: string) {
 
 // The team key stays in a controller-only file. Workspaces never receive it.
 export function e2bConfig(env: Record<string, string | undefined>) {
-  const callback = env.POCKETCODER_WORKSPACE_SERVER_URL;
-  if (!callback?.startsWith("https://")) throw new Error("E2B requires an HTTPS agent callback.");
+  // VMs cannot reach the Docker host alias, so the operator names the agent origin on their private network.
+  if (!env.POCKETCODER_WORKSPACE_SERVER_URL) throw new Error("E2B requires POCKETCODER_WORKSPACE_SERVER_URL.");
   const apiUrl = endpoint(env, "POCKETCODER_E2B_API_URL");
   const sandboxUrl = endpoint(env, "POCKETCODER_E2B_SANDBOX_URL");
   const namespace = env.POCKETCODER_E2B_NAMESPACE;

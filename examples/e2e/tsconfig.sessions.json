@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.json",
   "include": [
     "local.ts",
+    "e2b-rivet.ts",
     "local-echo.ts",
     "private-image.ts",
     "contract*.ts",

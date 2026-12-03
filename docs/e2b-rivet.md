@@ -21,7 +21,9 @@ E2B's proxy requires a traffic token for every request.
   sandbox proxy reachable from the controller. The reference is
   [E2B Embed](https://github.com/e2b-dev/runtime/tree/825e7fa31d93a64fc0b2456caa6c69d4c0ce1d47/embed).
 - The team API key from that installation in a file only the controller can read.
-- The controller's agent listener on an HTTPS origin that the VMs can reach.
+- The controller's agent listener on an origin that the VMs can reach. Keep it on
+  the private network that also carries E2B traffic, as with the Kubernetes
+  driver's agent Service. Use HTTPS if that path crosses a network you do not control.
 - A model gateway that implements OpenAI Chat Completions and accepts the
   workspace-scoped bearer issued by your deployment. See
   [renewable credentials](runtime-credentials.md).
@@ -74,7 +76,7 @@ template's workload limits.
 | `POCKETCODER_E2B_SANDBOX_URL` | Origin of the private E2B sandbox proxy |
 | `POCKETCODER_E2B_API_KEY_FILE` | File containing the E2B team key, readable only by the controller |
 | `POCKETCODER_E2B_NAMESPACE` | A stable, unique installation name in the E2B team. Use lowercase letters, numbers, and hyphens |
-| `POCKETCODER_WORKSPACE_SERVER_URL` | The agent listener's HTTPS origin reachable from the VMs |
+| `POCKETCODER_WORKSPACE_SERVER_URL` | The agent listener's origin reachable from the VMs |
 | `POCKETCODER_EGRESS_IMAGE` | The digest-pinned egress image for restricted templates |
 | `POCKETCODER_INPUT_STORAGE` | Canonical input storage plus a bounded, controller-local projection directory |
 | `POCKETCODER_WORKLOAD_LIMITS` | The deployment's limits for v1 workloads |

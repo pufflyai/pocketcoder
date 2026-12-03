@@ -64,7 +64,7 @@ function fakeE2bApi(built: boolean) {
           ? Response.json({ templateID: "built", public: false })
           : Response.json({ code: 404, message: "not found" }, { status: 404 });
       }
-      if (request.method === "POST" && path === "/sandboxes") {
+      if (request.method === "POST" && path === "/v2/sandboxes") {
         creates.push((await request.json()) as Record<string, unknown>);
         return Response.json({ code: 507, message: "Test provider is full" }, { status: 507 });
       }
