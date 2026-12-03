@@ -22,5 +22,7 @@ ENV HOME=/home/agent \
     PI_ACP_PI_COMMAND=/opt/pi/node_modules/.bin/pi
 WORKDIR /
 USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+# Clear the base image entrypoint: the template's reviewed command must replace
+# CMD, never be passed as arguments to sandbox-agent.
+ENTRYPOINT []
 CMD ["/usr/local/bin/bun", "/opt/pocketcoder/supervisor.js", "supervise", "--launch-input", "/run/pocketcoder/input"]

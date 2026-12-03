@@ -68,11 +68,17 @@ names this command. The VM gets the workload's CPU limit rounded up to an even
 number, because E2B accepts only 1 or an even number of vCPUs, and 1 GiB more
 memory than the workload limit.
 
-The build loads the images into the VM disk, so the E2B team's build disk must
-hold them. A fresh E2B Embed install seeds 512 MiB (`disk_mb` in its `tiers`,
-`default_limits` and `project_limits` tables). Raise it to fit the images, for
-example 10 GiB, before the first build. Otherwise the build fails with
-`no space left on device`.
+A fresh E2B Embed install has two limits that are too small for PocketCoder.
+Both live in its `tiers`, `default_limits` and `project_limits` tables:
+
+- `disk_mb` is 512 MiB. The build loads the images into the VM disk, so raise
+  it to fit them, for example 10 GiB, before the first build. Otherwise the
+  build fails with `no space left on device`.
+- `max_length_hours` is 1. Each VM lives until its workspace's deadline
+  (`lifecycle.timeouts.maxAge`), so raise it to at least the longest `maxAge`
+  in your templates. Otherwise E2B refuses the launch with
+  `Timeout cannot be greater than 1 hours`, and the workspace fails with
+  `launch_failed`.
 
 ## Configure the controller
 
