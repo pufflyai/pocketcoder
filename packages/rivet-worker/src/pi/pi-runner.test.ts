@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import { SessionProducer } from "@pstdio/pocketcoder-supervisor/embedded";
+import { RECALL_PROMPT, startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { openSandbox } from "../sandbox/agentos-sandbox";
 import { sqliteJournal } from "../storage/sqlite-journal";
-import { RECALL_PROMPT, startModelFixture } from "../testing/model-fixture";
 import { acceptRequest } from "../testing/requests";
 import { openPiRunner } from "./pi-runner";
 

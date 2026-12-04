@@ -6,10 +6,10 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dockerAvailable, startRivetEngine, startRivetWorker } from "@pstdio/pocketcoder-drivers/testing";
-import { RECALL_PROMPT, startModelFixture } from "@pstdio/pocketcoder-rivet-worker/testing";
 import { type managed, PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { loadConfig } from "@pstdio/pocketcoder-server/config";
 import { startPocketCoderServer } from "@pstdio/pocketcoder-server/lifecycle";
+import { RECALL_PROMPT, startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
 import { startLeaseGateway } from "./lease-gateway";
 

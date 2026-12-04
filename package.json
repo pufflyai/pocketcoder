@@ -132,7 +132,6 @@
     "@pstdio/pocketcoder-db": "workspace:*",
     "@pstdio/pocketcoder-drivers": "workspace:*",
     "@pstdio/pocketcoder-manager": "workspace:*",
-    "@pstdio/pocketcoder-rivet-worker": "workspace:*",
     "@pstdio/pocketcoder-runtime-core": "workspace:*",
     "@pstdio/pocketcoder-sdk": "workspace:*",
     "@pstdio/pocketcoder-server": "workspace:*",

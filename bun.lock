@@ -14,7 +14,6 @@
         "@pstdio/pocketcoder-db": "workspace:*",
         "@pstdio/pocketcoder-drivers": "workspace:*",
         "@pstdio/pocketcoder-manager": "workspace:*",
-        "@pstdio/pocketcoder-rivet-worker": "workspace:*",
         "@pstdio/pocketcoder-runtime-core": "workspace:*",
         "@pstdio/pocketcoder-sdk": "workspace:*",
         "@pstdio/pocketcoder-server": "workspace:*",
@@ -177,6 +176,9 @@
         "@rivet-dev/sandbox-adapter": "0.5.8",
         "rivetkit": "3.1.2",
         "zod": "^4.0.0",
+      },
+      "devDependencies": {
+        "@pstdio/pocketcoder-testkit": "workspace:*",
       },
     },
     "packages/runtime-contracts": {
