@@ -56,4 +56,29 @@ export function registerSessionStopRoutes(
       },
     );
   }
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/v1/sessions/{sessionId}/purge",
+      tags: ["Managed sessions"],
+      operationId: "purgeManagedSession",
+      middleware: [requireScope("sessions:write")] as const,
+      request: { params: z.object({ sessionId: z.uuid() }) },
+      responses: {
+        200: {
+          description: "Purge completed",
+          content: { "application/json": { schema: managed.PurgeReceiptSchema } },
+        },
+        202: { description: "Purge pending", content: { "application/json": { schema: managed.PurgeReceiptSchema } } },
+        ...MANAGED_ERROR_RESPONSES,
+      },
+    }),
+    async (c) => {
+      const { sessionId } = c.req.valid("param");
+      // Purge closes first, so new turns, resumes and restores are fenced before deletion starts.
+      dispatch(await deps.store.managed.sessions.close(c.get("keyId"), sessionId, new Date()));
+      const receipt = await deps.store.managed.purges.accept(c.get("keyId"), sessionId, new Date());
+      return c.json(receipt, receipt.state === "completed" ? 200 : 202);
+    },
+  );
 }

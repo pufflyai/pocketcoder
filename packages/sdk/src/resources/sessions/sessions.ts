@@ -81,6 +81,15 @@ export class SessionsApi {
     });
   }
 
+  // Closes the session, then deletes it: every workspace it used, its saved files, attachments,
+  // generated files and history. Retries return the same receipt; poll until it is completed.
+  purge(sessionId: string, options: RequestOptions = {}) {
+    return this.transport.request(`${sessionPath(sessionId)}/purge`, managed.PurgeReceiptSchema, {
+      ...options,
+      method: "POST",
+    });
+  }
+
   // One page of the retained canonical records. Every page of one snapshot carries the same
   // `eventCursor`; pass it to `events` to see everything that committed later.
   history(sessionId: string, query: { cursor?: string; limit?: number } = {}, options: RequestOptions = {}) {

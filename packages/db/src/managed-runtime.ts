@@ -7,6 +7,7 @@ import { createManagedHistory } from "./modules/sessions/history";
 import { createManagedRecovery } from "./modules/sessions/recovery";
 import { createManagedRecoveryPoints } from "./modules/sessions/recovery-points";
 import { createManagedRequests } from "./modules/sessions/requests";
+import { managedPurges } from "./modules/sessions/session-purge";
 import { createManagedSessions } from "./modules/sessions/sessions";
 
 export function createManagedRuntime(context: DatabaseContext): ManagedRuntimeStore {
@@ -19,5 +20,6 @@ export function createManagedRuntime(context: DatabaseContext): ManagedRuntimeSt
     recoveryPoints: createManagedRecoveryPoints(context),
     files: createManagedFiles(context),
     capacity: createManagedCapacity(context),
+    purges: managedPurges(context),
   };
 }

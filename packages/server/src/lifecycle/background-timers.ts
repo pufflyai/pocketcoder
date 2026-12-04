@@ -26,6 +26,7 @@ export function startBackgroundTimers(
     liveTurns: import("../conversations/live-turns").LiveTurns;
     executionDispatcher: import("../app").BuiltServer["executionDispatcher"];
     sessionRecovery: { tick(): Promise<void> };
+    sessionPurge: { tick(): Promise<void> };
     recovery?: { sweep(): Promise<number> };
     maintenance: Maintenance;
     log: ServerLog;
@@ -56,6 +57,7 @@ export function startBackgroundTimers(
     start(config.outboxIntervalMs, () => outbox.tick(), "outbox tick failed"),
     start(config.schedulerIntervalMs, () => closeEndedTurns(deps), "conversation sweep failed"),
     start(config.schedulerIntervalMs, () => deps.sessionRecovery.tick(), "session placement failed"),
+    start(config.schedulerIntervalMs, () => deps.sessionPurge.tick(), "session purge failed"),
     start(
       60_000,
       async () => {
@@ -114,6 +116,7 @@ export function builtTimerDeps(built: import("../app").BuiltServer) {
     liveTurns: built.liveTurns,
     executionDispatcher: built.executionDispatcher,
     sessionRecovery: built.sessionRecovery,
+    sessionPurge: built.sessionPurge,
     recovery: built.recovery,
   };
 }

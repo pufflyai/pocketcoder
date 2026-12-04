@@ -1,4 +1,5 @@
 import type { managed } from "@pstdio/pocketcoder-contracts";
+import type { ManagedPurgeStore } from "./managed-purge";
 import type { ManagedSessionIdentity } from "./managed-sessions";
 import type {
   ManagedCapacityStore,
@@ -8,6 +9,7 @@ import type {
   ManagedStopResult,
 } from "./managed-work";
 
+export type { ManagedPurgeCandidate, ManagedPurgeStore } from "./managed-purge";
 export type {
   ManagedCancelRecord,
   ManagedCapacityIdentity,
@@ -15,6 +17,7 @@ export type {
   ManagedCapacityStore,
   ManagedFileStore,
   ManagedPlacementIntent,
+  ManagedPurgeRecord,
   ManagedQueueLimits,
   ManagedRecoveryPoint,
   ManagedRecoveryPointStore,
@@ -134,4 +137,5 @@ export interface ManagedRuntimeStore {
   recoveryPoints: ManagedRecoveryPointStore;
   files: ManagedFileStore;
   capacity: ManagedCapacityStore;
+  purges: ManagedPurgeStore;
 }
