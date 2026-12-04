@@ -1,9 +1,11 @@
 import { actor } from "rivetkit";
+import { db } from "rivetkit/db";
 import { installedWorker } from "./installed";
+import { actorDatabase } from "./storage/actor-database";
 import { startWorkspaceRuntime } from "./workspace-runtime";
 
 type LaunchInput = { launch: unknown; deadlineAt: string };
-type Runtime = Awaited<ReturnType<typeof startWorkspaceRuntime>>;
+type Runtime = ReturnType<typeof startWorkspaceRuntime>;
 
 // The launch input reaches only onCreate. onWake runs next in the same process, so it waits here.
 const launches = new Map<string, LaunchInput>();
@@ -11,6 +13,8 @@ const runtimes = new Map<string, Runtime>();
 
 // One actor per workspace. The controller creates it with the launch input and destroys it on stop.
 export const workspace = actor({
+  // The producer journal and Pi's conversations live here, so they survive a worker restart.
+  db: db(),
   onCreate: (c, input: LaunchInput) => {
     launches.set(c.actorId, input);
   },
@@ -18,12 +22,15 @@ export const workspace = actor({
     const input = launches.get(c.actorId);
     launches.delete(c.actorId);
     // A restarted actor has no launch input and its registration secret is spent, so it stays idle
-    // and the controller treats the workspace as lost. Step 3 keeps the reconnect state in actor storage.
+    // and the controller treats the workspace as lost. Its conversations reach new compute through
+    // the controller's history.
     if (!input) return;
     c.keepAwake(
       (async () => {
-        const runtime = await startWorkspaceRuntime(input.launch);
-        runtimes.set(c.actorId, runtime);
+        // Kept while it starts, so a destroy during start still ends it once it is up.
+        const starting = startWorkspaceRuntime(input.launch, { db: actorDatabase(c.db) });
+        runtimes.set(c.actorId, starting);
+        const runtime = await starting;
         const deadline = setTimeout(() => void runtime.stop("deadline"), Date.parse(input.deadlineAt) - Date.now());
         const reason = await runtime.ended;
         clearTimeout(deadline);
@@ -34,10 +41,10 @@ export const workspace = actor({
   },
   // Rivet waits for the running workspace before it destroys or moves the actor, so end it now.
   onDestroy: async (c) => {
-    await runtimes.get(c.actorId)?.stop("closed");
+    await (await runtimes.get(c.actorId))?.stop("closed");
   },
   onSleep: async (c) => {
-    await runtimes.get(c.actorId)?.stop("closed");
+    await (await runtimes.get(c.actorId))?.stop("closed");
   },
   actions: {
     installed: () => installedWorker(),

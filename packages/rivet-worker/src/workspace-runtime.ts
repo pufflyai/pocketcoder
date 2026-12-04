@@ -1,8 +1,7 @@
 // One workspace inside a Rivet actor. It plays the supervisor's part on the control channel:
-// register, report readiness, answer execution requests and stop on shutdown.
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// register, hold the workspace's credential leases, report readiness, answer execution requests and
+// stop on shutdown. Turns run in one agentOS sandbox; the producer journal lives in the actor's database.
+import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
 import {
   type AgentFrame,
   type ExecSpec,
@@ -16,22 +15,23 @@ import {
   SessionProducer,
   SupervisorProxy,
   sessionFetch,
+  WorkspaceCredentials,
 } from "@pstdio/pocketcoder-supervisor/embedded";
+import { modelGatewayOf } from "./pi/model-gateway";
+import { openPiRunner } from "./pi/pi-runner";
+import { openSandbox, type WorkspaceSandbox } from "./sandbox/agentos-sandbox";
+import { sqliteJournal } from "./storage/sqlite-journal";
 
 // "closed" means Rivet is already stopping the actor: it is being destroyed or moving to another worker.
-type EndReason = "shutdown" | "registration_failed" | "deadline" | "closed";
+type EndReason = "shutdown" | "registration_failed" | "deadline" | "credentials_expired" | "closed";
 
 const HEARTBEAT_MS = 15_000;
 
-export async function startWorkspaceRuntime(raw: unknown) {
+export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDatabase }) {
   const input = ProviderInputSchema.parse(raw);
-  // Step 2 keeps the producer journal on the worker's disk. Actors can move between workers,
-  // so PC-223 step 3 moves it into actor storage.
-  const journal = await mkdtemp(join(tmpdir(), "pc-rivet-workspace-"));
-  const producer = new SessionProducer(join(journal, "requests"), echoRunner, (message) =>
-    send("conversation_message", message),
-  );
-  const serve = sessionFetch(producer);
+  const journal = await sqliteJournal(db);
+  const workspace = await openSandbox();
+  let session: Awaited<ReturnType<typeof openSession>> | null = null;
   let exec: ExecSpec | null = null;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let stopped = false;
@@ -48,12 +48,24 @@ export async function startWorkspaceRuntime(raw: unknown) {
     isStopped: () => stopped,
   });
   const send = (type: AgentFrame["type"], payload: unknown) => connection.send(type, payload);
+  const credentials = new WorkspaceCredentials(
+    {
+      send: (message) => send(message.type, message.payload),
+      expired: () => void stop("credentials_expired"),
+      // Nothing from the sandbox is streamed as logs, so there is no log output to redact.
+      addSecret() {},
+    },
+    workspace.leaseFiles,
+  );
   const proxy = new SupervisorProxy({
     exec: () => exec,
     isQuiescing: () => stopped,
     send,
     // Actors share one worker process, so the session service answers in-process, not on its port.
-    fetch: (url, init) => serve(new Request(String(url), init)),
+    fetch: (url, init) => {
+      if (!session) return Promise.resolve(new Response(null, { status: 503 }));
+      return session.serve(new Request(String(url), init));
+    },
   });
 
   // The session service runs in this process, so it is healthy as soon as the producer exists.
@@ -62,10 +74,16 @@ export async function startWorkspaceRuntime(raw: unknown) {
     send("runtime_ready", { incarnationId: current.workload?.incarnationId });
   }
 
-  function registered(frame: Extract<ServerFrame, { type: "registered_ack" }>) {
+  async function registered(frame: Extract<ServerFrame, { type: "registered_ack" }>) {
     connection.setEpoch(frame.payload.epoch);
+    try {
+      await credentials.install(frame.payload.credentials);
+    } catch {
+      return stop("shutdown");
+    }
     if (frame.payload.reconnect_credential) connection.setReconnectCredential(frame.payload.reconnect_credential);
     exec ??= frame.payload.exec;
+    session ??= await openSession(exec, { db, journal, workspace, send });
     heartbeat ??= setInterval(() => send("heartbeat", { child: "waiting" }), HEARTBEAT_MS);
     reportReady(exec);
   }
@@ -77,6 +95,14 @@ export async function startWorkspaceRuntime(raw: unknown) {
     switch (frame.type) {
       case "registered_ack":
         return registered(frame);
+      case "credential_install":
+        return credentials.installSession(frame.payload.credentials).catch(() => {});
+      case "credential_renewed":
+        return credentials.renewed(frame.payload);
+      case "credential_installed_ack":
+        return credentials.confirmed(frame.payload);
+      case "credential_remove":
+        return credentials.removeSession(frame.payload.session_id);
       case "proxy_request":
       case "proxy_stream_ack":
       case "proxy_stream_cancel":
@@ -94,13 +120,35 @@ export async function startWorkspaceRuntime(raw: unknown) {
     if (stopped) return;
     stopped = true;
     clearInterval(heartbeat);
-    await producer.shutdown();
+    await session?.producer.shutdown();
     await proxy.closeAll();
+    await credentials.stop();
+    await session?.close();
+    await workspace.dispose();
     connection.close();
-    await rm(journal, { recursive: true, force: true });
     finish(reason);
   }
 
   connection.connect();
-  return { journal, ended, stop };
+  return { ended, stop, workspace };
+}
+
+// The template's session service names its runner as the last word of its command, as the installed
+// worker's descriptor pins it: "echo" for the fixture producer, "pi" for Pi in the sandbox.
+async function openSession(
+  exec: ExecSpec,
+  deps: {
+    db: SqliteDatabase;
+    journal: Awaited<ReturnType<typeof sqliteJournal>>;
+    workspace: WorkspaceSandbox;
+    send: (type: AgentFrame["type"], payload: unknown) => boolean;
+  },
+) {
+  const [service] = Object.values(exec.workload?.infrastructure ?? {});
+  const pi =
+    service?.command.at(-1) === "pi" ? await openPiRunner(deps.db, deps.workspace, modelGatewayOf(service.env)) : null;
+  const producer = new SessionProducer(deps.journal, pi?.run ?? echoRunner, (message) =>
+    deps.send("conversation_message", message),
+  );
+  return { producer, serve: sessionFetch(producer), close: async () => pi?.close() };
 }

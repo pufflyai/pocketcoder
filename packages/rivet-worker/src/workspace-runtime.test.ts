@@ -1,21 +1,25 @@
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import {
   type AgentFrame,
   digestOf,
   PROTOCOL_VERSION,
   parseWorkloadTemplate,
   type ServerFrame,
+  type WorkspaceCredential,
   waitingExecSpec,
   workloadSnapshotOf,
 } from "@pstdio/pocketcoder-contracts";
+import { acceptRequest } from "./testing/requests";
 import { startWorkspaceRuntime } from "./workspace-runtime";
 
 const uuid = () => crypto.randomUUID();
 
 // A controller stand-in that speaks the control channel and records every frame.
-async function controller() {
+async function controller(credentials: WorkspaceCredential[] = []) {
   const workspaceId = uuid();
   const incarnationId = `actor@${Date.now()}`;
   const template = await Bun.file(resolve(import.meta.dir, "../../../examples/templates/fixture-echo.json")).json();
@@ -55,6 +59,7 @@ async function controller() {
             reconnect_credential: "reconnect",
             limits: { max_frame_bytes: 1048576, max_inflight_relay: 8, log_chunk_bytes: 65536, heartbeat_seconds: 15 },
             exec,
+            credentials,
           });
       },
     },
@@ -78,35 +83,23 @@ async function controller() {
   return { workspaceId, incarnationId, frames, headers, send, waitFor, input, close: () => server.stop(true) };
 }
 
-function accept(workspaceId: string, incarnationId: string, message: string) {
-  const execution = { workspaceId, incarnationId, owner: "conversation-request" as const, requestId: uuid() };
-  const inputs = { workspaceId, incarnationId, objects: [] };
-  const facts = {
-    execution,
-    callerPrincipalId: uuid(),
-    templateDigest: digestOf("template"),
-    adapterDigest: digestOf("adapter"),
-    operation: "message",
-    input: { message },
-    inputs: { ...inputs, digest: digestOf(inputs) },
-    bindingSetDigest: digestOf([]),
-  };
+// The actor's database: a file here, the actor's storage on the Engine.
+async function actorDatabase() {
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-runtime-"));
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
   return {
-    acceptance: { ...facts, fingerprint: digestOf(facts) },
-    conversationIdentity: {
-      schema: "pocketcoder.conversation/v2" as const,
-      authority: "external" as const,
-      conversation_id: uuid(),
-      request_id: uuid(),
-      turn_id: execution.requestId,
-      request_fingerprint: digestOf(facts).slice(7),
+    db,
+    close: async () => {
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
     },
   };
 }
 
 test("an actor's workspace registers, reports ready and answers a turn in-process", async () => {
   const c = await controller();
-  const runtime = await startWorkspaceRuntime(c.input);
+  const storage = await actorDatabase();
+  const runtime = await startWorkspaceRuntime(c.input, storage);
   try {
     await c.waitFor(() => c.frames.some((frame) => frame.type === "runtime_ready"));
     expect(c.headers[0]?.get("x-pocketcoder-registration")).toBe("single-use");
@@ -126,7 +119,7 @@ test("an actor's workspace registers, reports ready and answers a turn in-proces
       path: "/executions/accept",
       query: {},
       headers: { "content-type": "application/json" },
-      body_b64: Buffer.from(JSON.stringify(accept(c.workspaceId, c.incarnationId, "hi"))).toString("base64"),
+      body_b64: Buffer.from(JSON.stringify(acceptRequest(c.workspaceId, c.incarnationId, "hi"))).toString("base64"),
       deadline_ms: 5000,
     });
     await c.waitFor(() =>
@@ -140,27 +133,77 @@ test("an actor's workspace registers, reports ready and answers a turn in-proces
     );
     expect(reply?.payload.status).toBe(200);
 
-    expect(existsSync(runtime.journal)).toBe(true);
+    // The journal is in the actor's database, not on the worker's disk.
+    expect(await storage.db.get("SELECT count(*) AS n FROM producer_journal")).toEqual({ n: 1 });
     c.send("shutdown", { reason: "test" });
     expect(await runtime.ended).toBe("shutdown");
-    expect(existsSync(runtime.journal)).toBe(false);
   } finally {
     await runtime.stop("closed");
     await c.close();
+    await storage.close();
+  }
+});
+
+test("an actor's workspace writes credential leases into its sandbox and removes them on revoke", async () => {
+  const lease = (path: string, credential: string, sessionId?: string): WorkspaceCredential => ({
+    lease_id: uuid(),
+    path,
+    credential,
+    expires_at: new Date(Date.now() + 600_000).toISOString(),
+    purpose: "runtime-issuer",
+    ...(sessionId ? { session_id: sessionId } : {}),
+  });
+  const workspaceLease = lease("/run/pocketcoder/secrets/leases/model-gateway", "workspace-lease");
+  const c = await controller([workspaceLease]);
+  const storage = await actorDatabase();
+  const runtime = await startWorkspaceRuntime(c.input, storage);
+  const { sandbox } = runtime.workspace;
+  const text = async (path: string) => new TextDecoder().decode(await sandbox.readFile(path));
+  try {
+    await c.waitFor(() => c.frames.some((frame) => frame.type === "runtime_ready"));
+    expect(await text(workspaceLease.path)).toBe("workspace-lease");
+
+    const sessionId = uuid();
+    const sessionLease = lease(
+      `/run/pocketcoder/secrets/leases/sessions/${sessionId}/model-gateway`,
+      "session-lease",
+      sessionId,
+    );
+    c.send("credential_install", { credentials: [sessionLease] });
+    await c.waitFor(() => c.frames.some((frame) => frame.type === "credential_install_ack"));
+    expect(c.frames.find((frame) => frame.type === "credential_install_ack")?.payload).toEqual({
+      lease_ids: [sessionLease.lease_id],
+    });
+    expect(await text(sessionLease.path)).toBe("session-lease");
+
+    c.send("credential_remove", { session_id: sessionId });
+    await c.waitFor(() => c.frames.some((frame) => frame.type === "credential_remove_ack"));
+    await runtime.workspace.leaseFiles.close();
+    expect(await sandbox.exists(sessionLease.path)).toBe(false);
+    expect(await text(workspaceLease.path)).toBe("workspace-lease");
+  } finally {
+    await runtime.stop("closed");
+    await c.close();
+    await storage.close();
   }
 });
 
 test("an actor whose registration is refused ends instead of retrying", async () => {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null, { status: 401 }) });
-  const runtime = await startWorkspaceRuntime({
-    workspace_id: uuid(),
-    server_url: `http://127.0.0.1:${server.port}`,
-    registration_secret: "used",
-    template_digest: digestOf("template"),
-  });
+  const storage = await actorDatabase();
+  const runtime = await startWorkspaceRuntime(
+    {
+      workspace_id: uuid(),
+      server_url: `http://127.0.0.1:${server.port}`,
+      registration_secret: "used",
+      template_digest: digestOf("template"),
+    },
+    storage,
+  );
   try {
     expect(await runtime.ended).toBe("registration_failed");
   } finally {
     await server.stop(true);
+    await storage.close();
   }
 });
