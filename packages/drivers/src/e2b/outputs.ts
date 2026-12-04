@@ -1,4 +1,5 @@
-import { mkdir, open, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, open, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { finiteOutputMounts } from "@pstdio/pocketcoder-contracts";
 import type { RuntimeMountRef, WorkspaceLaunch } from "@pstdio/pocketcoder-runtime-core";
@@ -51,9 +52,25 @@ export async function collectOutputs(vm: OutputSource, outputs: E2bOutput[]) {
   for (const output of outputs) await collectOutput(vm, output);
 }
 
-async function collectOutput(vm: OutputSource, { name, path, maxBytes, maxFiles }: E2bOutput) {
-  // A retried stop starts again from an empty folder.
-  for (const child of await readdir(path)) await rm(join(path, child), { recursive: true, force: true });
+// Each copy fills its own new folder, then replaces the output folder with it. Two copies at
+// once never write into the same folder, and a copy that fails part-way, for example because
+// the VM was removed meanwhile, leaves the earlier complete copy in place.
+async function collectOutput(vm: OutputSource, output: E2bOutput) {
+  const copy = `${output.path}.copy-${randomUUID()}`;
+  await mkdir(copy, { mode: 0o700 });
+  try {
+    await copyOutput(vm, output, copy);
+    await rm(output.path, { recursive: true, force: true });
+    await rename(copy, output.path).catch((error) => {
+      // Another copy of the same stopped VM has just put its complete result in place.
+      if (!["ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
+    });
+  } finally {
+    await rm(copy, { recursive: true, force: true });
+  }
+}
+
+async function copyOutput(vm: OutputSource, { name, maxBytes, maxFiles }: E2bOutput, path: string) {
   const directory = vmOutput(name);
   // find -P lists links as links and never enters them. NUL ends each record because names may hold newlines.
   const listing = await vm.run(["find", "-P", directory, "-mindepth", "1", "-printf", "%y %n %s %P\\0"]);

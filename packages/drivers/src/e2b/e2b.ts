@@ -37,6 +37,7 @@ export class E2bDriver implements WorkspaceDriver {
   readonly kind = "e2b";
   private readonly inputs: E2bInputs;
   private readonly builtTemplates = new Set<string>();
+  private readonly stops = new Map<string, Promise<void>>();
 
   constructor(private readonly options: E2bDriverOptions) {
     this.inputs = new E2bInputs(options.inputs);
@@ -175,7 +176,18 @@ export class E2bDriver implements WorkspaceDriver {
     await this.inputs.release(sandboxCommand(await this.connect(ref)), ref, manifestId);
   }
 
-  async stop(ref: ProviderRef, graceSeconds: number) {
+  // The scheduler finalizes a slow termination again while the first stop may still copy
+  // outputs. A second stop joins the first, which ends with the VM removed.
+  stop(ref: ProviderRef, graceSeconds: number) {
+    let stop = this.stops.get(ref.id);
+    if (!stop) {
+      stop = this.stopOnce(ref, graceSeconds).finally(() => this.stops.delete(ref.id));
+      this.stops.set(ref.id, stop);
+    }
+    return stop;
+  }
+
+  private async stopOnce(ref: ProviderRef, graceSeconds: number) {
     if (!(await this.info(ref))) return;
     const outputs = (ref.outputs ?? []) as E2bOutput[];
     if (outputs.length) await this.collectOutputs(ref, outputs, graceSeconds);
