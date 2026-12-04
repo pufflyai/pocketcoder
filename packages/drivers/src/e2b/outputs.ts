@@ -3,6 +3,7 @@ import { mkdir, open, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { finiteOutputMounts } from "@pstdio/pocketcoder-contracts";
 import type { RuntimeMountRef, WorkspaceLaunch } from "@pstdio/pocketcoder-runtime-core";
+import { pendingOutput } from "../filesystem/export-files";
 import type { SandboxCommand } from "./command";
 import { VM_DATA } from "./inputs";
 
@@ -47,6 +48,12 @@ export function vmMounts(mounts: RuntimeMountRef[]) {
   });
 }
 
+// Until a copy is done, the export reader reports these folders as lost. A VM that is gone
+// before its outputs were copied must not look like a job that wrote nothing.
+export async function markOutputsPending(outputs: E2bOutput[]) {
+  for (const { path } of outputs) await writeFile(pendingOutput(path), "", { mode: 0o600 });
+}
+
 // Runs only after the job's container stopped, so no job process changes the folder meanwhile.
 export async function collectOutputs(vm: OutputSource, outputs: E2bOutput[]) {
   for (const output of outputs) await collectOutput(vm, output);
@@ -65,6 +72,7 @@ async function collectOutput(vm: OutputSource, output: E2bOutput) {
       // Another copy of the same stopped VM has just put its complete result in place.
       if (!["ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
     });
+    await rm(pendingOutput(output.path), { force: true });
   } finally {
     await rm(copy, { recursive: true, force: true });
   }

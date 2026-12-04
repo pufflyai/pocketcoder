@@ -260,10 +260,12 @@ test("E2B launches a finite process template for a CI job and keeps its VM until
     });
     const launch = await rivetLaunch(finiteProcess);
     // The controller's filesystem storage backs the job's output folder.
+    const path = join(root, "storage", "finite-output-0");
+    await mkdir(path, { recursive: true });
     launch.mounts.push({
       name: "finite-output-0",
       target: "/workspace/artifacts",
-      source: { kind: "host-path", path: join(root, "storage", "finite-output-0") },
+      source: { kind: "host-path", path },
     });
     // The launch reaches the provider; the fake API then refuses the create.
     await expect(driver.create(launch)).rejects.toThrow("Test provider refused");

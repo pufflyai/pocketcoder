@@ -14,7 +14,7 @@ import type { EgressDriverOptions } from "../egress/egress";
 import { workloadReference } from "../workloads/workload-reference";
 import { sandboxCommand } from "./command";
 import { E2bInputs } from "./inputs";
-import { collectOutputs, type E2bOutput, e2bOutputs } from "./outputs";
+import { collectOutputs, type E2bOutput, e2bOutputs, markOutputsPending } from "./outputs";
 import { e2bTemplate, e2bTemplateReady } from "./template-recipe";
 import { checkLaunch, launchWorkload, WORKLOAD, workspaceNetwork } from "./workload";
 
@@ -51,15 +51,16 @@ export class E2bDriver implements WorkspaceDriver {
   async create(launch: WorkspaceLaunch) {
     const { workspace } = launch;
     const timeoutMs = workspace.deadlineAt.getTime() - Date.now();
+    const outputs = e2bOutputs(launch);
     let template: string;
     try {
       checkLaunch(launch);
       if (timeoutMs <= 0) throw new Error("Workspace deadline has passed.");
       template = await this.builtTemplate(launch);
+      await markOutputsPending(outputs);
     } catch (error) {
       throw new ProviderNotSubmittedError(error);
     }
-    const outputs = e2bOutputs(launch);
     // E2B kills the VM at its timeout. A VM with job outputs lives through the finalization
     // window, so the controller can stop the job and copy the outputs first.
     const limits = workspace.templateSnapshot.manifest?.spec.limits;

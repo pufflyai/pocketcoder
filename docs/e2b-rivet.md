@@ -215,6 +215,12 @@ How the outputs leave the VM:
 3. The controller publishes the copied files as the job's exports, as on Docker
    and Kubernetes.
 
+At launch, the controller marks each output folder as not yet copied, and a
+finished copy clears the mark. If the VM is gone before a copy finished, the
+mark stays and the export reports `outputs_lost` instead of an empty, complete
+result. A copy that finished earlier always wins over a later stop that finds no
+VM.
+
 The job's files are untrusted. The copy takes only regular files and folders.
 Links, devices, pipes and hard-linked files are left out, and the export reports
 `unsafe_file`. Files past the template's `exportBytes` or `exportFiles` are left
@@ -252,9 +258,8 @@ immutable input files. Workspace checkpoints, private image pulls, source
 checkout, warm pools and mounted secrets are not supported yet. A CI job
 cannot receive a Git revision from PocketCoder yet: put the source in the image
 or let the job fetch it. If a VM is lost before the controller stops it, its
-output files are lost too. The export then has no files. It reports
-`workload_lost` only when the job itself was lost; a job that had already
-exited reports a complete, empty export. Managed sessions save only their
+output files are lost too. The export then has no files, reports
+`outputs_lost` and is `lost`, even when the job had already exited. Managed sessions save only their
 session directory; other files in the VM leave with it. A canceled turn gives Pi
 three seconds to stop its model call, then retires that conversation's agent
 process. The next turn starts a new process from the completed history.
