@@ -17,7 +17,9 @@ import { command, flag, freePort, waitFor } from "./local-process";
 const ROOT = resolve(import.meta.dir, "../..");
 export const GATEWAY_POLICY = "pi-gateway";
 
-export async function e2bLiveFixture() {
+// issuerOnHost serves the model lease issuer on the host address, for a controller that runs
+// elsewhere, such as in the cluster.
+export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
   const image = flag("--image");
   const {
     POCKETCODER_E2B_API_URL: apiUrl,
@@ -38,7 +40,11 @@ export async function e2bLiveFixture() {
   // Every model request, so a check can count how often the agent was asked to act.
   const modelRequests: ChatRequest[] = [];
   const model = startFakePiGateway(hostBearer, (body) => modelRequests.push(body));
-  const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer: hostBearer });
+  const lease = await startLeaseGateway({
+    upstreamUrl: `http://127.0.0.1:${model.port}`,
+    upstreamBearer: hostBearer,
+    issuerHost: issuerOnHost ? hostIp : undefined,
+  });
   let server: ReturnType<typeof Bun.spawn> | undefined;
 
   // Renders the published Rivet image as a service template whose model access is an expiring lease.
@@ -169,6 +175,7 @@ export async function e2bLiveFixture() {
     guestFiles: (sandboxId: string) => guestFiles(connection, sandboxId),
     gatewayAccepts: (credential: string) => gatewayAccepts(lease.url, credential),
     runId,
+    namespace,
     tempDir,
     lease,
     modelRequests,

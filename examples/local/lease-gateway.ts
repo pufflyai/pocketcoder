@@ -19,7 +19,14 @@ type Lease = { sessionId: string; generation: number; credential: string; expire
 const paths = new Set(["/v1/chat/completions", "/v1/responses"]);
 
 // Only the controller holds issuer authority. Workspaces receive separate, expiring leases.
-export async function startLeaseGateway(options: { upstreamUrl: string; upstreamBearer?: string; port?: number }) {
+// issuerHost serves the issuer on another address, for a controller on another machine.
+export async function startLeaseGateway(options: {
+  upstreamUrl: string;
+  upstreamBearer?: string;
+  port?: number;
+  issuerHost?: string;
+}) {
+  const issuerHost = options.issuerHost ?? "127.0.0.1";
   const directory = await mkdtemp(join(tmpdir(), "pc-local-issuer-"));
   const keyPath = join(directory, "key.pem");
   const certificatePath = join(directory, "cert.pem");
@@ -36,7 +43,7 @@ export async function startLeaseGateway(options: { upstreamUrl: string; upstream
       "-subj",
       "/CN=localhost",
       "-addext",
-      "subjectAltName=IP:127.0.0.1,DNS:localhost",
+      `subjectAltName=IP:127.0.0.1,IP:${issuerHost},DNS:localhost`,
       "-keyout",
       keyPath,
       "-out",
@@ -56,7 +63,7 @@ export async function startLeaseGateway(options: { upstreamUrl: string; upstream
   const leases = new Map<string, Lease>();
   const revoked = new Map<string, number>();
   const issuer = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: issuerHost,
     port: 0,
     tls: { key, cert: ca },
     async fetch(request) {
@@ -114,7 +121,7 @@ export async function startLeaseGateway(options: { upstreamUrl: string; upstream
     url: `http://127.0.0.1:${server.port}`,
     port: server.port,
     ca,
-    config: { url: `https://127.0.0.1:${issuer.port}/leases`, authorization, policy },
+    config: { url: `https://${issuerHost}:${issuer.port}/leases`, authorization, policy },
     // Every credential issued so far, so a check can prove none of them was persisted.
     credentials: () => [...leases.keys()],
     // Which session and generation each credential was leased to.
