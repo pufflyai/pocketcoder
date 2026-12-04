@@ -7,11 +7,12 @@ type Tables = DatabaseContext["tables"];
 type Capacity = Tables["managedCapacity"]["$inferSelect"];
 type Profile = Tables["managedProfiles"]["$inferSelect"];
 
-// Running compute whose profile's warm period has passed since its last request activity.
+// Compute whose profile's warm period has passed since its last request activity. Like the idle
+// victim, only a ready workspace with no running execution is drained (see busyWorkspaces).
 function pastWarmPeriod(rows: Capacity[], profiles: Profile[], at: Date) {
   return rows.filter(({ record }) => {
     const profile = profiles.find((p) => p.principalId === record.principalId && p.name === record.profile);
-    if (!profile?.idleSeconds || record.drainingAt || record.state !== "launch_claimed") return false;
+    if (!profile?.idleSeconds || record.drainingAt) return false;
     return Date.parse(record.lastUsedAt) + profile.idleSeconds * 1000 <= at.getTime();
   });
 }
