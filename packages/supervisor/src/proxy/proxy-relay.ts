@@ -6,6 +6,7 @@ import type {
   TemplateServiceRoute,
 } from "@pstdio/pocketcoder-contracts";
 import { previewTarget } from "@pstdio/pocketcoder-contracts";
+import type { FetchLike } from "./proxy-stream";
 
 type SendFrame = (type: AgentFrame["type"], payload: unknown) => boolean;
 
@@ -16,6 +17,7 @@ export async function relayProxyRequest(
     isQuiescing(): boolean;
     send: SendFrame;
     relayStream(request: ProxyRequest, service: TemplateService, route: TemplateServiceRoute): Promise<void>;
+    fetch?: FetchLike;
   },
 ) {
   const exec = callbacks.exec();
@@ -49,7 +51,7 @@ export async function relayProxyRequest(
   const url = new URL(request.path, service.baseUrl);
   for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
   try {
-    const response = await fetch(url, {
+    const response = await (callbacks.fetch ?? fetch)(url, {
       method: request.method,
       headers: request.headers,
       ...(request.body_b64 ? { body: Buffer.from(request.body_b64, "base64") } : {}),

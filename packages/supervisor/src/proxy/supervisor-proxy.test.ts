@@ -37,7 +37,7 @@ test("relays a service request to the runtime's own fetch handler", async () => 
     },
     fetch: async (input, init) => {
       seen.push(`${init?.method} ${new URL(String(input)).pathname} ${Buffer.from(init?.body as Buffer).toString()}`);
-      return Response.json({ phase: "running" });
+      return new Response('{"phase":"running"}', { headers: { "content-type": "application/json" } });
     },
   });
   const requestId = randomUUID();
@@ -53,7 +53,7 @@ test("relays a service request to the runtime's own fetch handler", async () => 
       body_b64: Buffer.from('{"execution":1}').toString("base64"),
       deadline_ms: 1_000,
     },
-  } as Parameters<SupervisorProxy["handle"]>[0]);
+  } as unknown as Parameters<SupervisorProxy["handle"]>[0]);
   expect(seen).toEqual(['POST /executions/lookup {"execution":1}']);
   expect(frames).toEqual([
     {
