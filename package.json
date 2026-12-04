@@ -115,6 +115,7 @@
     "example:e2e:e2b-rivet": "bun --no-env-file examples/e2e/e2b-rivet.ts",
     "example:e2e:e2b-managed-sessions": "bun --no-env-file examples/e2e/e2b-managed-sessions.ts",
     "example:e2e:e2b-controller-restart": "bun --no-env-file examples/e2e/e2b-controller-restart.ts",
+    "example:e2e:e2b-idle-reclaim": "bun --no-env-file examples/e2e/e2b-idle-reclaim.ts",
     "example:e2e:e2b-recovery-points": "bun --no-env-file examples/e2e/e2b-recovery-points.ts",
     "example:e2e:e2b-tenants": "bun --no-env-file examples/e2e/e2b-tenants.ts"
   },

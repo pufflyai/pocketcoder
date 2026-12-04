@@ -15,6 +15,7 @@ function profileValues(input: managed.ProfileConfig) {
     workspacesPerOwner: p.limits.workspacesPerOwner,
     sessionsPerWorkspace: p.limits.sessionsPerWorkspace,
     dispatchDeadlineSeconds: p.dispatchDeadlineSeconds,
+    idleSeconds: p.idleSeconds ?? null,
     disabled: false,
   };
 }

@@ -32,6 +32,7 @@ export function authorityContext({ tables }: DatabaseContext) {
         placement: row.placement,
         limits: { workspacesPerOwner: row.workspacesPerOwner, sessionsPerWorkspace: row.sessionsPerWorkspace },
         dispatchDeadlineSeconds: row.dispatchDeadlineSeconds,
+        idleSeconds: row.idleSeconds ?? undefined,
         disabled: row.disabled,
         templateDigest: template?.digest ?? "",
         businessSlots: template
