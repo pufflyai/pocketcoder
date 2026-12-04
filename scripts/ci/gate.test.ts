@@ -32,6 +32,10 @@ test("affected packages also run the store suites on PostgreSQL", () => {
   expect(expectedJobs("fast", true, false)).toContain("stores");
 });
 
+test("affected packages also upgrade and roll back the previous releases", () => {
+  expect(expectedJobs("fast", true, false)).toContain("upgrade");
+});
+
 test.each(["failure", "cancelled"])("an unlisted job with %s still blocks CI", (result) => {
   expect(() => assertSuccessfulJobs({ quality: { result: "success" }, helm: { result } }, ["quality"])).toThrow("helm");
 });

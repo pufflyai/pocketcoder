@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, rename, rm } from "node:fs/promises";
+import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -35,9 +35,46 @@ export async function previousRelease(tag: string) {
   return directory;
 }
 
+// The release the pinned consumer deployment runs. Its published CLI was built from this commit.
+export const PINNED_RELEASE = {
+  tag: "v0.15.4",
+  commit: "0fd83c5b1a7573961ee9cc2d4592fef1af4923ed",
+  version: "0.15.4",
+};
+const PROBE = "packages/server/src/upgrade";
+
+// The pinned release with the upgrade probe copied to the same place in its tree, so the probe
+// reads and writes through that release's own code.
+export async function pinnedRelease() {
+  const commit = (await run(["git", "rev-parse", `${PINNED_RELEASE.tag}^{commit}`], root)).trim();
+  if (commit !== PINNED_RELEASE.commit) throw new Error(`${PINNED_RELEASE.tag} points to ${commit}`);
+  const directory = await previousRelease(PINNED_RELEASE.tag);
+  const cli = (await Bun.file(join(directory, "packages/cli/package.json")).json()) as { version: string };
+  if (cli.version !== PINNED_RELEASE.version) throw new Error(`${PINNED_RELEASE.tag} ships CLI ${cli.version}`);
+  await rm(join(directory, PROBE), { recursive: true, force: true });
+  await cp(join(root, PROBE), join(directory, PROBE), { recursive: true });
+  return directory;
+}
+
+export interface ProbeTarget {
+  root: string;
+  databaseUrl?: string;
+  pgliteDir?: string;
+}
+
+// Runs one probe action with the code of `tree` and returns its JSON result.
+export async function runProbe(tree: string, action: string, target: ProbeTarget) {
+  const output = await run(["bun", "--no-env-file", `${PROBE}/release-probe.test.ts`, action], tree, {
+    PROBE_ROOT: target.root,
+    PROBE_DATABASE_URL: target.databaseUrl ?? "",
+    PROBE_PGLITE_DIR: target.pgliteDir ?? "",
+  });
+  return JSON.parse(output.trim().split("\n").at(-1) as string);
+}
+
 // Applies that release's migrations with its own `pcd db migrate`.
 export async function migrateWithRelease(directory: string, databaseUrl: string) {
-  await run(["bun", "--no-env-file", "packages/cli/src/index.ts", "db", "migrate"], directory, {
+  return run(["bun", "--no-env-file", "packages/cli/src/index.ts", "db", "migrate"], directory, {
     POCKETCODER_DATABASE_URL: databaseUrl,
     POCKETCODER_DATABASE_SCHEMA: "pocketcoder",
   });
