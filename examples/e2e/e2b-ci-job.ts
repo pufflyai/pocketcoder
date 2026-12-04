@@ -21,12 +21,12 @@ import { e2bLiveFixture } from "./e2b-live-fixture";
 import { flag, waitFor } from "./local-process";
 
 const live = await e2bLiveFixture();
-const report = "mkdir -p /outputs && git --version > /outputs/report.txt && echo $JOB >> /outputs/report.txt";
+// Each job first writes a report that names it, then ends its own way.
 const jobs = {
-  pass: { script: `${report}`, maxAge: "10m" },
-  fail: { script: `${report} && exit 3`, maxAge: "10m" },
-  deadline: { script: `${report} && sleep 600`, maxAge: "90s" },
-  cancel: { script: `${report} && sleep 600`, maxAge: "10m" },
+  pass: { script: "true", maxAge: "10m" },
+  fail: { script: "exit 3", maxAge: "10m" },
+  deadline: { script: "sleep 600", maxAge: "90s" },
+  cancel: { script: "sleep 600", maxAge: "10m" },
 };
 type Job = keyof typeof jobs;
 
@@ -43,7 +43,11 @@ try {
       kind: "process",
       digest: ci.adapterDigest,
       protocol: "pocketcoder.process/v1",
-      command: ["sh", "-c", job.script],
+      command: [
+        "sh",
+        "-c",
+        `git --version > /outputs/report.txt && echo ${name} >> /outputs/report.txt && ${job.script}`,
+      ],
     };
     manifest.spec.network = { mode: "unrestricted" };
     manifest.spec.resources = { cpu: "1", memory: "512Mi" };
@@ -52,7 +56,12 @@ try {
     };
     directory = (await live.e2bTemplate(parseWorkloadTemplate(manifest).manifest)).directory;
   }
-  const controller = await live.startController(directory);
+  // Each job's output folder waits in controller storage until the controller publishes it.
+  const controller = await live.startController(directory, {
+    POCKETCODER_STORAGE_BACKEND: "filesystem",
+    POCKETCODER_WORKSPACE_DATA_DIR: resolve(live.tempDir, "workspaces"),
+    POCKETCODER_CHECKPOINT_DIR: resolve(live.tempDir, "checkpoints"),
+  });
   const request = async (path: string, method = "GET", body?: unknown) => {
     const response = await fetch(`${controller.baseUrl}${path}`, {
       method,
@@ -80,7 +89,7 @@ try {
       300_000,
       `${name} ready`,
     );
-    const [vm] = (await live.vms()).map((next) => next.sandboxId);
+    const vm = (await live.vms()).find((next) => next.metadata["pocketcoder-workspace-id"] === workspace.id)?.sandboxId;
     const runtime = ExecutionRuntimeSchema.parse(await request(`/v1/workspaces/${workspace.id}/execution-runtime`));
     const inputs = { workspaceId: workspace.id, incarnationId: runtime.incarnationId, objects: [] };
     const execution = {
@@ -117,13 +126,11 @@ try {
     await waitFor(() => live.gone(vm as string), 300_000, `${name} VM removed`);
     const settled = await record();
     const collection = settled.collection ? WorkloadExportReferenceSchema.parse(settled.collection) : null;
-    const artifact = collection?.objects[0]
-      ? await fetch(
-          `${controller.baseUrl}/v1/workspaces/${workspace.id}/exports/${collection.objects[0].objectId}/content`,
-          {
-            headers: { authorization: `Bearer ${controller.ownerKey}` },
-          },
-        ).then((response) => response.text())
+    const report = collection?.objects.find((object) => object.name === "outputs/report.txt");
+    const artifact = report
+      ? await fetch(`${controller.baseUrl}/v1/workspaces/${workspace.id}/exports/${report.objectId}/content`, {
+          headers: { authorization: `Bearer ${controller.ownerKey}` },
+        }).then((response) => response.text())
       : null;
     const exitCode = FiniteProcessFactSchema.safeParse(settled.outcome).data?.exitCode ?? null;
     return {
@@ -132,6 +139,7 @@ try {
       exitCode,
       outcome: settled.outcome,
       completeness: collection?.completeness,
+      errors: collection?.errors,
       artifact,
     };
   }
@@ -141,6 +149,11 @@ try {
   );
   console.log(JSON.stringify(results, null, 2));
   assert.equal(results.pass.exitCode, 0, "the passing job exits 0");
+  assert.match(
+    results.pass.artifact ?? "",
+    /git version .*\npass\n$/,
+    "the passing job's artifact is kept after its VM",
+  );
   assert.equal(results.fail.exitCode, 3, "the failing job keeps its exit code");
   assert.match(results.fail.artifact ?? "", /git version/, "the failing job's artifact is kept after its VM");
   assert.notEqual(results.deadline.exitCode, 0, "a job past its deadline does not pass");
