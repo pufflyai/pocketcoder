@@ -3,6 +3,7 @@ import { parseDurationMs } from "../common/duration";
 import { PersistenceSpecSchema } from "../persistence/persistence";
 import { SECRET_ENV_PATTERN } from "./template-constants";
 import { isNormalizedPath, validateTemplatePersistence } from "./template-validation";
+import { workloadSourcePolicy } from "./workload-source";
 import type { WorkloadTemplate } from "./workload-template";
 
 type Spec = WorkloadTemplate["spec"];
@@ -171,7 +172,7 @@ export function validateWorkloadTemplate(manifest: WorkloadTemplate, ctx: z.Refi
   validateTemplatePersistence(
     {
       security: spec.security,
-      source: null,
+      source: spec.source ? workloadSourcePolicy(spec.source) : null,
       persistence: spec.lifecycle?.persistence ?? PersistenceSpecSchema.parse({}),
     },
     ctx,
