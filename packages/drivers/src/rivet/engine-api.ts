@@ -1,0 +1,90 @@
+// The few Rivet Engine REST calls the controller needs. The controller holds a client token
+// scoped to one Rivet namespace; workspaces never see it.
+import { encode } from "cbor-x";
+import { z } from "zod";
+
+export interface RivetEngineOptions {
+  endpoint: string;
+  namespace: string;
+  pool: string;
+  token: string;
+}
+
+const ActorSchema = z.object({
+  actor_id: z.string(),
+  name: z.string(),
+  key: z.string().nullable().optional(),
+  start_ts: z.number().nullable().optional(),
+  connectable_ts: z.number().nullable().optional(),
+  sleep_ts: z.number().nullable().optional(),
+  destroy_ts: z.number().nullable().optional(),
+});
+export type EngineActor = z.infer<typeof ActorSchema>;
+const ActorListSchema = z.object({
+  actors: z.array(ActorSchema),
+  pagination: z.object({ cursor: z.string().nullable().optional() }).optional(),
+});
+
+export class EngineError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(`Rivet Engine ${status}: ${message.slice(0, 300)}`);
+    this.name = "EngineError";
+  }
+}
+
+export function engineApi(options: RivetEngineOptions) {
+  async function call(method: string, path: string, query: Record<string, string> = {}, body?: unknown) {
+    const url = new URL(path, options.endpoint);
+    url.searchParams.set("namespace", options.namespace);
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    const response = await fetch(url, {
+      method,
+      headers: { authorization: `Bearer ${options.token}`, "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new EngineError(response.status, await response.text());
+    return response.json();
+  }
+
+  return {
+    // Actor input travels as base64 CBOR, the encoding RivetKit actors decode.
+    async create(name: string, key: string[], input: unknown) {
+      const created = await call(
+        "POST",
+        "/actors",
+        {},
+        {
+          name,
+          pool: options.pool,
+          key: key.join("/"),
+          input: Buffer.from(encode(input)).toString("base64"),
+        },
+      );
+      return ActorSchema.parse((created as { actor: unknown }).actor);
+    },
+    async get(actorId: string) {
+      const [actor] = ActorListSchema.parse(await call("GET", "/actors", { actor_ids: actorId })).actors;
+      return actor;
+    },
+    async list(name: string) {
+      const actors: EngineActor[] = [];
+      let cursor: string | null | undefined;
+      do {
+        const page = ActorListSchema.parse(await call("GET", "/actors", { name, ...(cursor ? { cursor } : {}) }));
+        actors.push(...page.actors);
+        cursor = page.pagination?.cursor;
+      } while (cursor);
+      return actors;
+    },
+    async destroy(actorId: string) {
+      await call("DELETE", `/actors/${encodeURIComponent(actorId)}`).catch((error) => {
+        // Destroying an actor that is already gone is the goal, not a failure.
+        if (!(error instanceof EngineError && error.status === 404)) throw error;
+      });
+    },
+  };
+}

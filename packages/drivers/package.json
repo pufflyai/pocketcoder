@@ -38,6 +38,7 @@
     "@pstdio/pocketcoder-auth": "workspace:*",
     "@pstdio/pocketcoder-contracts": "workspace:*",
     "@pstdio/pocketcoder-runtime-core": "workspace:*",
+    "cbor-x": "1.6.9",
     "e2b": "2.64.0"
   }
 }

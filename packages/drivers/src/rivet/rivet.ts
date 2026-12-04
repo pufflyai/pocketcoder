@@ -1,0 +1,127 @@
+import {
+  type DiscoveredProvider,
+  ProviderNotSubmittedError,
+  type ProviderRef,
+  type ProviderState,
+  type WorkspaceDriver,
+  type WorkspaceLaunch,
+  type WorkspaceRow,
+} from "@pstdio/pocketcoder-runtime-core";
+import { workloadReference } from "../workloads/workload-reference";
+import { type EngineActor, EngineError, engineApi, type RivetEngineOptions } from "./engine-api";
+
+export type RivetDriverOptions = RivetEngineOptions;
+
+// The worker registers this actor. Each workspace is one actor, keyed by workspace ID and template digest.
+export const WORKSPACE_ACTOR = "workspace";
+// These replies mean the Engine created nothing. Timeouts and server errors stay uncertain.
+const REFUSED = new Set([400, 401, 403, 404, 422]);
+
+// A lightweight workspace has no host storage, mounted secrets, source checkout or restore yet.
+function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
+  const { manifest, spec } = workspace.templateSnapshot;
+  if (manifest?.spec.profile !== "service" || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
+    throw new Error("Rivet requires a service template with fresh workspace storage.");
+  if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
+  if (workspace.deadlineAt <= new Date()) throw new Error("Workspace deadline has passed.");
+}
+
+// Workspace IDs and digests never contain "/", so the key needs no escaping.
+function ownerOf(actor: EngineActor) {
+  const [workspaceId, templateDigest, ...rest] = (actor.key ?? "").split("/");
+  return workspaceId && templateDigest && !rest.length ? { workspaceId, templateDigest } : null;
+}
+
+export class RivetDriver implements WorkspaceDriver {
+  readonly kind = "rivet";
+  private readonly engine: ReturnType<typeof engineApi>;
+
+  constructor(options: RivetDriverOptions) {
+    this.engine = engineApi(options);
+  }
+
+  async create(launch: WorkspaceLaunch) {
+    const { workspace, input } = launch;
+    try {
+      checkLaunch(launch);
+    } catch (error) {
+      throw new ProviderNotSubmittedError(error);
+    }
+    // The actor dials the controller with the one-use registration secret in its input.
+    const actor = await this.engine
+      .create(WORKSPACE_ACTOR, [workspace.id, workspace.templateDigest], {
+        launch: input,
+        deadlineAt: workspace.deadlineAt.toISOString(),
+      })
+      .catch((error) => {
+        if (error instanceof EngineError && REFUSED.has(error.status)) throw new ProviderNotSubmittedError(error);
+        throw error;
+      });
+    return { kind: this.kind, id: actor.actor_id, ...workloadReference(workspace), workspaceId: workspace.id };
+  }
+
+  async createWarm(): Promise<ProviderRef> {
+    throw new ProviderNotSubmittedError(new Error("Rivet starts a fresh actor for each workspace."));
+  }
+
+  async listWarm() {
+    return [];
+  }
+
+  async list() {
+    const items: DiscoveredProvider[] = [];
+    for (const actor of await this.engine.list(WORKSPACE_ACTOR)) {
+      const owner = ownerOf(actor);
+      if (owner && !actor.destroy_ts)
+        items.push({ ...owner, ref: { kind: this.kind, id: actor.actor_id, workspaceId: owner.workspaceId } });
+    }
+    return items;
+  }
+
+  async uncommittedProvider(
+    workspace: Pick<WorkspaceRow, "id" | "templateDigest" | "registrationExpiresAt">,
+    now: Date,
+  ) {
+    const matches = (await this.list()).filter(({ workspaceId }) => workspaceId === workspace.id);
+    if (matches.length > 1 || matches.some(({ templateDigest }) => templateDigest !== workspace.templateDigest))
+      throw new Error("Rivet launch ownership does not match the workspace.");
+    const [match] = matches;
+    if (match) return match.ref;
+    if (workspace.registrationExpiresAt && workspace.registrationExpiresAt > now)
+      throw new Error("Rivet launch may still be in flight.");
+    return null;
+  }
+
+  async inspectState(ref: ProviderRef): Promise<ProviderState> {
+    const actor = await this.actor(ref);
+    if (!actor) return { exists: false, running: false, exitCode: null };
+    const running = Boolean(actor.connectable_ts && !actor.sleep_ts);
+    // A restarted actor gets a new start time, so its identity changes with each run.
+    return { exists: true, running, exitCode: null, containerIdentity: `${actor.actor_id}@${actor.start_ts ?? 0}` };
+  }
+
+  inspect(ref: ProviderRef) {
+    return this.inspectState(ref);
+  }
+
+  async stop(ref: ProviderRef) {
+    if (await this.actor(ref)) await this.engine.destroy(ref.id);
+  }
+
+  async remove(ref: ProviderRef) {
+    await this.stop(ref);
+  }
+
+  // Inputs live in the actor, which is gone once the workspace stops.
+  async purgeInput() {}
+
+  // Returns the workspace's live actor, refusing one that belongs to another workspace.
+  private async actor(ref: ProviderRef) {
+    if (ref.kind !== this.kind) throw new Error("Expected a Rivet workspace reference.");
+    const actor = await this.engine.get(ref.id);
+    if (!actor || actor.destroy_ts) return;
+    if (actor.name !== WORKSPACE_ACTOR || ownerOf(actor)?.workspaceId !== ref.workspaceId)
+      throw new Error("Rivet actor belongs to another workspace.");
+    return actor;
+  }
+}

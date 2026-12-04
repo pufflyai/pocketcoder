@@ -71,7 +71,7 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
   test("stopping a workspace destroys its actor", async () => {
     const next = await launch();
     const ref = await driver.create(next);
-    await driver.stop(ref, 1);
+    await driver.stop(ref);
     expect(await driver.inspectState(ref)).toEqual({ exists: false, running: false, exitCode: null });
     expect((await driver.list()).map(({ workspaceId }) => workspaceId)).not.toContain(next.workspace.id);
     await driver.remove(ref);
