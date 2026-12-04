@@ -11,11 +11,18 @@ spec:
       {{- include "pocketcoder.selector" . | nindent 6 }}
   policyTypes: ["Ingress"]
   ingress:
-    # Workspaces reach only the agent listener.
+    # Workspaces reach only the agent listener: Jobs from their namespace, E2B VMs from their workers.
     - from:
+        {{- if eq .Values.driver "e2b" }}
+        {{- range .Values.e2b.workerCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+        {{- else }}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ include "pocketcoder.workspaceNamespace" . }}
+        {{- end }}
       ports:
         - port: agent
     {{- with .Values.networkPolicy.ingress }}

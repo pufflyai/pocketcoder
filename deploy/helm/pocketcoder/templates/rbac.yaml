@@ -6,7 +6,7 @@ metadata:
   labels:
     {{- include "pocketcoder.labels" . | nindent 4 }}
 {{- end }}
-{{- if .Values.workspace.serviceAccount.create }}
+{{- if and (eq .Values.driver "kubernetes") .Values.workspace.serviceAccount.create }}
 ---
 # Workspaces get no Kubernetes API token.
 apiVersion: v1
@@ -28,6 +28,7 @@ metadata:
   labels:
     {{- include "pocketcoder.labels" . | nindent 4 }}
 rules:
+  {{- if eq .Values.driver "kubernetes" }}
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["create", "get", "list", "patch", "delete"]
@@ -42,16 +43,17 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["get", "list"]
-  # Input secrets for workspaces and the token targets of managed principals.
-  - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["create", "get", "patch", "delete"]
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get"]
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["get", "list"]
+  {{- end }}
+  # Input secrets for workspaces and the token targets of managed principals.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "get", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -68,7 +70,7 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: {{ .Release.Name }}-controller
-{{- if .Values.rbac.nodeIdentity }}
+{{- if and (eq .Values.driver "kubernetes") .Values.rbac.nodeIdentity }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

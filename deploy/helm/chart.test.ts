@@ -136,8 +136,12 @@ describe.skipIf(!helm)("Helm chart", () => {
     });
     expect(server).not.toHaveProperty("POCKETCODER_KUBERNETES_NAMESPACE");
     expect(spec.volumes.find((volume) => volume.name === "e2b-key")?.secret?.secretName).toBe("e2b-team");
-    // Without workspace Jobs the controller needs no workspace Role.
-    expect(resources.some((item) => item.kind === "Role" && item.metadata.name === "pc-controller")).toBe(false);
+    // Without workspace Jobs the controller only writes the key Secrets of managed principals.
+    expect((find(resources, "Role", "pc-controller") as unknown as { rules: unknown[] }).rules).toEqual([
+      { apiGroups: [""], resources: ["secrets"], verbs: ["create", "get", "patch", "delete"] },
+    ]);
+    expect(resources.some((item) => item.kind === "ClusterRole")).toBe(false);
+    expect(resources.some((item) => item.metadata.name === "pocketcoder-workspace")).toBe(false);
     expect(find(resources, "Service", "pocketcoder-agent").spec).toMatchObject({
       type: "ClusterIP",
       clusterIP: "10.43.200.81",
