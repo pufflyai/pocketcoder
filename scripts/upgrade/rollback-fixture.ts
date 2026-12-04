@@ -38,7 +38,7 @@ export const candidateMigrate = (databaseUrl: string) =>
 
 // PGlite converts when the candidate first opens the folder.
 export const candidateOpen = (fixture: string) =>
-  candidate(["packages/server/src/upgrade/release-probe.test.ts", "observe"], { PROBE_ROOT: fixture });
+  candidate(["packages/server/src/upgrade/release-probe.ts", "observe"], { PROBE_ROOT: fixture });
 
 export async function finished(child: Child) {
   const [stdout, stderr, code] = await Promise.all([

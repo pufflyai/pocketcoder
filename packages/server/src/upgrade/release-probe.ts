@@ -1,4 +1,5 @@
-// Entry point of the release upgrade probe: `bun release-probe.test.ts <action>`.
+// Entry point of the release upgrade probe: `bun release-probe.ts <action>`. It is not a test file,
+// so `bun test` does not run it. The helpers it imports are test files because they use the testkit.
 // `scripts/upgrade/rollback.test.ts` runs it in a checkout of the previous release and in this
 // tree, against the same database, and prints the result of each action as one JSON line.
 import { cutover, replay } from "./release-cutover.test";

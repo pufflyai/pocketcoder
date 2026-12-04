@@ -64,7 +64,7 @@ export interface ProbeTarget {
 
 // Runs one probe action with the code of `tree` and returns its JSON result.
 export async function runProbe(tree: string, action: string, target: ProbeTarget) {
-  const output = await run(["bun", "--no-env-file", `${PROBE}/release-probe.test.ts`, action], tree, {
+  const output = await run(["bun", "--no-env-file", `${PROBE}/release-probe.ts`, action], tree, {
     PROBE_ROOT: target.root,
     PROBE_DATABASE_URL: target.databaseUrl ?? "",
     PROBE_PGLITE_DIR: target.pgliteDir ?? "",
