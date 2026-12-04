@@ -11,11 +11,15 @@ import { inputMount, VM_DATA, VM_INPUT } from "./inputs";
 export const WORKLOAD = "pocketcoder-workspace";
 const EGRESS = "pocketcoder-egress";
 
+// The workspace supervisor runs services and finite processes (such as CI jobs) alike.
+const PROFILES = new Set(["service", "finite-process"]);
+
 export function checkLaunch(launch: WorkspaceLaunch) {
   const { workspace, mounts, secrets, input } = launch;
   const { manifest, spec } = workspace.templateSnapshot;
-  if (manifest?.spec.profile !== "service" || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
-    throw new Error("E2B requires a service template with a public image and fresh storage.");
+  const profile = manifest?.spec.profile;
+  if (!profile || !PROFILES.has(profile) || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
+    throw new Error("E2B requires a service or finite process template with a public image and fresh storage.");
   if (secrets.length || mounts.some(({ source }) => source.kind !== "tmpfs"))
     throw new Error("E2B cannot use host mounts or mounted secrets.");
   const targets = [...mounts.map(({ target }) => target), ...spec.security.writableMemoryPaths];
