@@ -118,6 +118,19 @@ registers. It then writes the team key and SDK settings to
 `/var/lib/e2b/data/seed-state/sdk.env` (mode 0600) on the control node. The
 API listens on `<control IP>:3000` and the client proxy on `<control IP>:3002`.
 
+A finished DaemonSet rollout does not mean every worker has registered. Before
+admitting traffic, and again after a worker joins, check that the expected
+number of workers is ready and that each one creates a sandbox and runs a
+command. `proof` is the helper from [Cross-worker proof](#cross-worker-proof):
+
+```sh
+proof ready 2   # one "worker-ready" line per worker; exits nonzero otherwise
+```
+
+On 2026-12-04, right after worker B joined again, `proof ready 2` booted a
+sandbox on each worker and ran its first command 283 ms (A) and 866 ms (B)
+after the create call.
+
 The DaemonSet uses `OnDelete` updates. After changing `orchestrator.yaml`,
 delete the orchestrator pods yourself. If the control pod is not Ready, a
 changed StatefulSet does not replace it; delete `e2b-control-0` as well.
