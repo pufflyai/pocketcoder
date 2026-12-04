@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { digestOf, ProducerObservationSchema } from "@pstdio/pocketcoder-contracts";
 import { echoRunner } from "./echo";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { SessionProducer } from "./producer";
 import { SessionRunError } from "./run-error";
 
 test("native sessions keep canonical revisions through completion, replay and restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-session-"));
   try {
-    const producer = new SessionProducer(directory, echoRunner);
+    const producer = new SessionProducer(fileJournal(directory), echoRunner);
     const input = envelope();
     await producer.accept(input);
     let snapshot = await producer.lookup(input.acceptance.execution);
@@ -27,7 +28,7 @@ test("native sessions keep canonical revisions through completion, replay and re
     ]);
     expect(parsed.messages?.at(-1)?.identity?.fact).toEqual({ type: "turn_terminal", outcome: "completed" });
     expect(await producer.accept(input)).toEqual(snapshot);
-    const restarted = new SessionProducer(directory, echoRunner);
+    const restarted = new SessionProducer(fileJournal(directory), echoRunner);
     expect(await restarted.lookup(input.acceptance.execution)).toEqual(snapshot);
     expect(await restarted.ack(input.acceptance.execution, input.acceptance.fingerprint)).toEqual(snapshot);
     expect(await restarted.accept(input)).toEqual(snapshot);
@@ -39,7 +40,7 @@ test("native sessions keep canonical revisions through completion, replay and re
 test.each(["part", "turn"])("an oversized %s ends with a valid failed journal that can replay", async (limit) => {
   const directory = await mkdtemp(join(tmpdir(), "pc-session-limit-"));
   try {
-    const producer = new SessionProducer(directory, async ({ emit }) => {
+    const producer = new SessionProducer(fileJournal(directory), async ({ emit }) => {
       if (limit === "part") emit("too-large", "assistant", [{ type: "text", text: "x".repeat(256 * 1024 + 1) }]);
       else
         for (let index = 0; index < 80; index++)
@@ -62,7 +63,7 @@ test.each(["part", "turn"])("an oversized %s ends with a valid failed journal th
     if (result.phase === "absent") throw new Error("Missing journal");
     expect(result.messages?.find((message) => message.parts?.some((part) => part.type === "error"))).toBeDefined();
     expect(result.messages?.every(Boolean)).toBe(true);
-    const restarted = new SessionProducer(directory, echoRunner);
+    const restarted = new SessionProducer(fileJournal(directory), echoRunner);
     expect(await restarted.lookup(input.acceptance.execution)).toEqual(result);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -72,7 +73,7 @@ test.each(["part", "turn"])("an oversized %s ends with a valid failed journal th
 test("native sessions reject changed requests and fence an accept that arrives after cancellation", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-session-"));
   try {
-    const producer = new SessionProducer(directory, echoRunner);
+    const producer = new SessionProducer(fileJournal(directory), echoRunner);
     const input = envelope();
     await producer.accept(input);
     const { fingerprint: _, ...facts } = input.acceptance;
@@ -84,7 +85,7 @@ test("native sessions reject changed requests and fence an accept that arrives a
     const canceled = await producer.cancel(unseen.acceptance.execution, unseen.acceptance.fingerprint);
     expect(canceled.phase).toBe("canceled");
     expect(await producer.accept(unseen)).toEqual(canceled);
-    const restarted = new SessionProducer(directory, echoRunner);
+    const restarted = new SessionProducer(fileJournal(directory), echoRunner);
     expect(await restarted.accept(unseen)).toEqual(canceled);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -94,7 +95,7 @@ test("native sessions reject changed requests and fence an accept that arrives a
 test("native cancellation closes unfinished tool parts before the terminal fact", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-cancel-tool-"));
   try {
-    const producer = new SessionProducer(directory, async ({ emit }) => {
+    const producer = new SessionProducer(fileJournal(directory), async ({ emit }) => {
       emit("tool:1", "tool", [
         { type: "tool", call_id: "1", name: "bash", status: "running", input: { command: "sleep 100" } },
       ]);
@@ -117,7 +118,7 @@ test("native cancellation closes unfinished tool parts before the terminal fact"
 test("mandatory tool finalization cannot strand a journal at its output bound", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-finalization-bound-"));
   try {
-    const producer = new SessionProducer(directory, async ({ emit, acceptance }) => {
+    const producer = new SessionProducer(fileJournal(directory), async ({ emit, acceptance }) => {
       for (let i = 0; i < 30; i++)
         emit(`tool:${i}`, "tool", [
           {
@@ -161,9 +162,9 @@ test("the terminal journal is durable before its canonical fact is published", a
   const input = envelope();
   const observations: Promise<unknown>[] = [];
   try {
-    const producer = new SessionProducer(directory, echoRunner, (message) => {
+    const producer = new SessionProducer(fileJournal(directory), echoRunner, (message) => {
       if (message.identity?.fact?.type === "turn_terminal")
-        observations.push(new SessionProducer(directory, echoRunner).lookup(input.acceptance.execution));
+        observations.push(new SessionProducer(fileJournal(directory), echoRunner).lookup(input.acceptance.execution));
     });
     await producer.accept(input);
     await producer.quiesce();
@@ -186,7 +187,7 @@ test("a runner's saved recovery point is reported with the completed outcome, an
       templateDigest: digestOf("template"),
     };
     const seen: unknown[] = [];
-    const producer = new SessionProducer(directory, async (run) => {
+    const producer = new SessionProducer(fileJournal(directory), async (run) => {
       seen.push(run.recovery);
       return { recoveryPoint: { id: run.recovery?.pointId ?? "", archiveDigest: digestOf("archive") } };
     });
@@ -211,7 +212,7 @@ test("a runner's saved recovery point is reported with the completed outcome, an
 test("a runner failure that names its reason reports it with the failed outcome", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-session-"));
   try {
-    const producer = new SessionProducer(directory, async () => {
+    const producer = new SessionProducer(fileJournal(directory), async () => {
       throw new SessionRunError("restore_failed", "Recovery point download failed with HTTP 401.");
     });
     const input = envelope();

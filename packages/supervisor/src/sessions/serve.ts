@@ -5,6 +5,7 @@ import {
 } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
 import { echoRunner } from "./echo";
+import { fileJournal } from "./journal";
 import { piRunner } from "./pi";
 import { SessionProducer } from "./producer";
 import { rivetRunner } from "./rivet";
@@ -22,7 +23,7 @@ export function serveSessions(args: string[]) {
   const directory = process.env.POCKETCODER_SESSION_DIRECTORY ?? "/tmp/pocketcoder-sessions";
   const rivet = adapter === "rivet" ? rivetRunner(`${directory}/rivet`) : undefined;
   const runner = rivet?.run ?? (adapter === "echo" ? echoRunner : piRunner(command, `${directory}/pi`));
-  const producer = new SessionProducer(`${directory}/requests`, runner, publishMessage);
+  const producer = new SessionProducer(fileJournal(`${directory}/requests`), runner, publishMessage);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: Number(process.env.POCKETCODER_SESSION_PORT ?? 3284),

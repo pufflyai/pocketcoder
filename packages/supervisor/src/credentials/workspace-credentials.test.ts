@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hostLeaseFiles } from "./lease-directory";
 import { WorkspaceCredentials } from "./workspace-credentials";
 
 function credential(path: string) {
@@ -23,7 +24,7 @@ test("replacing the lease directory with a persistent symlink cannot redirect re
   await mkdir(memory, { mode: 0o700 });
   await mkdir(persistent, { mode: 0o700 });
   const path = join(memory, "runtime");
-  const manager = new WorkspaceCredentials({ send: () => true, expired() {}, addSecret() {} });
+  const manager = new WorkspaceCredentials({ send: () => true, expired() {}, addSecret() {} }, hostLeaseFiles());
   try {
     await manager.install([credential(path)]);
     await rename(memory, moved);
@@ -48,7 +49,7 @@ test("a preexisting lease-directory symlink never receives a credential", async 
   const memory = join(root, "memory");
   await mkdir(persistent, { mode: 0o700 });
   await symlink(persistent, memory);
-  const manager = new WorkspaceCredentials({ send: () => true, expired() {}, addSecret() {} });
+  const manager = new WorkspaceCredentials({ send: () => true, expired() {}, addSecret() {} }, hostLeaseFiles());
   try {
     await expect(manager.install([credential(join(memory, "runtime"))])).rejects.toThrow();
     expect(await readdir(persistent)).toEqual([]);
@@ -62,11 +63,14 @@ test("one session's leases leave with it while its siblings and the workspace ke
   const root = await mkdtemp(join(tmpdir(), "pc-session-lease-"));
   const expired: string[] = [];
   const sent: { type: string; payload: unknown }[] = [];
-  const manager = new WorkspaceCredentials({
-    send: (message) => sent.push(message) > 0,
-    expired: () => expired.push("workspace"),
-    addSecret() {},
-  });
+  const manager = new WorkspaceCredentials(
+    {
+      send: (message) => sent.push(message) > 0,
+      expired: () => expired.push("workspace"),
+      addSecret() {},
+    },
+    hostLeaseFiles(),
+  );
   const [closing, expiring, sibling] = [randomUUID(), randomUUID(), randomUUID()];
   const lease = (session: string, slot: string, expiresIn = 5000) => ({
     ...credential(join(root, "sessions", session, slot)),
