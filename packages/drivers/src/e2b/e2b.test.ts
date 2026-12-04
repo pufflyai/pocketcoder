@@ -188,11 +188,11 @@ test("E2B refuses to stop a foreign workspace and distinguishes a provider error
       inputs: inputs(root),
     });
     const ref = { kind: "e2b", id: "example", workspaceId: "workspace" };
-    await expect(driver.stop(ref)).rejects.toThrow("another workspace");
+    await expect(driver.stop(ref, 0)).rejects.toThrow("another workspace");
     expect(deletes).toBe(0);
     namespace = "controller";
     expect(await driver.inspectState(ref)).toMatchObject({ exists: true, running: false });
-    await driver.stop(ref);
+    await driver.stop(ref, 0);
     expect(deletes).toBe(1);
     status = 404;
     expect(await driver.inspectState(ref)).toMatchObject({ exists: false });

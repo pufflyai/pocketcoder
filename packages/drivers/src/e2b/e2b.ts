@@ -14,6 +14,7 @@ import type { EgressDriverOptions } from "../egress/egress";
 import { workloadReference } from "../workloads/workload-reference";
 import { sandboxCommand } from "./command";
 import { E2bInputs } from "./inputs";
+import { collectOutputs, type E2bOutput, e2bOutputs } from "./outputs";
 import { e2bTemplate, e2bTemplateReady } from "./template-recipe";
 import { checkLaunch, launchWorkload, WORKLOAD, workspaceNetwork } from "./workload";
 
@@ -57,12 +58,17 @@ export class E2bDriver implements WorkspaceDriver {
     } catch (error) {
       throw new ProviderNotSubmittedError(error);
     }
+    const outputs = e2bOutputs(launch);
+    // E2B kills the VM at its timeout. A VM with job outputs lives through the finalization
+    // window, so the controller can stop the job and copy the outputs first.
+    const limits = workspace.templateSnapshot.manifest?.spec.limits;
+    const finalizationMs = outputs.length && limits ? limits.finalizationSeconds * 1000 : 0;
     const sandbox = await Sandbox.create(template, {
       ...this.connection(),
       idempotencyKey: `${this.options.namespace}-${workspace.id}-${workspace.launchAttempts}`,
       lifecycle: { onTimeout: "kill" },
       network: workspaceNetwork(launch),
-      timeoutMs,
+      timeoutMs: timeoutMs + finalizationMs,
       metadata: {
         [SCOPE]: this.options.namespace,
         [WORKSPACE]: workspace.id,
@@ -81,6 +87,7 @@ export class E2bDriver implements WorkspaceDriver {
         ...workloadReference(workspace),
         container,
         inputProjectionId: workspace.id,
+        outputs,
       };
     } catch (error) {
       // Reconciliation can find the VM using metadata if the kill reply is lost.
@@ -168,12 +175,25 @@ export class E2bDriver implements WorkspaceDriver {
     await this.inputs.release(sandboxCommand(await this.connect(ref)), ref, manifestId);
   }
 
-  async stop(ref: ProviderRef) {
-    if (await this.info(ref)) await Sandbox.kill(ref.id, this.connection());
+  async stop(ref: ProviderRef, graceSeconds: number) {
+    if (!(await this.info(ref))) return;
+    const outputs = (ref.outputs ?? []) as E2bOutput[];
+    if (outputs.length) await this.collectOutputs(ref, outputs, graceSeconds);
+    await Sandbox.kill(ref.id, this.connection());
+  }
+
+  // Stops the job first, so the copy sees its final files and no job process changes them.
+  private async collectOutputs(ref: ProviderRef, outputs: E2bOutput[], graceSeconds: number) {
+    const sandbox = await this.connect(ref);
+    const run = sandboxCommand(sandbox);
+    const container = typeof ref.container === "string" ? ref.container : WORKLOAD;
+    await run(["docker", "stop", "--time", String(graceSeconds), container], (graceSeconds + 30) * 1000);
+    const read = (path: string) => sandbox.files.read(path, { format: "bytes", user: "root" });
+    await collectOutputs({ run, read }, outputs);
   }
 
   async remove(ref: ProviderRef) {
-    await this.stop(ref);
+    await this.stop(ref, 0);
   }
 
   async purgeInput(workspaceId: string) {
