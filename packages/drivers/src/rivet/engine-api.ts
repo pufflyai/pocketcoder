@@ -74,7 +74,9 @@ export function engineApi(options: RivetEngineOptions) {
       const actors: EngineActor[] = [];
       let cursor: string | null | undefined;
       do {
-        const page = ActorListSchema.parse(await call("GET", "/actors", { name, ...(cursor ? { cursor } : {}) }));
+        // A plain name listing lags behind creates. This one does not, so callers filter destroyed actors.
+        const query = { name, include_destroyed: "true", ...(cursor ? { cursor } : {}) };
+        const page = ActorListSchema.parse(await call("GET", "/actors", query));
         actors.push(...page.actors);
         cursor = page.pagination?.cursor;
       } while (cursor);
