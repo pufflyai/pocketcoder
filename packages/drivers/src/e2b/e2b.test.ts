@@ -20,8 +20,9 @@ function inputs(root: string) {
   };
 }
 
-async function rivetLaunch(): Promise<WorkspaceLaunch> {
+async function rivetLaunch(change: (source: { spec: Record<string, unknown> }) => void = () => {}) {
   const source = await Bun.file(new URL("../../../../examples/templates/rivet-pi.json", import.meta.url)).json();
+  change(source);
   const parsed = parseWorkloadTemplate(source);
   const templateSnapshot = normalizeTemplateSnapshot({
     name: parsed.manifest.metadata.name,
@@ -49,6 +50,22 @@ async function rivetLaunch(): Promise<WorkspaceLaunch> {
     mounts: [],
     secrets: [],
   } as unknown as WorkspaceLaunch;
+}
+
+// A CI job: one finite process that exits with the job's status.
+function finiteProcess(source: { spec: Record<string, unknown> }) {
+  const digest = (source.spec.adapters as { session: { digest: string } }).session.digest;
+  source.spec.profile = "finite-process";
+  source.spec.adapters = { main: { kind: "process", digest, protocol: "ci/v1", command: ["sh", "-c", "exit 3"] } };
+  source.spec.operations = {
+    run: {
+      adapter: "main",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      requiredCapabilities: [],
+      outputRoots: ["/workspace/artifacts"],
+    },
+  };
+  source.spec.services = {};
 }
 
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
@@ -183,6 +200,28 @@ test("E2B refuses to stop a foreign workspace and distinguishes a provider error
     await expect(driver.inspectState(ref)).rejects.toThrow("Test provider status");
   } finally {
     await server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("E2B launches a finite process template for a CI job", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      egressImage,
+      egressSigningKey: "signing",
+      inputs: inputs(root),
+    });
+    // The launch reaches the provider; the fake API then refuses the create.
+    await expect(driver.create(await rivetLaunch(finiteProcess))).rejects.toThrow("Test provider refused");
+    expect(api.creates).toHaveLength(1);
+  } finally {
+    await api.server.stop(true);
     await rm(root, { recursive: true, force: true });
   }
 });
