@@ -9,7 +9,12 @@ const CLEANUP_RETRY_MAX_MS = 300_000;
 
 export class SchedulerLifecycle {
   private readonly cleanupRetries = new Map<string, { failures: number; dueAt: number }>();
+  private readonly cleanups = new Map<string, Promise<void>>();
   constructor(private readonly context: SchedulerContext) {}
+
+  finalizing(workspaceId: string) {
+    return this.cleanups.has(workspaceId);
+  }
 
   cleanupRetryDue(workspaceId: string, now: Date) {
     return now.getTime() >= (this.cleanupRetries.get(workspaceId)?.dueAt ?? 0);
@@ -48,8 +53,14 @@ export class SchedulerLifecycle {
     return updated;
   }
 
+  // One cleanup per workspace at a time. A slow stop, such as copying outputs out of a VM, must
+  // not be raced by a sweep retry or a late exit report: both would publish outputs.
   finalize(row: WorkspaceRow, terminalState: WorkspaceState, reason: ReasonCode | null, at: Date) {
-    return this.context.trackFinalizer(this.finalizeProvider(row, terminalState, reason, at));
+    const running = this.cleanups.get(row.id);
+    if (running) return running;
+    const cleanup = this.finalizeProvider(row, terminalState, reason, at).finally(() => this.cleanups.delete(row.id));
+    this.cleanups.set(row.id, cleanup);
+    return this.context.trackFinalizer(cleanup);
   }
 
   private async finalizeProvider(

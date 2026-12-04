@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeTemplateSnapshot, parseWorkloadTemplate } from "@pstdio/pocketcoder-contracts";
 import { ProviderNotSubmittedError, type WorkspaceLaunch } from "@pstdio/pocketcoder-runtime-core";
+import { readExportFiles } from "../filesystem/export-files";
 import { FilesystemInputStorage } from "../filesystem/filesystem-inputs";
 import { E2bDriver } from "./e2b";
 
@@ -20,8 +21,9 @@ function inputs(root: string) {
   };
 }
 
-async function rivetLaunch(): Promise<WorkspaceLaunch> {
+async function rivetLaunch(change: (source: { spec: Record<string, unknown> }) => void = () => {}) {
   const source = await Bun.file(new URL("../../../../examples/templates/rivet-pi.json", import.meta.url)).json();
+  change(source);
   const parsed = parseWorkloadTemplate(source);
   const templateSnapshot = normalizeTemplateSnapshot({
     name: parsed.manifest.metadata.name,
@@ -51,6 +53,22 @@ async function rivetLaunch(): Promise<WorkspaceLaunch> {
   } as unknown as WorkspaceLaunch;
 }
 
+// A CI job: one finite process that exits with the job's status.
+function finiteProcess(source: { spec: Record<string, unknown> }) {
+  const digest = (source.spec.adapters as { session: { digest: string } }).session.digest;
+  source.spec.profile = "finite-process";
+  source.spec.adapters = { main: { kind: "process", digest, protocol: "ci/v1", command: ["sh", "-c", "exit 3"] } };
+  source.spec.operations = {
+    run: {
+      adapter: "main",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      requiredCapabilities: [],
+      outputRoots: ["/workspace/artifacts"],
+    },
+  };
+  source.spec.services = {};
+}
+
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
 // A failed build leaves its alias behind without the "default" tag that a finished build gets.
 function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
@@ -77,6 +95,8 @@ function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
         creates.push((await request.json()) as Record<string, unknown>);
         return Response.json({ code: createStatus, message: "Test provider refused" }, { status: createStatus });
       }
+      // No sandbox exists: the fake never creates one.
+      if (path.startsWith("/sandboxes/")) return Response.json({ code: 404, message: "not found" }, { status: 404 });
       return new Response(null, { status: 404 });
     },
   });
@@ -171,11 +191,11 @@ test("E2B refuses to stop a foreign workspace and distinguishes a provider error
       inputs: inputs(root),
     });
     const ref = { kind: "e2b", id: "example", workspaceId: "workspace" };
-    await expect(driver.stop(ref)).rejects.toThrow("another workspace");
+    await expect(driver.stop(ref, 0)).rejects.toThrow("another workspace");
     expect(deletes).toBe(0);
     namespace = "controller";
     expect(await driver.inspectState(ref)).toMatchObject({ exists: true, running: false });
-    await driver.stop(ref);
+    await driver.stop(ref, 0);
     expect(deletes).toBe(1);
     status = 404;
     expect(await driver.inspectState(ref)).toMatchObject({ exists: false });
@@ -183,6 +203,142 @@ test("E2B refuses to stop a foreign workspace and distinguishes a provider error
     await expect(driver.inspectState(ref)).rejects.toThrow("Test provider status");
   } finally {
     await server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("A second stop of the same VM joins the stop in progress", async () => {
+  // The scheduler finalizes a slow termination again while the first stop still copies outputs.
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  let deletes = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (request.method === "DELETE") {
+        deletes++;
+        return new Response(null, { status: 204 });
+      }
+      if (deletes) return Response.json({ code: 404, message: "not found" }, { status: 404 });
+      return Response.json({
+        sandboxID: "example",
+        templateID: "template",
+        metadata: { "pocketcoder-installation": "controller", "pocketcoder-workspace-id": "workspace" },
+        state: "running",
+      });
+    },
+  });
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: server.url.origin,
+      sandboxUrl: server.url.origin,
+      namespace: "controller",
+      inputs: inputs(root),
+    });
+    const ref = { kind: "e2b", id: "example", workspaceId: "workspace" };
+    await Promise.all([driver.stop(ref, 0), driver.stop(ref, 0)]);
+    expect(deletes).toBe(1);
+  } finally {
+    await server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("E2B launches a finite process template for a CI job and keeps its VM until outputs can be collected", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      egressImage,
+      egressSigningKey: "signing",
+      inputs: inputs(root),
+    });
+    const launch = await rivetLaunch(finiteProcess);
+    // The controller's filesystem storage backs the job's output folder.
+    const path = join(root, "storage", "finite-output-0");
+    await mkdir(path, { recursive: true });
+    launch.mounts.push({
+      name: "finite-output-0",
+      target: "/workspace/artifacts",
+      source: { kind: "host-path", path },
+    });
+    // The launch reaches the provider; the fake API then refuses the create.
+    await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
+    expect(api.creates).toHaveLength(1);
+    // The VM outlives the deadline by the finalization window, so the controller can still copy outputs.
+    const { finalizationSeconds } = launch.workspace.templateSnapshot.manifest?.spec.limits ?? {};
+    expect(api.creates[0]?.timeout).toBeGreaterThan(600 + Number(finalizationSeconds) - 5);
+  } finally {
+    await api.server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("A job whose VM is gone before its outputs were copied exports lost, not complete", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      egressImage,
+      egressSigningKey: "signing",
+      inputs: inputs(root),
+    });
+    const storage = join(root, "storage");
+    const path = join(storage, "finite-output-0");
+    await mkdir(path, { recursive: true });
+    const launch = await rivetLaunch(finiteProcess);
+    launch.mounts.push({
+      name: "finite-output-0",
+      target: "/workspace/artifacts",
+      source: { kind: "host-path", path },
+    });
+    await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
+    // The stop finds no VM, so nothing was ever copied out of it.
+    const outputs = [{ name: "finite-output-0", path, maxBytes: 1024, maxFiles: 16 }];
+    await driver.stop({ kind: "e2b", id: "gone", workspaceId: launch.workspace.id, outputs }, 0);
+    const exported = await readExportFiles(
+      storage,
+      ["finite-output-0"],
+      { bytes: 1024, files: 16 },
+      AbortSignal.timeout(5_000),
+    );
+    expect(exported).toEqual({ files: [], errors: ["outputs_lost"] });
+  } finally {
+    await api.server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("E2B refuses controller folders other than finite job outputs", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      egressImage,
+      egressSigningKey: "signing",
+      inputs: inputs(root),
+    });
+    const launch = await rivetLaunch();
+    launch.mounts.push({ name: "home", target: "/home/agent", source: { kind: "host-path", path: root } });
+    const launched = driver.create(launch);
+    await expect(launched).rejects.toBeInstanceOf(ProviderNotSubmittedError);
+    await expect(launched).rejects.toThrow("host mounts");
+    expect(api.creates).toEqual([]);
+  } finally {
+    await api.server.stop(true);
     await rm(root, { recursive: true, force: true });
   }
 });
