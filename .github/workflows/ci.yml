@@ -150,7 +150,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.hasProjects == 'true'
     runs-on: ubuntu-latest
-    # New job: the store, server and upgrade suites on PostgreSQL.
+    # The store and server suites on PostgreSQL.
     timeout-minutes: 15
     services:
       postgres:
@@ -164,9 +164,6 @@ jobs:
         options: --health-cmd "pg_isready -U pocketcoder" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          # The upgrade harness seeds databases with earlier releases from their tags.
-          fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
           cache: stores
@@ -176,6 +173,34 @@ jobs:
         env:
           POCKETCODER_TEST_DATABASE_URL: postgres://pocketcoder:pocketcoder@127.0.0.1:5432/pocketcoder
         run: bun run test:postgres
+  upgrade:
+    needs: plan
+    if: needs.plan.outputs.hasProjects == 'true'
+    runs-on: ubuntu-latest
+    # Earlier releases write PostgreSQL and PGlite data; this revision upgrades it and they read it back.
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: pocketcoder
+          POSTGRES_PASSWORD: pocketcoder
+          POSTGRES_DB: pocketcoder
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U pocketcoder" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The upgrade harness checks out earlier releases from their tags.
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          cache: upgrade
+      - name: Upgrade and roll back earlier releases on PostgreSQL and PGlite
+        env:
+          POCKETCODER_TEST_DATABASE_URL: postgres://pocketcoder:pocketcoder@127.0.0.1:5432/pocketcoder
+        run: bun run test:upgrade
   smoke:
     needs: plan
     if: needs.plan.outputs.smoke == 'true'
@@ -213,6 +238,7 @@ jobs:
       - types
       - units
       - stores
+      - upgrade
       - smoke
       - full
       - build

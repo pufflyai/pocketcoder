@@ -127,6 +127,103 @@ is. Its cleanup keeps failing and its capacity stays reserved; everything else
 runs normally. Investigate with the cluster administrator. Do not invent a UID
 or mark the workspace terminated without proving that its processes stopped.
 
+## Upgrade from 0.15.4 and fall back
+
+The pinned consumer deployment runs 0.15.4. This section is how it moves to a
+newer controller and how it goes back to 0.15.4 after the new controller has
+already accepted turns and purges. `scripts/upgrade/rollback.test.ts` runs every
+step below on PostgreSQL and on PGlite and checks the result through the public
+API.
+
+### Before cutover
+
+1. Clients save each request ID and body before they send it, and send the same
+   body again after an unclear reply. The controller then returns the original
+   request instead of running it twice. The SDK works this way.
+2. Write down the cutover time.
+3. Stop the 0.15.4 controller. New writes stop with it.
+4. PostgreSQL: take a database backup with your provider's tools, for example a
+   snapshot. Keep the `POCKETCODER_JOURNAL_DIR` volume where it is. Do not copy
+   it into the backup.
+5. PGlite: keep the data folder and its journal folder in place. Do not copy
+   the folder as a backup: a copied folder is a different writer, and 0.15.4
+   refuses to open it. `pcd backup create` in 0.15.4 refuses folders that hold
+   filesystem checkpoints.
+
+### Upgrade
+
+Keep the same database or data folder, schema, auth pepper and journal folder.
+
+- PostgreSQL: run `pcd db migrate` from the new release, then start it. If the
+  migration stops part way, run it again. Each run applies its migrations in one
+  transaction, so a stopped run changes nothing.
+- PGlite: start the new release. It migrates the folder when it opens it. If it
+  stops while opening, start it again.
+
+Before you send traffic, check through the API that keys authenticate, that a
+known session shows its turns and retained files, and that purged workspaces
+stay empty.
+
+### Fall back in place
+
+Use this when the new release added no migration, so 0.15.4 knows the whole
+migration history. Releases up to 0.15.5 add none.
+
+1. Drain the new release: stop sending new requests, then stop the controller.
+   Never run both controllers on the same database. On PostgreSQL the second
+   one fails to take the coordinator lock.
+2. PostgreSQL: run `pcd db migrate` from 0.15.4. It must report the database as
+   up to date. If it reports an unknown migration, use the backup fallback.
+3. Start 0.15.4 on the same database or folder, with the same pepper and
+   journal folder.
+4. Before you send traffic, repeat the checks from the upgrade.
+5. Clients send again every request whose reply they did not get. Each one
+   returns its original turn, so every request stays one visible turn.
+
+Turns and purges accepted by the new release stay, because they are in the same
+database.
+
+### Fall back to the backup
+
+Use this when the new release added a migration that 0.15.4 does not know. This
+path is tested on PostgreSQL only.
+
+1. Drain and stop the new release as above.
+2. Keep an account of what it accepted after cutover. Clients already have
+   their saved requests. An operator can also list each session's requests and
+   keep those accepted after the cutover time. Purges and key revocations need
+   no account: they are in the deletion journal.
+3. Restore the cutover backup into the database. Keep the same journal volume.
+4. Start 0.15.4. It reads the whole journal before it serves requests, so
+   workspaces purged after cutover lose their outputs, logs and history again,
+   and their checkpoints stay deleted. The new release names each checkpoint a
+   purge deletes in the journal so that 0.15.4 can do this.
+5. Before you send traffic, check that purged workspaces stay empty.
+6. Clients send again every request they sent after cutover, with the same ID
+   and body. Each request becomes one new turn on 0.15.4. A turn that already
+   finished on the new release runs again, so its answer can differ.
+
+### What the test covers
+
+0.15.4 writes the fixture with its own code: an owner key, a read-only key and a
+revoked key; two templates; a running, a preserved and a purged workspace; a
+checkpoint; retained outputs and logs; one session with a completed turn, a turn
+that published a file and a turn stopped while running; and one session without
+compute that holds an accepted request with an attachment. Then:
+
+- The new release reads exactly what 0.15.4 read, after an interrupted and
+  repeated migration.
+- The new release completes a turn, completes a turn whose reply the client
+  loses, and purges the preserved workspace.
+- 0.15.4 reads the same records in place. Sent again, both requests return their
+  original turns.
+- On PostgreSQL, 0.15.4 on the cutover backup shows the purge again from the
+  journal. Sent again, both requests appear once each.
+
+0.15.4 records a turn stopped while running as `canceled` when the producer
+reports it that way, as the native session producer in this fixture does.
+`interrupted` comes only from producers that report it.
+
 ## Alpha templates to canonical workloads
 
 `pocketcoder.dev/v1` replaces the alpha `agent` versus `harness` split with pinned

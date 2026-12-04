@@ -4,23 +4,9 @@ import {
   type WorkspaceOperationPatch,
   type WorkspaceOperationRow,
 } from "@pstdio/pocketcoder-runtime-contracts";
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 import { type DatabaseContext, lock, type QueryContext } from "../../database/context";
 import { requiredRow } from "../../database/required-row";
-import type { DeletionJournal } from "../../journal/journal";
-
-function journalOperation(journal: DeletionJournal | undefined, input: WorkspaceOperationRow) {
-  const at = input.createdAt.toISOString();
-  if (input.kind === "purge" && input.workspaceId)
-    journal?.append({ kind: "workspace_purged", principalId: input.principalId, workspaceId: input.workspaceId, at });
-  if (input.kind === "delete" && input.checkpointId)
-    journal?.append({
-      kind: "checkpoint_deleted",
-      principalId: input.principalId,
-      checkpointId: input.checkpointId,
-      at,
-    });
-}
 
 export function createOperations({
   db,
@@ -29,6 +15,28 @@ export function createOperations({
   tables: { workspaceOperations: operations, workspaceCheckpoints: checkpoints, workspaces },
 }: DatabaseContext) {
   const incomplete = inArray(operations.state, ["pending", "running"]);
+  async function journalOperation(tx: QueryContext, input: WorkspaceOperationRow) {
+    const at = input.createdAt.toISOString();
+    const { principalId } = input;
+    if (input.kind === "purge" && input.workspaceId) {
+      journal?.append({ kind: "workspace_purged", principalId, workspaceId: input.workspaceId, at });
+      // A purge deletes every checkpoint of the workspace. After a database restore, the replay of
+      // this and earlier releases deletes only the checkpoints the journal names, so name each one.
+      const owned = await tx
+        .select({ id: checkpoints.id })
+        .from(checkpoints)
+        .where(
+          and(
+            eq(checkpoints.workspaceId, input.workspaceId),
+            eq(checkpoints.principalId, principalId),
+            ne(checkpoints.state, "deleted"),
+          ),
+        );
+      for (const { id } of owned) journal?.append({ kind: "checkpoint_deleted", principalId, checkpointId: id, at });
+    }
+    if (input.kind === "delete" && input.checkpointId)
+      journal?.append({ kind: "checkpoint_deleted", principalId, checkpointId: input.checkpointId, at });
+  }
   async function countIncomplete(tx: QueryContext = db) {
     const [row] = await tx.select({ n: count() }).from(operations).where(incomplete);
     return requiredRow(row).n;
@@ -74,7 +82,7 @@ export function createOperations({
         )
           throw new OperationCapacityExceededError();
         // Journal first, so a restore repeats every purge or checkpoint deletion that was admitted.
-        journalOperation(journal, input);
+        await journalOperation(tx, input);
         const [row] = await tx.insert(operations).values(input).returning();
         return { operation: requiredRow(row), created: true, conflict: false };
       });
