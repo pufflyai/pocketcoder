@@ -221,9 +221,10 @@ test("a workspace idle past its profile's warm period is drained, and its sessio
     await p.ticks(2);
     expect(p.stopped).toEqual([]);
 
+    // The fixture only records stops, so each later tick asks to stop the draining compute again.
     p.clock.offsetMs = 61_000;
     await p.ticks(2);
-    expect(p.stopped).toEqual(p.launched.map((next) => next.id));
+    expect([...new Set(p.stopped)]).toEqual(p.launched.map((next) => next.id));
     expect(await p.session(sessionId)).toMatchObject({ state: "suspended", reasonCode: "workspace_idle" });
   });
 });
