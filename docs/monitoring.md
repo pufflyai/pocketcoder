@@ -153,6 +153,14 @@ Physical controller volumes are measured separately. Idle-node physical disk pre
 Check node readiness and requests. Pause new work and restore or add approved capacity.
 Production node sizing and failure recovery belong to PC-103.
 
+## Rivet Engine
+
+The Rivet Engine and its workers serve their own Prometheus metrics. The Engine
+uses port 6430 and workers use `/metrics` on port 8080. Scrape them from the
+`monitoring` namespace. Engine `/health` stays `ok` when storage is unusable, so
+alert on its memory, storage refusal, queue, bucket error and disk metrics. The
+rules and response steps are in [Standalone Rivet Engine](rivet-engine.md#alarms).
+
 ## Reproduce
 
 Run `bun run example:e2e:managed-monitoring` with Docker, kind, and kubectl available.
