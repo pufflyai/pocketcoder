@@ -28,6 +28,7 @@ API drives the whole lifecycle.
 | [Managed account upgrades](managed-account-upgrades.md) | Upgrading one managed account without touching the others |
 | [Monitoring](monitoring.md) | Manager metrics, health sampling and hosted alert rules |
 | [Deployment](deployment.md) | Container images, docker compose, Kubernetes, data folder, configuration reference |
+| [Standalone Rivet Engine](rivet-engine.md) | Rivet Engine and worker pools: pins, profiles, credentials, backup, limits, alarms |
 | [Kubernetes shared storage](kubernetes-shared-storage.md) | The `kubernetes-shared` backend, required filesystem and PV rules |
 | [Candidate images](candidate-images.md) | The six image roles, native scans and the candidate tag rules |
 | [Candidate installation](candidate-installation.md) | Native executable and package artifacts from one passing commit |

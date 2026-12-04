@@ -1,0 +1,37 @@
+# Opens the Engine volume of a stopped single-instance Engine for a backup or restore.
+# See docs/rivet-engine.md. Delete it before starting the Engine again.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rivet-storage
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 7200
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: storage
+      # The Engine image already contains tar.
+      image: rivetdev/engine:3.1.2@sha256:e5f7f49edd099f2d1846801cda356ee9c97cad65d68e5e347a314a042fbb632d
+      command: ["sleep", "7200"]
+      resources:
+        requests: { cpu: 100m, memory: 64Mi }
+        limits: { memory: 512Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - { name: data, mountPath: /data }
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data-rivet-engine-0
