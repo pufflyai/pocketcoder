@@ -61,7 +61,10 @@ export function managedPurges(context: DatabaseContext): ManagedPurgeStore {
         const { id, row } = await authorize(tx, keyId, sessionId, "sessions:write", true);
         if (row.purge) return receipt(sessionId, row.purge);
         if (!row.close) throw new ApiError("operation.conflict", "Close the session before purging it.");
-        const purge = { acceptedAt: at.toISOString(), completedAt: null, workspaces: [] };
+        // The first receipt already names every workspace the purge will remove.
+        const used = await everyWorkspace(context, tx, id, row.binding);
+        const workspaces = used.map(({ workspaceId }) => ({ workspaceId, purgedAt: null }));
+        const purge = { acceptedAt: at.toISOString(), completedAt: null, workspaces };
         await save(tx, id, purge);
         // A restored older database replays this record and purges the session again.
         journal?.append({ kind: "session_purged", ...id, at: purge.acceptedAt });

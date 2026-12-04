@@ -60,6 +60,9 @@ test("purge removes every generation's compute, saved files and history; a retry
     const { client, server } = await sdkClient(m, { storageDriver });
     const accepted = await client.sessions.purge(sessionId);
     expect(accepted).toMatchObject({ sessionId, state: "pending", completedAt: null });
+    expect(accepted.workspaces.map((workspace) => workspace.workspaceId).sort()).toEqual(
+      [m.f.id, replacement.id].sort(),
+    );
     expect(await client.sessions.purge(sessionId)).toEqual(accepted);
     // Each round lets close settle, sweeps the closed session's saved files and waits for the
     // workspace purges the session purge started.
