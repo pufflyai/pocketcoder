@@ -97,8 +97,9 @@ export class RivetDriver implements WorkspaceDriver {
     const actor = await this.actor(ref);
     if (!actor) return { exists: false, running: false, exitCode: null };
     const running = Boolean(actor.connectable_ts && !actor.sleep_ts);
-    // A restarted actor gets a new start time, so its identity changes with each run.
-    return { exists: true, running, exitCode: null, containerIdentity: `${actor.actor_id}@${actor.start_ts ?? 0}` };
+    // An actor that starts again becomes connectable at a new time, so its identity changes with each run.
+    const containerIdentity = `${actor.actor_id}@${actor.connectable_ts ?? 0}`;
+    return { exists: true, running, exitCode: null, containerIdentity };
   }
 
   inspect(ref: ProviderRef) {

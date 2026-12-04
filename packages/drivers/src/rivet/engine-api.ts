@@ -14,7 +14,6 @@ const ActorSchema = z.object({
   actor_id: z.string(),
   name: z.string(),
   key: z.string().nullable().optional(),
-  start_ts: z.number().nullable().optional(),
   connectable_ts: z.number().nullable().optional(),
   sleep_ts: z.number().nullable().optional(),
   destroy_ts: z.number().nullable().optional(),
