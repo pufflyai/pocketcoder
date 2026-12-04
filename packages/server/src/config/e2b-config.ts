@@ -56,4 +56,9 @@ export function assertCompatibleBackends(
     (!inputProjection || storageBackend !== "disabled" || secretProvider !== "disabled" || warmPools)
   )
     throw new Error("E2B requires an input projection and disabled persistence, mounted secrets, and warm pools.");
+  if (
+    driverKind === "rivet" &&
+    (inputProjection || storageBackend !== "disabled" || secretProvider !== "disabled" || warmPools)
+  )
+    throw new Error("Rivet requires disabled persistence, mounted secrets, input projection, and warm pools.");
 }
