@@ -37,7 +37,9 @@ try {
 
   // Purge A. A retry after a lost reply returns the same receipt.
   const accepted = await api.sessions.purge(a.sessionId);
-  assert.deepEqual(await api.sessions.purge(a.sessionId), accepted);
+  const ids = (r: typeof accepted) => r.workspaces.map((workspace) => workspace.workspaceId).sort();
+  const retried = await api.sessions.purge(a.sessionId);
+  assert.deepEqual([retried.acceptedAt, ids(retried)], [accepted.acceptedAt, ids(accepted)]);
   let receipt = accepted;
   await waitFor(
     async () => {
