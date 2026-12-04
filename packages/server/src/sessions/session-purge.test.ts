@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FilesystemStorageDriver } from "@pstdio/pocketcoder-drivers";
 import { fakeProducer, managedFixture } from "./managed-fixture.test";
 import { createSessionRecovery } from "./recovery";
 import { type RecoveryArchives, recoveryArchives } from "./recovery-archives";
 import { replacementLauncher, upload } from "./recovery-fixture.test";
 import { sdkClient } from "./sdk-fixture.test";
-import { createSessionPurge } from "./session-purge";
 
 test("purge removes every generation's compute, saved files and history; a retry returns the same receipt", async () => {
   const producer = fakeProducer();
@@ -52,17 +52,24 @@ test("purge removes every generation's compute, saved files and history; a retry
     await settleReplacement();
 
     // Purge closes the session first. A retry after a lost reply returns the same receipt.
-    const { client, server } = await sdkClient(m);
+    // The fixture template declares persistence mounts, so workspace purge needs a storage driver.
+    const storageDriver = new FilesystemStorageDriver({
+      workspaceRoot: join(directory, "workspaces"),
+      checkpointRoot: join(directory, "checkpoints"),
+    });
+    const { client, server } = await sdkClient(m, { storageDriver });
     const accepted = await client.sessions.purge(sessionId);
     expect(accepted).toMatchObject({ sessionId, state: "pending", completedAt: null });
     expect(await client.sessions.purge(sessionId)).toEqual(accepted);
-    const purge = createSessionPurge({ store: m.f.store, persistence: server.persistence });
-    for (let i = 0; i < 6; i++) {
+    // Each round lets close settle, sweeps the closed session's saved files and waits for the
+    // workspace purges the session purge started.
+    for (let i = 0; i < 10 && (await client.sessions.purge(sessionId)).state === "pending"; i++) {
       await recovery.tick();
       await m.settle();
       await settleReplacement();
       await archives.sweep();
-      await purge.tick();
+      await server.sessionPurge.tick();
+      await server.persistence.retryPurges();
     }
 
     // Both generations' workspaces are purged, and the receipt names them.
@@ -93,4 +100,4 @@ test("purge removes every generation's compute, saved files and history; a retry
     producer.server.stop(true);
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, 30_000);

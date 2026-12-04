@@ -6,7 +6,7 @@ import { unavailable } from "../managed/authority-context";
 import { sessionWriter } from "../sessions/observations";
 import { requireCapacityLaunch } from "./capacity-admission";
 import { cancelManagedPlacement } from "./capacity-cancel";
-import { drainIdleCapacity } from "./capacity-idle";
+import { drainForPurge, drainIdleCapacity } from "./capacity-idle";
 import { placeManagedCapacity } from "./capacity-placement";
 import { reserveManagedPlacement } from "./capacity-reservation";
 import { retireManagedWorkspace } from "./capacity-retirement";
@@ -74,6 +74,7 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
         .map((r) => ({ workspaceId: r.workspaceId, principalId: r.record.principalId }));
     },
     drainIdle: (at) => drainIdleCapacity(context, at),
+    drainForPurge: (workspaceId, at) => drainForPurge(context, workspaceId, at),
     releaseUnlaunched,
     async reconcile(at) {
       const rows = await db.select().from(table);

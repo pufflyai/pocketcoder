@@ -36,7 +36,7 @@ async function busyWorkspaces(context: DatabaseContext, tx: Transaction, ids: st
   );
 }
 
-async function drain(context: DatabaseContext, tx: Transaction, row: Capacity, at: Date) {
+async function drain(context: DatabaseContext, tx: Transaction, row: Capacity, at: Date, reason: string) {
   const writer = sessionWriter(context);
   const sessions = await Promise.all(
     row.record.sessions
@@ -51,7 +51,7 @@ async function drain(context: DatabaseContext, tx: Transaction, row: Capacity, a
     .where(eq(context.tables.managedCapacity.workspaceId, row.workspaceId));
   for (const { principalId, sessionId, session } of sessions)
     if (session.state !== "closed" && session.state !== "suspended")
-      await writer.update(tx, { principalId, sessionId }, session.revision, "suspended", "workspace_idle");
+      await writer.update(tx, { principalId, sessionId }, session.revision, "suspended", reason);
 }
 
 // Releases compute that its profile's warm period (idleSeconds) has left unused. The usual drain
@@ -68,6 +68,21 @@ export async function drainIdleCapacity(context: DatabaseContext, at: Date) {
       tx,
       rows.map((row) => row.workspaceId),
     );
-    for (const row of rows) if (!busy.has(row.workspaceId)) await drain(context, tx, row, at);
+    for (const row of rows) if (!busy.has(row.workspaceId)) await drain(context, tx, row, at, "workspace_idle");
+  });
+}
+
+// A purge must remove a workspace that other sessions still use. They move to new compute and
+// restore their own saved files; busy compute is left for a later call.
+export async function drainForPurge(context: DatabaseContext, workspaceId: string, at: Date) {
+  await context.db.transaction(async (tx) => {
+    await lockStorageCapacity(context, tx);
+    const [row] = await tx
+      .select()
+      .from(context.tables.managedCapacity)
+      .where(eq(context.tables.managedCapacity.workspaceId, workspaceId))
+      .for("update");
+    if (!row || row.record.drainingAt || (await busyWorkspaces(context, tx, [workspaceId])).size) return;
+    await drain(context, tx, row, at, "workspace_draining");
   });
 }

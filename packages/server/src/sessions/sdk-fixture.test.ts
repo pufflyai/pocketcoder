@@ -13,7 +13,10 @@ import { sessionStorageCapacity } from "./storage-fixture.test";
 
 // The real HTTP app over the managed fixture's store, reached by the real SDK. The fixture's own
 // dispatcher runs work on its producer; this server only serves the public API.
-export async function sdkClient(m: Awaited<ReturnType<typeof managedFixture>>) {
+export async function sdkClient(
+  m: Awaited<ReturnType<typeof managedFixture>>,
+  options: Pick<Parameters<typeof buildServer>[0], "storageDriver"> = {},
+) {
   const key = issueMachineKey("test-pepper");
   await m.f.store.insertMachineKey({
     id: key.id,
@@ -33,6 +36,7 @@ export async function sdkClient(m: Awaited<ReturnType<typeof managedFixture>>) {
     workspaceServerUrl: "http://127.0.0.1:0",
     sessionQueueLimits: m.limits,
     sessionEventPollMs: 10,
+    ...options,
     // Baseline fixture bounds from the managed tickets; not production defaults.
     inputStorageOptions: {
       driver: new FilesystemInputStorage(await mkdtemp(join(tmpdir(), "pc-sdk-inputs-")), []),

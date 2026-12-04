@@ -9,6 +9,7 @@ export type {
   InputStorageDriver,
   InputStore,
   ManagedLeaseAuthority,
+  ManagedPurgeCandidate,
   ManagedQueueLimits,
   ManagedRuntimeStore,
   ManagedSessionIdentity,

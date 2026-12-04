@@ -103,6 +103,9 @@ no issuance request ID are listed with `issuance_request_id: null`; no provenanc
 is invented. A purge does not remove the shared template catalog or principal.
 Opaque external IDs and request IDs remain identifiers; do not put content in them.
 
+Managed sessions have their own purge, which purges every workspace the session
+used. See [managed session purge](managed-session-work.md#purge).
+
 Independent restored workspaces keep their own allocations. Consumers must list
 all pages from `client.workspaces.all()`, follow `origin_workspace_id` and
 `restored_from_checkpoint_id`, and purge every authorized generation recorded in
