@@ -125,8 +125,9 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
       // Session journals land under the root, so closing removes them too.
       TMPDIR: root,
     },
+    // An inherited stream would keep a caller's pipe open if the test process dies first.
     stdout: "ignore",
-    stderr: "inherit",
+    stderr: "ignore",
   });
   return {
     template: echoTemplate(digest),
