@@ -51,8 +51,7 @@ export class ExecutionDispatcher {
   private readonly retries = new Map<string, { failures: number; dueAt: number }>();
   // Claimed requests whose input publication waited for capacity: nothing reached the producer yet.
   private readonly capacityWaits = new Map<string, number>();
-  // The connection epoch each request was sent on. That connection reports its progress, so a
-  // later scan leaves it alone even when the producer cannot be asked about it.
+  // The connection epoch each request was sent on.
   private readonly sent = new Map<string, number>();
 
   constructor(
@@ -338,7 +337,7 @@ export class ExecutionDispatcher {
         const latest = await this.replayable(record.acceptance.execution, workspace.connectionEpoch);
         if (latest && this.allowed()) await this.dispatch(latest, false, workspace.connectionEpoch);
       }
-    } else if (this.sent.get(key) !== workspace.connectionEpoch) await this.unknown(record, workspace, now);
+    } else if (!this.awaitsExit(workspace, record, key)) await this.unknown(record, workspace, now);
   }
 
   // A refused request is settled, never resent. A producer that can look it up reports whether a refused
@@ -366,6 +365,13 @@ export class ExecutionDispatcher {
   private capabilities(workspace: WorkspaceRow, record: ExecutionRecord) {
     const operation = workspace.runtimeRegistration?.template?.manifest.spec.operations[record.acceptance.operation];
     return operation ? (workspace.runtimeRegistration?.producer?.adapters[operation.adapter]?.capabilities ?? []) : [];
+  }
+  // A finite process reports its exit on the connection it was sent on, so a later scan
+  // leaves it alone. A producer without exact exits never reports, so its request is unknown.
+  private awaitsExit(workspace: WorkspaceRow, record: ExecutionRecord, key: string) {
+    return (
+      this.capabilities(workspace, record).includes("exact-exit") && this.sent.get(key) === workspace.connectionEpoch
+    );
   }
   private canReconcile(workspace: WorkspaceRow, record: ExecutionRecord) {
     const caps = this.capabilities(workspace, record);
