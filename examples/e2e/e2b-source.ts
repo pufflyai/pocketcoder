@@ -105,6 +105,7 @@ try {
   await waitFor(async () => ENDED.has((await missing()).state), 300_000, "missing revision ended");
   const failed = await missing();
   assert.equal(failed.state, "failed", "a missing revision fails its workspace");
+  assert.equal(failed.reason_code, "source_resolution_failed", "the workspace says why it failed");
   assert.equal(failed.source?.resolved_commit, null);
   await waitFor(async () => liveSetupCredentials().length === 0, 120_000, "setup credentials revoked");
   assert.deepEqual(await live.vms(), [], "no VM remains");
@@ -115,7 +116,7 @@ try {
         image: ci.image,
         ready: { state: ready.state, source: ready.source },
         job: { exitCode: outcome.exitCode, head, leftovers, log },
-        missing: { state: failed.state, reason: failed.reason_code ?? null, source: failed.source },
+        missing: { state: failed.state, reason: failed.reason_code, source: failed.source },
         setupLeases: live.lease.leases().length,
         refusedRequests: git.refused(),
       },
