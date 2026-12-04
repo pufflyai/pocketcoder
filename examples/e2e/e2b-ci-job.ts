@@ -122,24 +122,26 @@ try {
       });
     }
     await waitFor(async () => executionSettled(await record()), 300_000, `${name} settled`);
-    // The VM goes away once the job is collected.
+    // The controller copies the outputs out of the VM, removes the VM, then publishes the outputs.
     await waitFor(() => live.gone(vm as string), 300_000, `${name} VM removed`);
+    await waitFor(async () => Boolean((await record()).collection), 120_000, `${name} outputs published`);
     const settled = await record();
-    const collection = settled.collection ? WorkloadExportReferenceSchema.parse(settled.collection) : null;
-    const report = collection?.objects.find((object) => object.name === "outputs/report.txt");
+    const collection = WorkloadExportReferenceSchema.parse(settled.collection);
+    const report = collection.objects.find((object) => object.name === "outputs/report.txt");
     const artifact = report
       ? await fetch(`${controller.baseUrl}/v1/workspaces/${workspace.id}/exports/${report.objectId}/content`, {
           headers: { authorization: `Bearer ${controller.ownerKey}` },
         }).then((response) => response.text())
       : null;
-    const exitCode = FiniteProcessFactSchema.safeParse(settled.outcome).data?.exitCode ?? null;
+    const fact = FiniteProcessFactSchema.safeParse(settled.outcome).data;
     return {
       vm,
       phase: settled.phase,
-      exitCode,
-      outcome: settled.outcome,
-      completeness: collection?.completeness,
-      errors: collection?.errors,
+      exitCode: fact?.exitCode ?? null,
+      signal: fact?.signal ?? null,
+      canceled: Boolean(settled.cancel),
+      completeness: collection.completeness,
+      errors: collection.errors,
       artifact,
     };
   }
@@ -149,15 +151,12 @@ try {
   );
   console.log(JSON.stringify(results, null, 2));
   assert.equal(results.pass.exitCode, 0, "the passing job exits 0");
-  assert.match(
-    results.pass.artifact ?? "",
-    /git version .*\npass\n$/,
-    "the passing job's artifact is kept after its VM",
-  );
   assert.equal(results.fail.exitCode, 3, "the failing job keeps its exit code");
-  assert.match(results.fail.artifact ?? "", /git version/, "the failing job's artifact is kept after its VM");
   assert.notEqual(results.deadline.exitCode, 0, "a job past its deadline does not pass");
-  assert.equal(results.cancel.phase, "canceled", "the canceled job reports cancellation");
+  assert.ok(results.cancel.canceled && results.cancel.signal, "the canceled job was stopped by a signal");
+  // Every job's report outlives its VM, including the jobs stopped by their deadline or a cancel.
+  for (const name of Object.keys(jobs))
+    assert.match(results[name]?.artifact ?? "", new RegExp(`^git version .*\\n${name}\\n$`), `${name} report kept`);
   assert.deepEqual(await live.vms(), [], "no VM remains");
   console.log(JSON.stringify({ revision: await live.revision(), image: ci.image }, null, 2));
 } finally {
