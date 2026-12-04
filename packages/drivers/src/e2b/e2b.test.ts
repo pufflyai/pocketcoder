@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeTemplateSnapshot, parseWorkloadTemplate } from "@pstdio/pocketcoder-contracts";
 import { ProviderNotSubmittedError, type WorkspaceLaunch } from "@pstdio/pocketcoder-runtime-core";
+import { readExportFiles } from "../filesystem/export-files";
 import { FilesystemInputStorage } from "../filesystem/filesystem-inputs";
 import { E2bDriver } from "./e2b";
 
@@ -94,6 +95,8 @@ function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
         creates.push((await request.json()) as Record<string, unknown>);
         return Response.json({ code: createStatus, message: "Test provider refused" }, { status: createStatus });
       }
+      // No sandbox exists: the fake never creates one.
+      if (path.startsWith("/sandboxes/")) return Response.json({ code: 404, message: "not found" }, { status: 404 });
       return new Response(null, { status: 404 });
     },
   });
@@ -268,6 +271,45 @@ test("E2B launches a finite process template for a CI job and keeps its VM until
     // The VM outlives the deadline by the finalization window, so the controller can still copy outputs.
     const { finalizationSeconds } = launch.workspace.templateSnapshot.manifest?.spec.limits ?? {};
     expect(api.creates[0]?.timeout).toBeGreaterThan(600 + Number(finalizationSeconds) - 5);
+  } finally {
+    await api.server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("A job whose VM is gone before its outputs were copied exports lost, not complete", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      egressImage,
+      egressSigningKey: "signing",
+      inputs: inputs(root),
+    });
+    const storage = join(root, "storage");
+    const path = join(storage, "finite-output-0");
+    await mkdir(path, { recursive: true });
+    const launch = await rivetLaunch(finiteProcess);
+    launch.mounts.push({
+      name: "finite-output-0",
+      target: "/workspace/artifacts",
+      source: { kind: "host-path", path },
+    });
+    await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
+    // The stop finds no VM, so nothing was ever copied out of it.
+    const outputs = [{ name: "finite-output-0", path, maxBytes: 1024, maxFiles: 16 }];
+    await driver.stop({ kind: "e2b", id: "gone", workspaceId: launch.workspace.id, outputs }, 0);
+    const exported = await readExportFiles(
+      storage,
+      ["finite-output-0"],
+      { bytes: 1024, files: 16 },
+      AbortSignal.timeout(5_000),
+    );
+    expect(exported).toEqual({ files: [], errors: ["outputs_lost"] });
   } finally {
     await api.server.stop(true);
     await rm(root, { recursive: true, force: true });

@@ -152,3 +152,16 @@ test("A copy that fails part-way keeps the earlier complete copy", async () => {
     await rm(vm.root, { recursive: true, force: true });
   }
 });
+
+test("A copy that completed before the VM was gone still wins", async () => {
+  const vm = await fixture();
+  try {
+    // The launch marked the output folder as not yet copied.
+    await writeFile(join(vm.storage, "finite-output-0.pending"), "");
+    await writeFile(join(vm.job, "report.txt"), "done");
+    await vm.collect();
+    expect(await vm.exported()).toEqual({ files: { "finite-output-0/report.txt": "done" }, errors: [] });
+  } finally {
+    await rm(vm.root, { recursive: true, force: true });
+  }
+});
