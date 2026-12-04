@@ -137,8 +137,8 @@ for it, each shared workspace it was placed on, and each workspace its saved
 files came from, including old generations and a workspace whose launch never
 got bound. Each one gets the ordinary [workspace purge](cleanup.md), which proves
 the provider stopped and removes its storage. A shared workspace that other
-sessions still use is drained first. Those sessions are suspended with
-`workspace_draining` and continue on new compute from their own saved files.
+sessions still use is drained first. Those sessions become `suspended` and
+continue on new compute from their own saved files when they next get work.
 Busy shared compute is drained after its running turn ends.
 
 The receipt completes only after every listed workspace is purged, the session's
