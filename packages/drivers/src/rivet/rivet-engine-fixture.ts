@@ -74,26 +74,31 @@ export async function startRivetEngine() {
   });
   if (!pool.ok) throw new Error(`Rivet pool setup failed: ${pool.status} ${await pool.text()}`);
 
+  async function token(seconds: number, grants: unknown[]) {
+    const response = await call("/auth/tokens", {
+      method: "POST",
+      body: JSON.stringify({
+        namespace: "default",
+        duration: seconds,
+        grants: [
+          ...grants,
+          { resource: "actor", target: "any", operations: ["create", "read", "update", "delete", "list"] },
+          { resource: "actor_gateway", target: "any", operations: ["create", "read"] },
+        ],
+      }),
+    });
+    if (!response.ok) throw new Error(`Rivet token failed: ${response.status}`);
+    return ((await response.json()) as { token: string }).token;
+  }
+
   return {
     endpoint,
     namespace: "default",
     pool: "default",
-    // A client token like the one PC-222's operator issues to the controller.
-    async clientToken(seconds = 600) {
-      const response = await call("/auth/tokens", {
-        method: "POST",
-        body: JSON.stringify({
-          namespace: "default",
-          duration: seconds,
-          grants: [
-            { resource: "actor", target: "any", operations: ["create", "read", "update", "delete", "list"] },
-            { resource: "actor_gateway", target: "any", operations: ["create", "read"] },
-          ],
-        }),
-      });
-      if (!response.ok) throw new Error(`Rivet token failed: ${response.status}`);
-      return ((await response.json()) as { token: string }).token;
-    },
+    // Client and worker tokens like the ones PC-222's operator issues to the controller and workers.
+    clientToken: (seconds = 600) => token(seconds, []),
+    workerToken: (seconds = 600) =>
+      token(seconds, [{ resource: "node", target: "any", operations: ["create", "read", "update", "delete", "list"] }]),
     async close() {
       await docker(["rm", "--force", name]).catch(() => {});
       await rm(directory, { recursive: true, force: true });
