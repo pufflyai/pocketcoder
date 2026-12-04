@@ -2,8 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkpointTransferOptions } from "../lifecycle/checkpoint-transfer-config";
 import { loadConfig } from "./config";
-import { e2bConfig } from "./e2b-config";
+import { assertCompatibleBackends, e2bConfig } from "./e2b-config";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -54,4 +55,20 @@ test.each([
 test("refuses an empty key file", async () => {
   const env = await selfHosted({ POCKETCODER_E2B_API_KEY_FILE: await keyFile("\n") });
   expect(() => e2bConfig(env)).toThrow("E2B team key");
+});
+
+test("keeps finite job outputs in controller filesystem storage, without checkpoint transfers", async () => {
+  const backends = { secretProvider: "disabled", inputProjection: true, warmPools: 0 } as const;
+  expect(() => assertCompatibleBackends("e2b", { ...backends, storageBackend: "filesystem" })).not.toThrow();
+  expect(() => assertCompatibleBackends("e2b", { ...backends, storageBackend: "controller-archive" })).toThrow(
+    "E2B requires",
+  );
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-storage-"));
+  directories.push(root);
+  const config = loadConfig({
+    POCKETCODER_STORAGE_BACKEND: "filesystem",
+    POCKETCODER_WORKSPACE_DATA_DIR: join(root, "workspaces"),
+    POCKETCODER_CHECKPOINT_DIR: join(root, "checkpoints"),
+  });
+  expect(checkpointTransferOptions({ ...config, driverKind: "e2b" })).toBeUndefined();
 });

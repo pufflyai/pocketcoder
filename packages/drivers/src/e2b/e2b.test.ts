@@ -204,7 +204,7 @@ test("E2B refuses to stop a foreign workspace and distinguishes a provider error
   }
 });
 
-test("E2B launches a finite process template for a CI job", async () => {
+test("E2B launches a finite process template for a CI job and keeps its VM until outputs can be collected", async () => {
   const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
   const api = fakeE2bApi("built", 404);
   try {
@@ -217,9 +217,44 @@ test("E2B launches a finite process template for a CI job", async () => {
       egressSigningKey: "signing",
       inputs: inputs(root),
     });
+    const launch = await rivetLaunch(finiteProcess);
+    // The controller's filesystem storage backs the job's output folder.
+    launch.mounts.push({
+      name: "finite-output-0",
+      target: "/workspace/artifacts",
+      source: { kind: "host-path", path: join(root, "storage", "finite-output-0") },
+    });
     // The launch reaches the provider; the fake API then refuses the create.
-    await expect(driver.create(await rivetLaunch(finiteProcess))).rejects.toThrow("Test provider refused");
+    await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
     expect(api.creates).toHaveLength(1);
+    // The VM outlives the deadline by the finalization window, so the controller can still copy outputs.
+    const { finalizationSeconds } = launch.workspace.templateSnapshot.manifest?.spec.limits ?? {};
+    expect(api.creates[0]?.timeout).toBeGreaterThan(600 + Number(finalizationSeconds) - 5);
+  } finally {
+    await api.server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("E2B refuses controller folders other than finite job outputs", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      egressImage,
+      egressSigningKey: "signing",
+      inputs: inputs(root),
+    });
+    const launch = await rivetLaunch();
+    launch.mounts.push({ name: "home", target: "/home/agent", source: { kind: "host-path", path: root } });
+    const launched = driver.create(launch);
+    await expect(launched).rejects.toBeInstanceOf(ProviderNotSubmittedError);
+    await expect(launched).rejects.toThrow("host mounts");
+    expect(api.creates).toEqual([]);
   } finally {
     await api.server.stop(true);
     await rm(root, { recursive: true, force: true });
