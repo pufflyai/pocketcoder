@@ -26,9 +26,9 @@ function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
   if (manifest?.spec.profile !== "service" || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
     throw new Error("Rivet requires a service template with fresh workspace storage.");
   if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
-  // The actor has no guest yet to hold a credential lease or enforce an egress policy (PC-223 step 3).
-  if (Object.keys(manifest.spec.credentialSlots).length || spec.network.mode === "restricted")
-    throw new Error("Rivet workspaces cannot use credential slots or restricted networking yet.");
+  // Credential leases go into the actor's agentOS sandbox as expiring files. The sandbox has no
+  // network, and Pi calls the model from the worker, so nothing enforces a template's egress allowlist.
+  if (spec.network.mode === "restricted") throw new Error("Rivet workspaces cannot use restricted networking.");
   if (workspace.deadlineAt <= new Date()) throw new Error("Workspace deadline has passed.");
 }
 

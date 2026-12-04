@@ -100,7 +100,7 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     expect(observed.workload?.capabilities).not.toContain("immutable-inputs");
 
     const changed = structuredClone(worker.template);
-    changed.spec.adapters.session.digest = `sha256:${"f".repeat(64)}`;
+    for (const adapter of Object.values(changed.spec.adapters)) adapter.digest = `sha256:${"f".repeat(64)}`;
     const mismatched = next();
     const other = await driver.create(launch(changed, mismatched.input.server_url));
     await expect(driver.inspect(other)).rejects.toThrow("adapter differs");
@@ -122,14 +122,25 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     const mounted = next();
     mounted.mounts = [{ name: "work", target: "/work", source: { kind: "host-path", path: "/tmp" } }];
     await expect(driver.create(mounted)).rejects.toBeInstanceOf(ProviderNotSubmittedError);
-    // Credential leases and egress policy wait for the agentOS guest.
-    const pi = await Bun.file(new URL("../../../../examples/templates/rivet-pi.json", import.meta.url)).json();
-    const leased = launch(pi, mounted.input.server_url);
-    await expect(driver.create(leased)).rejects.toBeInstanceOf(ProviderNotSubmittedError);
+    // Nothing in the actor enforces an egress allowlist.
+    const gateway = { url: "https://gateway.example.invalid/v1", model: "fixture", policyRef: "gateway" };
+    const restricted = launch(worker.piTemplate(gateway, true), mounted.input.server_url);
+    await expect(driver.create(restricted)).rejects.toBeInstanceOf(ProviderNotSubmittedError);
     const refused = new RivetDriver({ ...engine, token: () => "not-a-token" });
     await expect(refused.create(next())).rejects.toBeInstanceOf(ProviderNotSubmittedError);
     const live = (await driver.list()).map(({ workspaceId }) => workspaceId);
     expect(live).not.toContain(mounted.workspace.id);
-    expect(live).not.toContain(leased.workspace.id);
+    expect(live).not.toContain(restricted.workspace.id);
+  });
+
+  test("launches a template whose model access is a credential lease", async () => {
+    const gateway = { url: "https://gateway.example.invalid/v1", model: "fixture", policyRef: "gateway" };
+    const leased = launch(worker.piTemplate(gateway), `http://127.0.0.1:${controller.port}`);
+    const ref = await driver.create(leased);
+    const observed = await driver.inspect(ref);
+    expect(observed.running).toBe(true);
+    // The worker's Pi adapter seeds a conversation that is new to the workspace from the controller.
+    expect(observed.workload?.adapters.pi?.capabilities).toContain("history-seed");
+    await driver.remove(ref);
   });
 });

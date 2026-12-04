@@ -8,7 +8,10 @@ import type { startRivetEngine } from "./rivet-engine-fixture";
 const WORKER = resolve(import.meta.dir, "../../../rivet-worker/src/worker.ts");
 const ARTIFACT = "/opt/pocketcoder/rivet-worker.ts";
 export const RIVET_WORKER_IMAGE = `example.invalid/pocketcoder-rivet-worker@sha256:${"c".repeat(64)}`;
-const SESSION_COMMAND = ["bun", ARTIFACT, "session", "echo"];
+// The worker runs every adapter in-process; the last word of the command picks its runner.
+const ECHO_COMMAND = ["bun", ARTIFACT, "session", "echo"];
+const PI_COMMAND = ["bun", ARTIFACT, "session", "pi"];
+const PI_ENVIRONMENT = ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE"];
 const CAPABILITIES = ["unknown-outcome", "request-lookup", "deduplicated-accept", "targeted-cancel"];
 const route = (action: string) => ({
   method: "POST",
@@ -20,23 +23,32 @@ const route = (action: string) => ({
   deadlineSeconds: 30,
 });
 
-// An echo service template whose pins match the installed worker.
-function echoTemplate(digest: string) {
+type ServiceTemplate = {
+  name: string;
+  adapter: string;
+  command: string[];
+  env: Record<string, string>;
+  credentialSlots: Record<string, unknown>;
+  network: { mode: "unrestricted" } | { mode: "restricted"; allow: { domain: string; ports: number[] }[] };
+};
+
+// A service template whose pins match the installed worker.
+function serviceTemplate(digest: string, t: ServiceTemplate) {
   return {
     apiVersion: "pocketcoder.dev/v1",
     kind: "Template",
-    metadata: { name: "rivet-echo" },
+    metadata: { name: t.name },
     spec: {
       version: "1.0.0",
       image: RIVET_WORKER_IMAGE,
       runtime: { digest, protocol: "pocketcoder.workload/v1" },
       profile: "service",
       adapters: {
-        session: { kind: "service", digest, protocol: "pocketcoder.execution/v1", env: {}, service: "session" },
+        [t.adapter]: { kind: "service", digest, protocol: "pocketcoder.execution/v1", env: {}, service: "session" },
       },
       operations: {
         message: {
-          adapter: "session",
+          adapter: t.adapter,
           inputSchema: {
             type: "object",
             properties: { message: { type: "string" } },
@@ -53,13 +65,13 @@ function echoTemplate(digest: string) {
           required: true,
           healthPath: "/healthz",
           routes: ["accept", "lookup", "cancel", "ack"].map(route),
-          process: { command: SESSION_COMMAND, env: {} },
+          process: { command: t.command, env: t.env },
         },
       },
       previews: {},
-      credentialSlots: {},
+      credentialSlots: t.credentialSlots,
       resources: { cpu: "0.5", memory: "512Mi" },
-      network: { mode: "unrestricted" },
+      network: t.network,
       security: { writableMemoryPaths: ["/tmp", "/workspace"] },
       lifecycle: { timeouts: { start: "1m", maxAge: "10m" } },
       limits: {
@@ -78,12 +90,51 @@ function echoTemplate(digest: string) {
   };
 }
 
+// Pi in the actor's sandbox. Its model access is an expiring lease from the policy's issuer.
+function piTemplate(digest: string, gateway: { url: string; model: string; policyRef: string }, restricted = false) {
+  return serviceTemplate(digest, {
+    name: "rivet-pi-sandbox",
+    adapter: "pi",
+    command: PI_COMMAND,
+    env: {
+      PI_GATEWAY_URL: gateway.url,
+      PI_GATEWAY_MODEL: gateway.model,
+      PI_GATEWAY_BEARER_FILE: "credentialSlot:gateway",
+    },
+    credentialSlots: {
+      gateway: {
+        policyRef: gateway.policyRef,
+        policyVersion: "1",
+        binding: "fixed-scope",
+        delivery: "workspace-expiring-file",
+        maxLeaseSeconds: 600,
+      },
+    },
+    network: restricted
+      ? { mode: "restricted", allow: [{ domain: new URL(gateway.url).hostname, ports: [443] }] }
+      : { mode: "unrestricted" },
+  });
+}
+
 export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRivetEngine>>) {
   const root = await mkdtemp(join(tmpdir(), "pc-rivet-worker-"));
   await mkdir(join(root, "opt/pocketcoder"), { recursive: true });
   await copyFile(WORKER, join(root, ARTIFACT));
   const bytes = await Bun.file(join(root, ARTIFACT)).bytes();
   const digest = `sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
+  function adapter(command: string[], capabilities: string[], environment: string[]) {
+    return {
+      kind: "service",
+      baseUrl: "http://127.0.0.1:3284",
+      healthPath: "/healthz",
+      digest,
+      protocol: "pocketcoder.execution/v1",
+      artifact: ARTIFACT,
+      capabilities,
+      command,
+      environment,
+    };
+  }
   await writeFile(
     join(root, "opt/pocketcoder/workload.json"),
     JSON.stringify({
@@ -97,40 +148,49 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
         entrypoint: [],
       },
       adapters: {
-        session: {
-          kind: "service",
-          baseUrl: "http://127.0.0.1:3284",
-          healthPath: "/healthz",
-          digest,
-          protocol: "pocketcoder.execution/v1",
-          artifact: ARTIFACT,
-          capabilities: CAPABILITIES,
-          command: SESSION_COMMAND,
-          environment: [],
-        },
+        session: adapter(ECHO_COMMAND, CAPABILITIES, []),
+        // A conversation new to the workspace starts from the controller's history.
+        pi: adapter(PI_COMMAND, [...CAPABILITIES, "history-seed"], PI_ENVIRONMENT),
       },
     }),
   );
   const tokenFile = join(root, "token");
   await writeFile(tokenFile, await engine.workerToken(), { mode: 0o600 });
-  const child = Bun.spawn([process.execPath, "--no-env-file", WORKER], {
-    env: {
-      ...process.env,
-      RIVET_ENDPOINT: engine.endpoint,
-      RIVET_NAMESPACE: engine.namespace,
-      RIVET_POOL: engine.pool,
-      RIVET_TOKEN_FILE: tokenFile,
-      POCKETCODER_WORKER_ROOT: root,
-      POCKETCODER_WORKER_IMAGE: RIVET_WORKER_IMAGE,
-      // Session journals land under the root, so closing removes them too.
-      TMPDIR: root,
-    },
-    // An inherited stream would keep a caller's pipe open if the test process dies first.
-    stdout: "ignore",
-    stderr: "ignore",
-  });
+  const spawn = () =>
+    Bun.spawn([process.execPath, "--no-env-file", WORKER], {
+      env: {
+        ...process.env,
+        RIVET_ENDPOINT: engine.endpoint,
+        RIVET_NAMESPACE: engine.namespace,
+        RIVET_POOL: engine.pool,
+        RIVET_TOKEN_FILE: tokenFile,
+        POCKETCODER_WORKER_ROOT: root,
+        POCKETCODER_WORKER_IMAGE: RIVET_WORKER_IMAGE,
+        // Temporary files land under the root, so closing removes them too.
+        TMPDIR: root,
+      },
+      // An inherited stream would keep a caller's pipe open if the test process dies first.
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+  let child = spawn();
   return {
-    template: echoTemplate(digest),
+    template: serviceTemplate(digest, {
+      name: "rivet-echo",
+      adapter: "session",
+      command: ECHO_COMMAND,
+      env: {},
+      credentialSlots: {},
+      network: { mode: "unrestricted" },
+    }),
+    piTemplate: (gateway: { url: string; model: string; policyRef: string }, restricted?: boolean) =>
+      piTemplate(digest, gateway, restricted),
+    // A crashed worker: its actors stop without draining and the Engine starts them on the new one.
+    async restart() {
+      child.kill("SIGKILL");
+      await child.exited;
+      child = spawn();
+    },
     async close() {
       // The Engine goes away with the test, so the worker need not drain its actors.
       child.kill("SIGKILL");
