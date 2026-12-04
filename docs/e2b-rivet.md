@@ -152,6 +152,42 @@ publish-file`, as with native Pi. The Rivet image ships that command, and the
 example template declares `/workspace` as its output root. See
 [publish a generated file](managed-session-work.md#publish-a-generated-file).
 
+## Website previews
+
+Previews work on E2B as on Docker and Kubernetes. The browser talks only to the
+controller's preview origin. The controller relays each request and WebSocket
+over the workspace's own connection, so no VM port is published and the E2B
+proxy is not involved. See [preview and display sessions](api.md#preview-and-display-sessions).
+
+Declare the app as a template service next to the session service, and name
+its port in `previews`:
+
+```json
+"services": {
+  "web": {
+    "baseUrl": "http://127.0.0.1:3000",
+    "required": false,
+    "healthPath": "/",
+    "routes": [{ "method": "GET", "path": "/" }],
+    "process": { "command": ["npm", "run", "dev"] }
+  }
+},
+"previews": { "web": { "port": 3000 } }
+```
+
+The service starts with the VM. `required: false` keeps the workspace usable
+while the app starts or after it stops. Access ends when the opening key
+expires, after one hour, at the workspace deadline, on grant revocation and
+when the workspace or its VM ends. A replacement VM is a new workspace
+generation: open a new preview for it.
+
+`bun run example:e2e:e2b-preview --image <Rivet image@sha256:...>` checks this on
+a live installation. It loads a page, its CSS and a reload WebSocket through
+the preview origin, and checks that the app never receives a PocketCoder
+credential. It also checks that another tenant gets 404, that the preview ends
+with a short-lived opening key (401) and that it closes when its VM is lost
+(409).
+
 ## Limits
 
 This driver supports fresh service workspaces and immutable input files.
