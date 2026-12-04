@@ -3,7 +3,9 @@
 A finite-process operation declares output roots and finite file, byte, retention
 and finalization limits. Docker allocates these roots with the configured managed
 filesystem storage. Admission requires installed `stop-before-export` capability;
-unsupported storage fails admission. Kubernetes qualification is separate work.
+unsupported storage fails admission. E2B uses the same filesystem storage: it
+copies each stopped VM's output folders there before it removes the VM. See
+[CI jobs on E2B](e2b-rivet.md#ci-jobs). Kubernetes qualification is separate work.
 
 The existing scheduler owns this order:
 
