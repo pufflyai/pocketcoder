@@ -204,6 +204,44 @@ test("E2B refuses to stop a foreign workspace and distinguishes a provider error
   }
 });
 
+test("A second stop of the same VM joins the stop in progress", async () => {
+  // The scheduler finalizes a slow termination again while the first stop still copies outputs.
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  let deletes = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (request.method === "DELETE") {
+        deletes++;
+        return new Response(null, { status: 204 });
+      }
+      if (deletes) return Response.json({ code: 404, message: "not found" }, { status: 404 });
+      return Response.json({
+        sandboxID: "example",
+        templateID: "template",
+        metadata: { "pocketcoder-installation": "controller", "pocketcoder-workspace-id": "workspace" },
+        state: "running",
+      });
+    },
+  });
+  try {
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: server.url.origin,
+      sandboxUrl: server.url.origin,
+      namespace: "controller",
+      inputs: inputs(root),
+    });
+    const ref = { kind: "e2b", id: "example", workspaceId: "workspace" };
+    await Promise.all([driver.stop(ref, 0), driver.stop(ref, 0)]);
+    expect(deletes).toBe(1);
+  } finally {
+    await server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("E2B launches a finite process template for a CI job and keeps its VM until outputs can be collected", async () => {
   const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
   const api = fakeE2bApi("built", 404);
