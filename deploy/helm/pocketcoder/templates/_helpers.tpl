@@ -55,3 +55,63 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   readOnly: true
 {{- end }}
 {{- end }}
+
+{{/* Where workspaces run: Kubernetes Jobs, or VMs on a private E2B installation. */}}
+{{- define "pocketcoder.driverEnv" -}}
+{{- if eq .Values.driver "e2b" }}
+- name: POCKETCODER_DRIVER
+  value: e2b
+- name: POCKETCODER_E2B_API_URL
+  value: {{ .Values.e2b.apiUrl | quote }}
+- name: POCKETCODER_E2B_SANDBOX_URL
+  value: {{ .Values.e2b.sandboxUrl | quote }}
+- name: POCKETCODER_E2B_NAMESPACE
+  value: {{ .Values.e2b.namespace | quote }}
+- name: POCKETCODER_E2B_API_KEY_FILE
+  value: /etc/pocketcoder/e2b/team-api-key
+- name: POCKETCODER_WORKSPACE_SERVER_URL
+  value: {{ printf "http://%s:%v" .Values.e2b.agentClusterIP .Values.service.agentPort | quote }}
+{{- with .Values.e2b.egressImage }}
+- name: POCKETCODER_EGRESS_IMAGE
+  value: {{ . | quote }}
+{{- end }}
+- name: POCKETCODER_WORKLOAD_LIMITS
+  value: {{ .Values.e2b.workloadLimits | toJson | quote }}
+- name: POCKETCODER_INPUT_STORAGE
+  value: {{ .Values.e2b.inputStorage | toJson | quote }}
+# VM files live in the VMs and in session recovery points, not in controller storage.
+- name: POCKETCODER_STORAGE_BACKEND
+  value: disabled
+- name: POCKETCODER_SECRET_PROVIDER
+  value: disabled
+{{- else }}
+- name: POCKETCODER_DRIVER
+  value: kubernetes
+- name: POCKETCODER_KUBERNETES_NAMESPACE
+  value: {{ include "pocketcoder.workspaceNamespace" . | quote }}
+- name: POCKETCODER_KUBERNETES_SERVICE_ACCOUNT
+  value: {{ .Values.workspace.serviceAccount.name | quote }}
+{{- with .Values.workspace.runtimeClassName }}
+- name: POCKETCODER_KUBERNETES_RUNTIME_CLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.workspace.nodeSelector }}
+- name: POCKETCODER_KUBERNETES_NODE_SELECTOR
+  value: {{ . | toJson | quote }}
+{{- end }}
+{{- with .Values.workspace.tolerations }}
+- name: POCKETCODER_KUBERNETES_TOLERATIONS
+  value: {{ . | toJson | quote }}
+{{- end }}
+- name: POCKETCODER_WORKSPACE_SERVER_URL
+  value: {{ default (printf "http://pocketcoder-agent.%s.svc:%v" .Release.Namespace .Values.service.agentPort) .Values.workspace.serverUrl | quote }}
+- name: POCKETCODER_STORAGE_BACKEND
+  value: {{ .Values.checkpoints.backend | quote }}
+{{- if ne .Values.checkpoints.backend "disabled" }}
+- name: POCKETCODER_CHECKPOINT_DIR
+  value: /var/lib/pocketcoder/checkpoints
+{{- end }}
+- name: POCKETCODER_SECRET_PROVIDER
+  value: kubernetes
+{{- end }}
+{{- end }}

@@ -47,6 +47,35 @@ service:
   port: 7080
   agentPort: 7081
 
+# Where workspaces run. kubernetes: Jobs in workspace.namespace. e2b: Firecracker VMs on a
+# private self-hosted E2B installation (deploy/e2b-kubernetes, docs/e2b-rivet.md).
+driver: kubernetes
+
+e2b:
+  # Private origins of the E2B API and sandbox proxy. Only the controller calls them.
+  apiUrl: ""
+  sandboxUrl: ""
+  # A stable, unique installation name in the E2B team (lowercase letters, numbers, hyphens).
+  namespace: ""
+  # Secret key holding the E2B team key. Only the controller mounts it; VMs never get it.
+  apiKeySecret:
+    name: ""
+    key: team-api-key
+  # A free address in the cluster's Service range for the agent Service, such as 10.43.200.81.
+  # VMs reach the agent listener there. Allow only this address (/32) in the orchestrators'
+  # ALLOW_SANDBOX_INTERNAL_CIDRS: a node address would also expose the node's other ports.
+  agentClusterIP: ""
+  # Where VM traffic comes from as the controller sees it: each worker masquerades it to its own
+  # pod-network address, the first two of its pod CIDR (10.42.N.0/31 on k3s). The network
+  # policy admits only these to the agent port.
+  workerCidrs: []
+  # Digest-pinned egress image for restricted templates.
+  egressImage: ""
+  # POCKETCODER_WORKLOAD_LIMITS and POCKETCODER_INPUT_STORAGE as objects. Keep the input
+  # storage roots under /var/lib/pocketcoder/data. See docs/input-storage.md.
+  workloadLimits: {}
+  inputStorage: {}
+
 # Workspaces run as Jobs in this namespace (default: the release namespace).
 workspace:
   namespace: ""
