@@ -145,7 +145,7 @@ test("an actor's workspace registers, reports ready and answers a turn in-proces
     expect(await runtime.ended).toBe("shutdown");
     expect(existsSync(runtime.journal)).toBe(false);
   } finally {
-    await runtime.stop("moved");
+    await runtime.stop("closed");
     await c.close();
   }
 });

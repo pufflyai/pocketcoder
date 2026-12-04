@@ -18,8 +18,8 @@ import {
   sessionFetch,
 } from "@pstdio/pocketcoder-supervisor/embedded";
 
-// "moved" means the actor is leaving this worker, so the workspace itself goes on.
-export type EndReason = "shutdown" | "registration_failed" | "deadline" | "moved";
+// "closed" means Rivet is already stopping the actor: it is being destroyed or moving to another worker.
+type EndReason = "shutdown" | "registration_failed" | "deadline" | "closed";
 
 const HEARTBEAT_MS = 15_000;
 

@@ -18,6 +18,7 @@ export type RivetDriverOptions = RivetEngineOptions;
 export const WORKSPACE_ACTOR = "workspace";
 // These replies mean the Engine created nothing. Timeouts and server errors stay uncertain.
 const REFUSED = new Set([400, 401, 403, 404, 422]);
+const STOP_MS = 30_000;
 
 // A lightweight workspace has no host storage, mounted secrets, source checkout or restore yet.
 function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
@@ -119,7 +120,14 @@ export class RivetDriver implements WorkspaceDriver {
   }
 
   async stop(ref: ProviderRef) {
-    if (await this.actor(ref)) await this.engine.destroy(ref.id);
+    if (!(await this.actor(ref))) return;
+    await this.engine.destroy(ref.id);
+    // A running actor first ends its workspace. Wait, so a stopped workspace is really gone.
+    const deadline = Date.now() + STOP_MS;
+    while (await this.actor(ref)) {
+      if (Date.now() > deadline) throw new Error("Rivet actor did not stop in time.");
+      await Bun.sleep(250);
+    }
   }
 
   async remove(ref: ProviderRef) {

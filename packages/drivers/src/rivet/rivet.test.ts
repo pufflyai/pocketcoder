@@ -20,6 +20,8 @@ function launch(source: unknown, serverUrl: string): WorkspaceLaunch {
     workspace: {
       id,
       launchAttempts: 1,
+      templateName: parsed.manifest.metadata.name,
+      templateVersion: parsed.manifest.spec.version,
       templateDigest: parsed.digest,
       templateSnapshot,
       deadlineAt: new Date(Date.now() + 600_000),
@@ -62,7 +64,7 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     await worker?.close();
     await engine?.close();
     await controller?.stop(true);
-  });
+  }, 60_000);
 
   test("creates one running workspace actor and finds it again after a lost create reply", async () => {
     const launched = next();

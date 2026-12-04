@@ -122,6 +122,8 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
       RIVET_TOKEN_FILE: tokenFile,
       POCKETCODER_WORKER_ROOT: root,
       POCKETCODER_WORKER_IMAGE: RIVET_WORKER_IMAGE,
+      // Session journals land under the root, so closing removes them too.
+      TMPDIR: root,
     },
     stdout: "ignore",
     stderr: "inherit",
@@ -129,7 +131,8 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
   return {
     template: echoTemplate(digest),
     async close() {
-      child.kill();
+      // The Engine goes away with the test, so the worker need not drain its actors.
+      child.kill("SIGKILL");
       await child.exited;
       await rm(root, { recursive: true, force: true });
     },

@@ -28,13 +28,16 @@ export const workspace = actor({
         const reason = await runtime.ended;
         clearTimeout(deadline);
         runtimes.delete(c.actorId);
-        if (reason !== "moved") c.destroy();
+        if (reason !== "closed") c.destroy();
       })(),
     );
   },
-  // The worker is draining. Close the control channel now instead of when the process exits.
+  // Rivet waits for the running workspace before it destroys or moves the actor, so end it now.
+  onDestroy: async (c) => {
+    await runtimes.get(c.actorId)?.stop("closed");
+  },
   onSleep: async (c) => {
-    await runtimes.get(c.actorId)?.stop("moved");
+    await runtimes.get(c.actorId)?.stop("closed");
   },
   actions: {
     installed: () => installedWorker(),
