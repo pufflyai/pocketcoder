@@ -63,9 +63,7 @@ export class RivetDriver implements WorkspaceDriver {
         if (error instanceof EngineError && REFUSED.has(error.status)) throw new ProviderNotSubmittedError(error);
         throw error;
       });
-    // Admission inspects the actor right after create, so wait until it runs. The gateway also wakes an
-    // actor created before a worker connected. A timeout here leaves the create uncertain, not refused.
-    await this.engine.action(actor.actor_id, "installed", timeoutMs(workspace.templateSnapshot, "start"));
+    await this.waitRunning(actor.actor_id, timeoutMs(workspace.templateSnapshot, "start"));
     return { kind: this.kind, id: actor.actor_id, ...workloadReference(workspace), workspaceId: workspace.id };
   }
 
@@ -136,6 +134,18 @@ export class RivetDriver implements WorkspaceDriver {
 
   // Inputs live in the actor, which is gone once the workspace stops.
   async purgeInput() {}
+
+  // Admission inspects the actor right after create, so wait until it runs. The gateway also wakes an
+  // actor created before a worker connected. A timeout leaves the create uncertain, not refused.
+  private async waitRunning(actorId: string, limitMs: number) {
+    const deadline = Date.now() + limitMs;
+    await this.engine.action(actorId, "installed", limitMs);
+    // The actor record can trail the gateway reply by a moment.
+    while (!(await this.engine.get(actorId))?.connectable_ts) {
+      if (Date.now() > deadline) throw new Error("Rivet actor did not start in time.");
+      await Bun.sleep(100);
+    }
+  }
 
   // Returns the workspace's live actor, refusing one that belongs to another workspace.
   private async actor(ref: ProviderRef) {
