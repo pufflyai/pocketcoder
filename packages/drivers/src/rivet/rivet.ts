@@ -82,11 +82,12 @@ export class RivetDriver implements WorkspaceDriver {
     workspace: Pick<WorkspaceRow, "id" | "templateDigest" | "registrationExpiresAt">,
     now: Date,
   ) {
-    const matches = (await this.list()).filter(({ workspaceId }) => workspaceId === workspace.id);
-    if (matches.length > 1 || matches.some(({ templateDigest }) => templateDigest !== workspace.templateDigest))
-      throw new Error("Rivet launch ownership does not match the workspace.");
-    const [match] = matches;
-    if (match) return match.ref;
+    const live = (await this.engine.byKey(WORKSPACE_ACTOR, [workspace.id, workspace.templateDigest])).filter(
+      (actor) => !actor.destroy_ts,
+    );
+    if (live.length > 1) throw new Error("Rivet has more than one actor for the workspace.");
+    const [actor] = live;
+    if (actor) return { kind: this.kind, id: actor.actor_id, workspaceId: workspace.id };
     if (workspace.registrationExpiresAt && workspace.registrationExpiresAt > now)
       throw new Error("Rivet launch may still be in flight.");
     return null;

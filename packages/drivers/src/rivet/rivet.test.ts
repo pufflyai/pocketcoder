@@ -59,12 +59,16 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     const next = await launch();
     const ref = await driver.create(next);
     expect(ref).toMatchObject({ kind: "rivet", workspaceId: next.workspace.id });
-    expect(await driver.list()).toContainEqual({
+    // A lost create reply is found at once; restart discovery finds it once the listing catches up.
+    expect((await driver.uncommittedProvider(next.workspace, new Date()))?.id).toBe(ref.id);
+    const discovered = {
       workspaceId: next.workspace.id,
       templateDigest: next.workspace.templateDigest,
       ref: { kind: "rivet", id: ref.id, workspaceId: next.workspace.id },
-    });
-    expect((await driver.uncommittedProvider(next.workspace, new Date()))?.id).toBe(ref.id);
+    };
+    const deadline = Date.now() + 15_000;
+    while (!(await driver.list()).some((item) => item.ref.id === ref.id) && Date.now() < deadline) await Bun.sleep(250);
+    expect(await driver.list()).toContainEqual(discovered);
     expect(await driver.inspectState(ref)).toMatchObject({ exists: true, exitCode: null });
   });
 

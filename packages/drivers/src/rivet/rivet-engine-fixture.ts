@@ -1,7 +1,7 @@
 // A disposable Rivet Engine in Docker for tests, with the PC-222 smoke storage settings.
 // The admin token stays in this process; tests get scoped, short-lived client tokens.
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -27,9 +27,6 @@ export async function startRivetEngine() {
   const directory = await mkdtemp(join(tmpdir(), "pc-rivet-engine-"));
   await mkdir(join(directory, "log"));
   await mkdir(join(directory, "objects"));
-  // The Engine image runs as a non-root user that does not own this folder.
-  await chmod(join(directory, "log"), 0o777);
-  await chmod(join(directory, "objects"), 0o777);
   const admin = randomBytes(24).toString("hex");
   const name = `pc-rivet-engine-${randomBytes(4).toString("hex")}`;
   await docker(
@@ -38,6 +35,9 @@ export async function startRivetEngine() {
       "--detach",
       "--name",
       name,
+      // Running as this user keeps the Engine's files removable after the test.
+      "--user",
+      `${process.getuid?.()}:${process.getgid?.()}`,
       "--publish",
       "127.0.0.1::6420",
       "--env",

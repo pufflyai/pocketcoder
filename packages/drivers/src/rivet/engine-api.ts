@@ -70,13 +70,15 @@ export function engineApi(options: RivetEngineOptions) {
       const [actor] = ActorListSchema.parse(await call("GET", "/actors", { actor_ids: actorId })).actors;
       return actor;
     },
+    // Lookup by key is exact right after a create. Listing by name catches up a few seconds later.
+    async byKey(name: string, key: string[]) {
+      return ActorListSchema.parse(await call("GET", "/actors", { name, key: key.join("/") })).actors;
+    },
     async list(name: string) {
       const actors: EngineActor[] = [];
       let cursor: string | null | undefined;
       do {
-        // A plain name listing lags behind creates. This one does not, so callers filter destroyed actors.
-        const query = { name, include_destroyed: "true", ...(cursor ? { cursor } : {}) };
-        const page = ActorListSchema.parse(await call("GET", "/actors", query));
+        const page = ActorListSchema.parse(await call("GET", "/actors", { name, ...(cursor ? { cursor } : {}) }));
         actors.push(...page.actors);
         cursor = page.pagination?.cursor;
       } while (cursor);
