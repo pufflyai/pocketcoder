@@ -27,13 +27,7 @@ export function serveSessions(args: string[]) {
     hostname: "127.0.0.1",
     port: Number(process.env.POCKETCODER_SESSION_PORT ?? 3284),
     maxRequestBodySize: 16 * 1024 * 1024,
-    async fetch(request) {
-      try {
-        return await sessionResponse(producer, request);
-      } catch (error) {
-        return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
-      }
-    },
+    fetch: sessionFetch(producer),
   });
   const shutdown = async () => {
     await producer.shutdown();
@@ -43,6 +37,17 @@ export function serveSessions(args: string[]) {
   process.once("SIGTERM", () => void shutdown());
   process.once("SIGINT", () => void shutdown());
   return server;
+}
+
+// A refused request answers 409 with its reason, so the controller can tell it from a lost reply.
+export function sessionFetch(producer: SessionProducer) {
+  return async (request: Request) => {
+    try {
+      return await sessionResponse(producer, request);
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 409 });
+    }
+  };
 }
 
 export async function sessionResponse(producer: SessionProducer, request: Request) {

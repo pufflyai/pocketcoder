@@ -1,0 +1,22 @@
+{
+  "name": "@pstdio/pocketcoder-rivet-worker",
+  "nx": {
+    "tags": [
+      "scope:rivet-worker",
+      "type:app"
+    ]
+  },
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun ./src/worker.ts",
+    "test": "bun --no-env-file test --timeout 10000",
+    "typecheck": "tsc --project ./tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@pstdio/pocketcoder-contracts": "workspace:*",
+    "@pstdio/pocketcoder-supervisor": "workspace:*",
+    "rivetkit": "3.1.2"
+  }
+}

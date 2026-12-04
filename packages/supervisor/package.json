@@ -11,7 +11,8 @@
   "type": "module",
   "exports": {
     ".": "./src/supervisor.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./embedded": "./src/embedded.ts"
   },
   "scripts": {
     "build": "bun build ./src/index.ts --outdir ./dist --target bun",
