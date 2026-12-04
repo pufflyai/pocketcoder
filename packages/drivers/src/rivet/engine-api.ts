@@ -7,7 +7,8 @@ export interface RivetEngineOptions {
   endpoint: string;
   namespace: string;
   pool: string;
-  token: string;
+  // Read on every call: the operator replaces the one-day token in its mounted file.
+  token: () => string;
 }
 
 const ActorSchema = z.object({
@@ -35,18 +36,28 @@ export class EngineError extends Error {
 }
 
 export function engineApi(options: RivetEngineOptions) {
-  async function call(method: string, path: string, query: Record<string, string> = {}, body?: unknown) {
-    const url = new URL(path, options.endpoint);
-    url.searchParams.set("namespace", options.namespace);
-    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+  async function send(
+    url: URL,
+    method: string,
+    body: unknown,
+    timeoutMs: number,
+    headers: Record<string, string> = {},
+  ) {
     const response = await fetch(url, {
       method,
-      headers: { authorization: `Bearer ${options.token}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${options.token()}`, "content-type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) throw new EngineError(response.status, await response.text());
     return response.json();
+  }
+
+  function call(method: string, path: string, query: Record<string, string> = {}, body?: unknown) {
+    const url = new URL(path, options.endpoint);
+    url.searchParams.set("namespace", options.namespace);
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    return send(url, method, body, 15_000);
   }
 
   return {
@@ -82,6 +93,17 @@ export function engineApi(options: RivetEngineOptions) {
         cursor = page.pagination?.cursor;
       } while (cursor);
       return actors;
+    },
+    // Calls an actor action through the Engine gateway. The gateway wakes a sleeping actor and
+    // answers once it runs. The token stays in a header, never in the URL.
+    async action(actorId: string, name: string, timeoutMs = 15_000) {
+      const url = new URL(
+        `/gateway/${encodeURIComponent(actorId)}/action/${encodeURIComponent(name)}`,
+        options.endpoint,
+      );
+      url.searchParams.set("rvt-namespace", options.namespace);
+      const reply = await send(url, "POST", { args: [] }, timeoutMs, { "x-rivet-encoding": "json" });
+      return (reply as { output: unknown }).output;
     },
     async destroy(actorId: string) {
       await call("DELETE", `/actors/${encodeURIComponent(actorId)}`).catch((error) => {

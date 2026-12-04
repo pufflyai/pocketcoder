@@ -1,3 +1,4 @@
+import { timeoutMs, WorkloadTemplateSnapshotSchema } from "@pstdio/pocketcoder-contracts";
 import {
   type DiscoveredProvider,
   ProviderNotSubmittedError,
@@ -9,6 +10,7 @@ import {
 } from "@pstdio/pocketcoder-runtime-core";
 import { workloadReference } from "../workloads/workload-reference";
 import { type EngineActor, EngineError, engineApi, type RivetEngineOptions } from "./engine-api";
+import { installedWorkload } from "./rivet-workload";
 
 export type RivetDriverOptions = RivetEngineOptions;
 
@@ -23,6 +25,9 @@ function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
   if (manifest?.spec.profile !== "service" || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
     throw new Error("Rivet requires a service template with fresh workspace storage.");
   if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
+  // The actor has no guest yet to hold a credential lease or enforce an egress policy (PC-223 step 3).
+  if (Object.keys(manifest.spec.credentialSlots).length || spec.network.mode === "restricted")
+    throw new Error("Rivet workspaces cannot use credential slots or restricted networking yet.");
   if (workspace.deadlineAt <= new Date()) throw new Error("Workspace deadline has passed.");
 }
 
@@ -57,6 +62,9 @@ export class RivetDriver implements WorkspaceDriver {
         if (error instanceof EngineError && REFUSED.has(error.status)) throw new ProviderNotSubmittedError(error);
         throw error;
       });
+    // Admission inspects the actor right after create, so wait until it runs. The gateway also wakes an
+    // actor created before a worker connected. A timeout here leaves the create uncertain, not refused.
+    await this.engine.action(actor.actor_id, "installed", timeoutMs(workspace.templateSnapshot, "start"));
     return { kind: this.kind, id: actor.actor_id, ...workloadReference(workspace), workspaceId: workspace.id };
   }
 
@@ -102,8 +110,12 @@ export class RivetDriver implements WorkspaceDriver {
     return { exists: true, running, exitCode: null, containerIdentity };
   }
 
-  inspect(ref: ProviderRef) {
-    return this.inspectState(ref);
+  async inspect(ref: ProviderRef): Promise<ProviderState> {
+    const state = await this.inspectState(ref);
+    if (!state.running || !state.containerIdentity || !ref.workloadTemplate) return state;
+    const snapshot = WorkloadTemplateSnapshotSchema.parse(ref.workloadTemplate);
+    const evidence = await this.engine.action(ref.id, "installed");
+    return { ...state, workload: installedWorkload(ref, state.containerIdentity, snapshot, evidence) };
   }
 
   async stop(ref: ProviderRef) {
