@@ -46,6 +46,9 @@ configMapGenerator:
   - name: e2b-cluster
     literals:
       - CONTROL_IP=REPLACE_CONTROL_IP
+      # The one private address sandboxes may reach: PocketCoder's agent Service
+      # (e2b.agentClusterIP in the Helm chart). Every other private address stays blocked.
+      - ALLOW_SANDBOX_INTERNAL_CIDRS=10.43.200.81/32
       - TEMPLATE_STORAGE_URL=s3://e2b-templates?endpoint=http://REPLACE_CONTROL_IP:9100&s3ForcePathStyle=true&region=us-east-1
       - BUILD_CACHE_STORAGE_URL=s3://e2b-build-cache?endpoint=http://REPLACE_CONTROL_IP:9100&s3ForcePathStyle=true&region=us-east-1
   - name: clickhouse-config

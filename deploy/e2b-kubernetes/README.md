@@ -19,8 +19,9 @@ and dials each node's IP on port 5008. Snapshots and templates go to the shared
 S3 store, so every worker can read them. Each change from upstream is marked
 with a `PocketCoder:` comment.
 
-This is the qualified candidate from PC-200, not yet the supported PocketCoder
-install. PC-207 turns it into the supported deployment.
+This is the supported reference install for PocketCoder on E2B (PC-207). The
+controller runs in the same cluster; see
+[PocketCoder in the same cluster](#pocketcoder-in-the-same-cluster).
 
 ## Versions
 
@@ -181,6 +182,102 @@ E2B then drops the worker within a minute. Its paused sandboxes return as
 itself. PocketCoder sessions continue on another worker from their last saved
 turn; `bun run example:e2e:e2b-recovery-points --worker-loss` checks this.
 
+## PocketCoder in the same cluster
+
+The Helm chart (`deploy/helm/pocketcoder`) runs the PocketCoder controller in
+this cluster with `driver: e2b`. Workspaces then run as VMs on the workers, and
+only the controller holds the E2B team key.
+
+VMs are outside the cluster network, so they cannot use cluster DNS. Their
+worker still routes Service IPs, so the agent Service gets one fixed address
+from the Service range (`10.43.0.0/16` on k3s). `kustomization.yaml` allows
+sandboxes to reach `10.43.200.81/32` and no other private address. Do not
+allow a node address instead: that would also expose the node's other ports,
+such as Redis on the control node. If the model gateway the agents use is on a
+private address, add that address (/32) to `ALLOW_SANDBOX_INTERNAL_CIDRS` too.
+
+The controller sees VM traffic from the worker's own pod-network address: each
+worker masquerades it to the first two addresses of its pod CIDR. List those in
+`e2b.workerCidrs` so the network policy admits only the workers:
+
+```sh
+sudo k3s kubectl get nodes -l e2b.dev/role=worker \
+  -o jsonpath='{range .items[*]}{.spec.podCIDR}{"\n"}{end}'   # 10.42.3.0/24 -> 10.42.3.0/31
+```
+
+A worker whose Node was deleted gets a new pod CIDR when it joins again. Update
+`e2b.workerCidrs` with `helm upgrade` after a worker joins or leaves.
+
+Install on the control node:
+
+1. Store the team key from `sdk.env` as a Secret, without printing it:
+
+   ```sh
+   sudo k3s kubectl create namespace pocketcoder
+   sudo sh -c '. /var/lib/e2b/data/seed-state/sdk.env; printf %s "$E2B_API_KEY"' > /dev/shm/team-api-key
+   sudo k3s kubectl -n pocketcoder create secret generic e2b-team --from-file=team-api-key=/dev/shm/team-api-key
+   sudo rm /dev/shm/team-api-key
+   ```
+
+2. Create the controller keys Secret (`auth-pepper`, `secret-key`) as in
+   [Deploy on Kubernetes](../../docs/deployment.md#helm-chart), and any
+   Secret the principal file's issuers read their token from.
+
+3. Write the values. Keep input storage under `/var/lib/pocketcoder/data`, the
+   controller's retained volume:
+
+   ```yaml
+   image: { repository: <controller image>, digest: sha256:<digest> }
+   store: { kind: pglite }          # or postgres with store.database.urlSecret
+   keys: { secretName: pocketcoder-keys }
+   driver: e2b
+   e2b:
+     apiUrl: http://<control IP>:3000
+     sandboxUrl: http://<control IP>:3002
+     namespace: pocketcoder-prod
+     apiKeySecret: { name: e2b-team }
+     agentClusterIP: 10.43.200.81
+     workerCidrs: [10.42.3.0/31, 10.42.5.0/31]
+     workloadLimits: { ... }        # docs/e2b-rivet.md
+     inputStorage: { root: /var/lib/pocketcoder/data/inputs, ... }   # docs/input-storage.md
+   templates: { configMap: pocketcoder-templates }
+   principals: { config: { ... } }  # docs/managed-consumers.md
+   nodeSelector: { e2b.dev/role: control }
+   networkPolicy: { enabled: true }
+   ```
+
+4. Install and wait for the controller:
+
+   ```sh
+   helm install pc deploy/helm/pocketcoder -n pocketcoder -f values.yaml --wait
+   ```
+
+`nodeSelector` keeps the controller off the KVM workers, so a lost worker does
+not take the controller with it. With PGlite and `local-path` storage, the
+controller's state lives on the control node's disk, like E2B's own stores.
+Back it up with the control node, or use PostgreSQL.
+
+`bun run example:e2e:e2b-helm` installs the chart this way from a test host
+with `kubectl` and `helm`. It runs two sessions, checks that their VMs are on
+two workers and that a VM reaches only the agent port, waits while the operator
+takes one worker offline, then checks that the session continues with its
+history, files and attachment. Finally it recreates the controller pod and
+checks the session again.
+
+Result on 2026-12-04 with the versions above, the PC-204 Rivet image and
+controller image `sha256:e0d201c2...`, chart and check at `7b41650`:
+
+| Check | Result |
+| --- | --- |
+| Install | `helm install --wait` with PGlite on the control node; `/readyz` 200; both workers `ready` in E2B. |
+| Placement | Alice's VM on worker B, Bob's VM on worker A. |
+| Isolation from a VM | Agent Service answered (404 for `/`). E2B API and the controller pod IP timed out. |
+| Worker B stopped and its Node deleted | Alice's next turn ran on a new VM on worker A with her history, her saved file and her attachment. |
+| Controller pod deleted | The new pod started on the retained volume with all 5 requests of Alice's history and ran a new turn. |
+
+Worker B joined again with a new pod CIDR (`10.42.5.0/24` became
+`10.42.6.0/24`), so `e2b.workerCidrs` had to change before the next install.
+
 ## Known gaps
 
 - Nothing deletes a dead worker's Node automatically. Until an operator or a
@@ -195,9 +292,8 @@ turn; `bun run example:e2e:e2b-recovery-points --worker-loss` checks this.
 - Everything on the control node is a single point of failure, and its state
   lives on host paths under `/var/lib/e2b/data`. Back it up or move it to
   managed services before production use.
-- PocketCoder's agent listener must be reachable from the sandboxes. Set
-  `ALLOW_SANDBOX_INTERNAL_CIDRS` on the orchestrator to that address only. See
-  [E2B workspaces](../../docs/e2b-rivet.md).
+- The network policy names workers by pod CIDR, so it must be updated when a
+  worker joins again or a new worker is added.
 - DigitalOcean worker sizes were not checked: no DigitalOcean access was
   available. DigitalOcean does not document nested virtualization for Droplets,
   and the current pilot's largest node (`s-4vcpu-8gb`) is below the 12 GiB a
