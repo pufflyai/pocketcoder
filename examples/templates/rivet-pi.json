@@ -42,7 +42,7 @@
           "immutable-inputs",
           "history-seed"
         ],
-        "outputRoots": []
+        "outputRoots": ["/workspace"]
       }
     },
     "services": {

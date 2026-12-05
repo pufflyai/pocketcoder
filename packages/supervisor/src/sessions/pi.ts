@@ -5,7 +5,7 @@ import { PiEvents } from "./pi-events";
 import { seedPiSession } from "./pi-history";
 import { relocatePiSessionInputs } from "./pi-inputs";
 import type { SessionRun, SessionRunner } from "./producer";
-import { publicationServer } from "./publication-server";
+import { publicationInstructions, publicationServer } from "./publication-server";
 import { sessionEnvironment } from "./session-env";
 
 // Pi owns model context in its session file. PocketCoder owns the public messages.
@@ -25,7 +25,7 @@ export function piRunner(command: string[], directory: string): SessionRunner {
       Boolean(value?.startsWith(`/run/pocketcoder/secrets/leases/sessions/${run.identity.conversation_id}/`)),
     );
     let credentialExpired = false;
-    const publication = publicationServer(run);
+    const publication = run.publishFile ? publicationServer(() => run) : undefined;
     const child = startPi(
       [...command, "--mode", "rpc", "--session", session],
       {
@@ -57,9 +57,7 @@ export function piRunner(command: string[], directory: string): SessionRunner {
     const files = run.acceptance.inputs.objects.map((file) => `${run.inputDirectory}/${file.fileId} (${file.name})`);
     const message =
       String(run.acceptance.input.message) +
-      (publication
-        ? `\n\nTo return a generated file, run: pocketcoder-supervisor session publish-file --file <path> --media-type <type>. This stages an immutable snapshot under this request. Its download becomes ready after the controller retains the result. Use --id <new-uuid> for a deliberate revision of an already published path. Allowed output roots: ${JSON.stringify(run.publicationPolicy?.roots)}. Total publication limit: ${run.publicationPolicy?.bytes} bytes and ${run.publicationPolicy?.files} files.`
-        : "") +
+      publicationInstructions(run) +
       (files.length ? `\n\nRead these immutable input files:\n${files.join("\n")}` : "");
     try {
       child.stdin.write(`${JSON.stringify({ id: run.identity.request_id, type: "prompt", message })}\n`);
