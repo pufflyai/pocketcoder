@@ -83,6 +83,10 @@ test("a completed turn commits its point, and later turns without one keep it", 
     await finish(c, "interrupted", { id: c.grant.id, archiveDigest: "sha256:cccc" });
     expect((await points.latest(f.principal.id, f.sessionId))?.id).toBe(a.grant.id);
 
+    const malformed = await send();
+    await finish(malformed, "completed", { id: "not-a-uuid", archiveDigest: "sha256:other" });
+    expect((await points.latest(f.principal.id, f.sessionId))?.id).toBe(a.grant.id);
+
     // A point whose upload differs from the reported digest is never committed.
     const d = await send();
     await upload(d, "sha256:dddd");
@@ -92,7 +96,7 @@ test("a completed turn commits its point, and later turns without one keep it", 
     // Uncommitted points are swept with their archives once their grant expired.
     expect(await points.sweep(new Date())).toEqual([]);
     const swept = await points.sweep(new Date(Date.now() + 2 * hour));
-    expect(swept.map((row) => row.id).sort()).toEqual([b.grant.id, c.grant.id, d.grant.id].sort());
+    expect(swept.map((row) => row.id).sort()).toEqual([b.grant.id, c.grant.id, d.grant.id, malformed.grant.id].sort());
     expect(swept.find((row) => row.id === c.grant.id)?.archiveName).toBe(`${c.grant.id}.tar`);
     await points.forget(swept.map((row) => row.id));
     expect(await points.sweep(new Date(Date.now() + 2 * hour))).toEqual([]);
@@ -110,6 +114,9 @@ test("a grant opens one upload and expires; old points are retired past retentio
     await upload(a, "sha256:aaaa");
     expect(await points.claimUpload(a.grant.id, `sha256:${a.requestId}`, new Date())).toBeNull();
     await finish(a, "completed", { id: a.grant.id, archiveDigest: "sha256:aaaa" });
+    await points.grantRestore(a.grant.id, "sha256:restore", new Date(Date.now() + hour));
+    expect(await points.claimRestore(a.grant.id, "sha256:restore", new Date())).toMatchObject({ id: a.grant.id });
+    expect(await points.claimRestore(a.grant.id, "sha256:restore", new Date())).toBeNull();
 
     const committed = [a];
     for (let i = 0; i < 2; i++) {
@@ -127,6 +134,22 @@ test("a grant opens one upload and expires; old points are retired past retentio
     expect((await points.sweep(new Date())).map((row) => row.id).sort()).toEqual(
       committed.map((sent) => sent.grant.id).sort(),
     );
+  } finally {
+    await f.dispose();
+  }
+});
+
+test("an expired point claimed for cleanup cannot commit during settlement", async () => {
+  const { f, points, send, upload, finish } = await recoveryFixture();
+  try {
+    const sent = await send();
+    await upload(sent, "sha256:staged");
+    const expired = new Date(Date.now() + 2 * hour);
+    expect((await points.sweep(expired)).map((row) => row.id)).toEqual([sent.grant.id]);
+    await finish(sent, "completed", { id: sent.grant.id, archiveDigest: "sha256:staged" });
+    expect(await points.latest(f.principal.id, f.sessionId)).toBeNull();
+    await points.forget([sent.grant.id]);
+    expect(await points.sweep(expired)).toEqual([]);
   } finally {
     await f.dispose();
   }
