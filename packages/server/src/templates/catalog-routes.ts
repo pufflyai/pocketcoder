@@ -25,9 +25,10 @@ export function registerCatalogRoutes({
   app: OpenAPIHono<AppEnv>;
   store: Store;
   egressImage?: string | null;
+  provider: WorkspaceProvider;
   gitRecipes?: GitRecipeOptions;
 }) {
-  registerTemplateMutations(app, store, egressImage, gitRecipes);
+  registerTemplateMutations(app, store, provider, egressImage, gitRecipes);
   app.openapi(
     createRoute({
       method: "get",

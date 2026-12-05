@@ -19,8 +19,8 @@ import {
   KubernetesSecretResolver,
   KubernetesSharedStorage,
   type RegistryResolver,
-  resolveE2bRecipeProvider,
   RivetDriver,
+  resolveE2bRecipeProvider,
 } from "@pstdio/pocketcoder-drivers";
 import {
   type DiscoveredProvider,

@@ -74,9 +74,7 @@ is a no-op. A launch whose build is missing fails before any VM is created and
 names this command. For inline templates, PocketCoder looks up the current build
 under the alias and starts the VM using that build's ID. [Git recipes](git-recipes.md)
 record the build at publication and launch through its build-specific tag.
-The VM gets the workload's CPU limit rounded up to an even
-number, because E2B accepts only 1 or an even number of vCPUs, and 1 GiB more
-memory than the workload limit.
+The VM gets the following resources.
 
 - the workload's CPU limit rounded up to an even number, because E2B accepts
   only 1 or an even number of vCPUs;

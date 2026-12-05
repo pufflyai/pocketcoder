@@ -40,6 +40,7 @@ const BUILD = "pocketcoder-template-build";
 export class E2bDriver implements WorkspaceDriver {
   readonly kind = "e2b";
   private readonly inputs: E2bInputs;
+  private readonly stops = new Map<string, Promise<void>>();
 
   constructor(private readonly options: E2bDriverOptions) {
     this.inputs = new E2bInputs(options.inputs);

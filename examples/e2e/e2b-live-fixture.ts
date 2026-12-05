@@ -105,8 +105,14 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
     return template;
   }
 
-  async function rivetTemplate() {
+  async function rivetTemplate(customize?: (template: SessionTemplate) => void) {
     const template = await rivetManifest();
+    customize?.(template);
+    return e2bTemplate(template);
+  }
+
+  // Writes a template manifest into the controller's template folder and builds its E2B template.
+  async function e2bTemplate(template: { metadata: { name: string } }) {
     const directory = resolve(tempDir, "templates");
     await mkdir(directory, { recursive: true });
     const path = resolve(directory, `${template.metadata.name}.json`);

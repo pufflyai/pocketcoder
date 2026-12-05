@@ -32,10 +32,11 @@ export function e2bVmResources(
   engine?: WorkloadContainerEngine,
 ) {
   const cores = cpu.endsWith("m") ? Number(cpu.slice(0, -1)) / 1000 : Number(cpu);
-  const mebibytes = memory.endsWith("Gi") ? Number(memory.slice(0, -2)) * 1024 : Number(memory.slice(0, -2));
+  const workloadMemory = mebibytes(memory);
+  const engineMemory = engine ? mebibytes(engine.memory) : 0;
   const cpuCount = even(cores);
-  const memoryMB = even(mebibytes + 1024);
-  if (cores <= 0 || mebibytes <= 0 || !Number.isSafeInteger(cpuCount) || !Number.isSafeInteger(memoryMB))
+  const memoryMB = even(workloadMemory + engineMemory + 1024);
+  if (cores <= 0 || workloadMemory <= 0 || !Number.isSafeInteger(cpuCount) || !Number.isSafeInteger(memoryMB))
     throw new Error("E2B CPU and memory must be positive and fit in whole VM units.");
   return { cpuCount, memoryMB } satisfies E2bVmResources;
 }

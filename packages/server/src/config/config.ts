@@ -270,10 +270,6 @@ export function configSummary(config: ServerConfig) {
   };
 }
 
-function deploymentWorkloadLimits(raw?: string) {
-  return raw ? WorkloadLimitsSchema.parse(JSON.parse(raw)) : undefined;
-}
-
 // The vault key and which issuers the vault may call.
 function secretSettings(env: Environment) {
   return {
@@ -324,6 +320,7 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
     warmPools: warmPools.length,
   });
   const egressImage = env.POCKETCODER_EGRESS_IMAGE ?? null;
+  const workloadLimits = env.POCKETCODER_WORKLOAD_LIMITS;
   if (egressImage && !/@sha256:[0-9a-f]{64}$/.test(egressImage)) {
     throw new Error("POCKETCODER_EGRESS_IMAGE must be an immutable sha256 digest reference");
   }
@@ -368,7 +365,7 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
         : `http://host.docker.internal:${agent.listenPort}`,
     ) as string,
     limits: resolveAdmissionLimits(env),
-    workloadLimits: deploymentWorkloadLimits(env.POCKETCODER_WORKLOAD_LIMITS),
+    workloadLimits: workloadLimits ? WorkloadLimitsSchema.parse(JSON.parse(workloadLimits)) : undefined,
     ...sessionConfig(env),
     schedulerIntervalMs: intEnv(env, "POCKETCODER_SCHEDULER_INTERVAL_MS", 1000),
     outboxIntervalMs: intEnv(env, "POCKETCODER_OUTBOX_INTERVAL_MS", 1000),
