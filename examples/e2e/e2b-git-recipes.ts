@@ -91,7 +91,7 @@ try {
       await sdk.workspaces.waitForReady(created, 65_000);
       const workspace = await sdk.workspaces.get(created.id);
       const recipe = published[index]?.recipe;
-      ok(recipe, "The recipe is missing from the catalog");
+      ok(recipe?.provider.kind === "e2b", "The E2B recipe is missing from the catalog");
       deepStrictEqual(workspace.template.recipe, recipe);
       deepStrictEqual(workspace.provider_artifact, recipe.provider.artifact);
       const [vm] = await Sandbox.list({
