@@ -5,8 +5,10 @@
 // no VM is left and that no Git credential still works. See e2b-ci-job.ts for the host and
 // registry it needs.
 //   bun run example:e2e:e2b-remote-testing --image <Rivet image@sha256> --registry <registry/path> \
-//     --key-file <file> [--bundle <repo.bundle>] [--base bun|chromium] [--cpu 2] [--memory 3Gi] [--minutes 60]
-// --bundle serves that repository instead of the two-commit fixture. The client key, scoped to
+//     --key-file <file> [--bundle <repo.bundle>] [--base bun|chromium] [--cpu 2] [--memory 3Gi] [--minutes 60] \
+//     [--engine-memory 4Gi --engine-disk-gib 16]
+// --bundle serves that repository instead of the two-commit fixture. --engine-memory gives each job
+// its own Docker engine in its VM (needs --base chromium, which has the Docker client). The client key, scoped to
 // running jobs of this one template, is written to --key-file and never printed.
 import assert from "node:assert/strict";
 import { chmod, writeFile } from "node:fs/promises";
@@ -22,6 +24,7 @@ const SETUP_POLICY = "git-setup";
 const minutes = Number(flag("--minutes") ?? 60);
 const base = (flag("--base") ?? "bun") as keyof typeof CI_BASES;
 const keyFile = flag("--key-file");
+const engineMemory = flag("--engine-memory");
 if (!keyFile || !(base in CI_BASES)) throw new Error("Pass --key-file <file> and --base bun|chromium.");
 
 const live = await e2bLiveFixture();
@@ -41,6 +44,9 @@ try {
     checkoutBytes: 16 * 1024 ** 3,
     exportBytes: 512 * 1024 ** 2,
     exportFiles: 2000,
+    ...(engineMemory
+      ? { containerEngine: { memory: engineMemory, diskBytes: Number(flag("--engine-disk-gib") ?? 16) * 1024 ** 3 } }
+      : {}),
   });
   const { directory } = await live.e2bTemplate(manifest);
   // Each job's outputs wait in controller storage until it publishes them.

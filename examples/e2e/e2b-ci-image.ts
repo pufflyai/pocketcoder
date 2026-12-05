@@ -21,12 +21,19 @@ const CAPABILITIES = [
   "stop-before-export",
 ];
 const GIT = "RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*";
+// The Docker CLI and Compose plugin, for jobs whose template asks for a container engine.
+const DOCKER_CLIENT = [
+  "ADD --checksum=sha256:061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962 https://download.docker.com/linux/static/stable/x86_64/docker-29.10.1.tgz /tmp/docker.tgz",
+  "ADD --checksum=sha256:cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359 --chmod=755 https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64 /usr/local/lib/docker/cli-plugins/docker-compose",
+  "RUN tar -xzf /tmp/docker.tgz -C /usr/local/bin --strip-components=1 docker/docker && rm /tmp/docker.tgz",
+];
 
 // `bun` is the image Bun uses for its own jobs. `chromium` adds Playwright's Chromium and its
-// system libraries for browser test suites. Playwright's own image also has Firefox and WebKit,
-// and at 3.6 GB its pull stalls the E2B template build VM.
+// system libraries for browser test suites, and the Docker client for suites that start
+// containers. Playwright's own image also has Firefox and WebKit, and at 3.6 GB its pull stalls
+// the E2B template build VM.
 export const CI_BASES = {
-  bun: { from: BUN, entrypoint: ["/usr/local/bin/docker-entrypoint.sh"], setup: [GIT] },
+  bun: { from: BUN, entrypoint: ["/usr/local/bin/docker-entrypoint.sh"], setup: [GIT], docker: false },
   chromium: {
     from: BUN,
     entrypoint: ["/usr/local/bin/docker-entrypoint.sh"],
@@ -34,7 +41,9 @@ export const CI_BASES = {
       GIT,
       "ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright",
       "RUN bunx playwright@1.60.0 install --with-deps chromium && rm -rf /var/lib/apt/lists/* /root/.bun/install/cache",
+      ...DOCKER_CLIENT,
     ],
+    docker: true,
   },
 };
 
@@ -59,7 +68,7 @@ async function ciImageContext(directory: string, base: keyof typeof CI_BASES) {
       command: ["/usr/local/bin/bun", SUPERVISOR, "supervise", "--launch-input", "/run/pocketcoder/input"],
       entrypoint: CI_BASES[base].entrypoint,
       // The image has Git, so its supervisor can check out a template's private source.
-      capabilities: [...CAPABILITIES, "source-checkout"],
+      capabilities: [...CAPABILITIES, "source-checkout", ...(CI_BASES[base].docker ? ["docker-client"] : [])],
     },
     adapters: {
       main: {

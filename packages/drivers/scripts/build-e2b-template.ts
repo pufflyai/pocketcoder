@@ -11,8 +11,11 @@ if (!templateFile || !apiUrl || !keyFile)
   throw new Error(
     "Usage: POCKETCODER_E2B_API_URL=... POCKETCODER_E2B_API_KEY_FILE=... [POCKETCODER_EGRESS_IMAGE=...] template:e2b <template.json>",
   );
-const { policy } = runtimeTemplateDefinition(JSON.parse(readFileSync(templateFile, "utf8")));
-const { alias, images, resources } = e2bTemplate(policy, process.env.POCKETCODER_EGRESS_IMAGE);
+const { policy, workload } = runtimeTemplateDefinition(JSON.parse(readFileSync(templateFile, "utf8")));
+const { alias, images, resources } = e2bTemplate(
+  { spec: policy, manifest: workload },
+  process.env.POCKETCODER_EGRESS_IMAGE,
+);
 const connection = { apiUrl, apiKey: readFileSync(keyFile, "utf8").trim() };
 if (await e2bTemplateReady(alias, connection)) {
   console.log(alias);

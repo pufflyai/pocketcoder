@@ -13,6 +13,7 @@ import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
 import { workloadReference } from "../workloads/workload-reference";
 import { sandboxCommand } from "./command";
+import { stopJob } from "./engine";
 import { E2bInputs } from "./inputs";
 import { collectOutputs, type E2bOutput, e2bOutputs, markOutputsPending } from "./outputs";
 import { e2bTemplate, e2bTemplateReady } from "./template-recipe";
@@ -90,6 +91,7 @@ export class E2bDriver implements WorkspaceDriver {
         container,
         inputProjectionId: workspace.id,
         outputs,
+        ...(workspace.templateSnapshot.manifest?.spec.containerEngine ? { engine: true } : {}),
       };
     } catch (error) {
       // Reconciliation can find the VM using metadata if the kill reply is lost.
@@ -195,12 +197,12 @@ export class E2bDriver implements WorkspaceDriver {
     await Sandbox.kill(ref.id, this.connection());
   }
 
-  // Stops the job first, so the copy sees its final files and no job process changes them.
+  // Stops the job and its engine first, so the copy sees the final files and nothing changes them.
   private async collectOutputs(ref: ProviderRef, outputs: E2bOutput[], graceSeconds: number) {
     const sandbox = await this.connect(ref);
     const run = sandboxCommand(sandbox);
     const container = typeof ref.container === "string" ? ref.container : WORKLOAD;
-    await run(["docker", "stop", "--time", String(graceSeconds), container], (graceSeconds + 30) * 1000);
+    await stopJob(run, { container, engine: ref.engine === true }, graceSeconds);
     const read = (path: string) => sandbox.files.read(path, { format: "bytes", user: "root" });
     await collectOutputs({ run, read }, outputs);
   }
@@ -215,7 +217,7 @@ export class E2bDriver implements WorkspaceDriver {
 
   // Builds take minutes, so operators build each recipe before launches use it.
   private async builtTemplate({ workspace }: WorkspaceLaunch) {
-    const { alias } = e2bTemplate(workspace.templateSnapshot.spec, this.options.egressImage);
+    const { alias } = e2bTemplate(workspace.templateSnapshot, this.options.egressImage);
     if (this.builtTemplates.has(alias)) return alias;
     if (!(await e2bTemplateReady(alias, this.connection())))
       throw new Error(

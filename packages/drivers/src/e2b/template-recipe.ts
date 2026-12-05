@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import type { RuntimeTemplatePolicy } from "@pstdio/pocketcoder-contracts";
+import type { RuntimeTemplatePolicy, WorkloadContainerEngine, WorkloadTemplate } from "@pstdio/pocketcoder-contracts";
 import { ApiClient, ConnectionConfig, type ConnectionOpts, Template } from "e2b";
+import { ENGINE_IMAGE } from "./engine";
 
 // Change RECIPE whenever the build steps change, so every workload gets a fresh E2B build.
 const RECIPE = "pocketcoder-e2b-docker/v1";
@@ -16,16 +17,35 @@ const DOCKER_READY = "for i in $(seq 1 60); do docker info >/dev/null 2>&1 && ex
 export interface E2bVmResources {
   cpuCount: number;
   memoryMB: number;
+  minFreeDiskMb: number;
 }
 
 const even = (value: number) => 2 * Math.ceil(value / 2);
+const mebibytes = (memory: string) =>
+  memory.endsWith("Gi") ? Number(memory.slice(0, -2)) * 1024 : Number(memory.slice(0, -2));
 
 // E2B accepts 1 or an even number of vCPUs. Docker's `--cpus` still caps the workload,
 // and the extra 1 GiB holds Docker and the egress companion beside its memory limit.
-export function e2bVmResources({ cpu, memory }: Pick<RuntimeTemplatePolicy["resources"], "cpu" | "memory">) {
+// E2B fixes the VM disk when it builds the VM image, so the build keeps free disk for every
+// folder the template may fill and for its container engine.
+export function e2bVmResources(
+  {
+    resources,
+    persistence,
+  }: {
+    resources: Pick<RuntimeTemplatePolicy["resources"], "cpu" | "memory">;
+    persistence: { mounts: { maxBytes: number }[] };
+  },
+  engine?: WorkloadContainerEngine,
+) {
+  const { cpu, memory } = resources;
   const cores = cpu.endsWith("m") ? Number(cpu.slice(0, -1)) / 1000 : Number(cpu);
-  const mebibytes = memory.endsWith("Gi") ? Number(memory.slice(0, -2)) * 1024 : Number(memory.slice(0, -2));
-  return { cpuCount: even(cores), memoryMB: even(mebibytes + 1024) } satisfies E2bVmResources;
+  const diskBytes = persistence.mounts.reduce((sum, mount) => sum + mount.maxBytes, engine?.diskBytes ?? 0);
+  return {
+    cpuCount: even(cores),
+    memoryMB: even(mebibytes(memory) + (engine ? mebibytes(engine.memory) : 0) + 1024),
+    minFreeDiskMb: Math.ceil(diskBytes / 1024 ** 2),
+  } satisfies E2bVmResources;
 }
 
 export function e2bTemplateAlias(images: string[], resources: E2bVmResources) {
@@ -35,11 +55,17 @@ export function e2bTemplateAlias(images: string[], resources: E2bVmResources) {
   return `pocketcoder-${createHash("sha256").update(identity).digest("hex").slice(0, 20)}`;
 }
 
-export function e2bTemplate(spec: RuntimeTemplatePolicy, egressImage?: string) {
+export function e2bTemplate(
+  { spec, manifest }: { spec: RuntimeTemplatePolicy; manifest?: WorkloadTemplate | null },
+  egressImage?: string,
+) {
   if (spec.network.mode === "restricted" && !egressImage)
     throw new Error("Restricted E2B workspaces need POCKETCODER_EGRESS_IMAGE.");
-  const images = spec.network.mode === "restricted" ? [spec.image, egressImage as string] : [spec.image];
-  const resources = e2bVmResources(spec.resources);
+  const engine = manifest?.spec.containerEngine;
+  const images = [spec.image];
+  if (spec.network.mode === "restricted") images.push(egressImage as string);
+  if (engine) images.push(ENGINE_IMAGE);
+  const resources = e2bVmResources(spec, engine);
   return { images, resources, alias: e2bTemplateAlias(images, resources) };
 }
 
