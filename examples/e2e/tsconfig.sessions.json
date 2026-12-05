@@ -15,6 +15,7 @@
     "e2b-session-purge.ts",
     "e2b-tenants.ts",
     "rivet-managed-sessions.ts",
+    "rivet-attach-e2b.ts",
     "rivet-recovery*.ts",
     "local-echo.ts",
     "private-image.ts",

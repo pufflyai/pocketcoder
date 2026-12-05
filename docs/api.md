@@ -461,6 +461,71 @@ Terminal content is never persisted. Matching `workspace.terminal_opened` and
 | 426 | `terminal.protocol_unsupported` | Supervisor predates protocol v4 |
 | 503 | `workspace.disconnected` | No live supervisor connection |
 
+## Attached agent sessions
+
+A managed session's agent can work in a workspace that another controller runs. For example, a
+Rivet Pi session can read, edit and run commands in the checkout of an E2B dev machine. The two
+keep separate lifetimes: stopping the dev machine never stops the session, and closing the
+session never stops the dev machine.
+
+On the controller that runs the workspace (the target controller):
+
+```text
+POST /v1/workspaces/{id}/attach-leases                   scope terminal:attach  body: {session, ttlSeconds?}
+GET  /v1/workspaces/{id}/attach-leases/{leaseId}         scope terminal:attach
+POST /v1/workspaces/{id}/attach-leases/{leaseId}/revoke  scope terminal:attach
+POST /v1/attach                                          authenticated by the lease
+```
+
+Only a `ready` workspace whose template checks out a source can be attached to. The lease works
+in that checkout (`root`, the source's mount target) and nowhere else. `ttlSeconds` is 30 to
+3600 (default 900); the lease also ends at the workspace deadline and when the issuing key
+expires. The token (`pal_...`) is returned once, by the create call. A lease's `state` is
+`active`, `expired`, `revoked` or `ended` (the workspace was stopped, replaced or purged).
+
+`POST /v1/attach` is for the controller that holds the lease. Its body is
+`{session, operation}`, where `operation.op` is one of:
+
+| Operation | Fields | Result |
+|-----------|--------|--------|
+| `describe` | | The workspace, its generation, `root` and `expiresAt` |
+| `release` | | Revokes the lease |
+| `exec` | `command`, `cwd`, `env?`, `timeoutMs?` (at most 10 minutes) | `exitCode`, `timedOut`, `stdout`, `stderr` |
+| `read` | `path` | `contentBase64` (at most 8 MiB) |
+| `write` | `path`, `contentBase64` (at most 8 MiB) | `{}` |
+
+Paths and `cwd` must stay inside `root`. Commands run in the workspace container as the workload
+user, and the whole process group is killed at the deadline. E2B supports these operations;
+other providers answer `operation.unsupported`.
+
+On the controller that runs the agent (the agent controller), the operator names target
+controllers in `POCKETCODER_ATTACH_TARGETS`, a JSON object from a name to an `http(s)` origin:
+
+```text
+PUT    /v1/sessions/{sessionId}/target   scope sessions:write  body: {controller, workspaceId, lease}
+GET    /v1/sessions/{sessionId}/target   scope sessions:read
+DELETE /v1/sessions/{sessionId}/target   scope sessions:write
+```
+
+Attaching checks the lease with the target controller and replaces the session's previous
+target, whose lease is revoked. Detaching revokes the lease. Responses never include the lease.
+While attached, each turn's file and shell tools work in the target's checkout. Turns keep the
+session's own history.
+
+A tool call that cannot reach the target fails with a message the agent sees, and the turn still
+completes:
+
+| Status | Code | Meaning |
+|--------|------|---------|
+| 409 | `target.detached` | The session has no target |
+| 401 | `target.lease_ended` | The lease expired or was revoked. Attach again with a new lease |
+| 410 | `target.gone` | The workspace was stopped, replaced or purged. Attach to its replacement with a new lease |
+
+The SDK has `attachLeases.create|get|revoke` and `sessionTargets.attach|get|detach`. The CLI has
+`pcd workspaces attach-lease|attach-lease-get|attach-lease-revoke` and
+`pcd sessions attach-target|target|detach-target`. `attach-target` reads the lease from a file or
+standard input (`--lease-file -`), so it stays out of shell history.
+
 ## Workspace attachments
 
 ```text
