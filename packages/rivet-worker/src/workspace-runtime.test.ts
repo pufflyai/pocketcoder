@@ -26,7 +26,9 @@ async function controller(credentials: WorkspaceCredential[] = []) {
   const exec = waitingExecSpec(workloadSnapshotOf(parseWorkloadTemplate(template)), incarnationId, "create");
   const frames: AgentFrame[] = [];
   const headers: Headers[] = [];
-  let socket: { send(raw: string): unknown } | null = null;
+  let socket: { send(raw: string): unknown; close(): void } | null = null;
+  // Once set, the stand-in refuses this workspace, like a controller restored from an older backup.
+  let refused = false;
   let seq = 0;
   const send = (type: ServerFrame["type"], payload: unknown) =>
     socket?.send(
@@ -45,6 +47,7 @@ async function controller(credentials: WorkspaceCredential[] = []) {
     port: 0,
     fetch(request, server) {
       headers.push(request.headers);
+      if (refused) return new Response(null, { status: 401 });
       if (server.upgrade(request)) return;
       return new Response(null, { status: 404 });
     },
@@ -80,7 +83,11 @@ async function controller(credentials: WorkspaceCredential[] = []) {
     template_digest: digestOf("template"),
     launch_mode: "create" as const,
   };
-  return { workspaceId, incarnationId, frames, headers, send, waitFor, input, close: () => server.stop(true) };
+  const refuse = () => {
+    refused = true;
+    socket?.close();
+  };
+  return { workspaceId, incarnationId, frames, headers, send, waitFor, input, refuse, close: () => server.stop(true) };
 }
 
 // The actor's database: a file here, the actor's storage on the Engine.
@@ -204,6 +211,22 @@ test("an actor whose registration is refused ends instead of retrying", async ()
     expect(await runtime.ended).toBe("registration_failed");
   } finally {
     await server.stop(true);
+    await storage.close();
+  }
+});
+
+test("an actor whose controller no longer knows its workspace ends instead of reconnecting forever", async () => {
+  const c = await controller();
+  const storage = await actorDatabase();
+  const runtime = await startWorkspaceRuntime(c.input, storage);
+  try {
+    await c.waitFor(() => c.frames.some((frame) => frame.type === "runtime_ready"));
+    c.refuse();
+    const ended = await Promise.race([runtime.ended, Bun.sleep(8000).then(() => "still reconnecting")]);
+    expect(ended).toBe("registration_failed");
+  } finally {
+    await runtime.stop("closed");
+    await c.close();
     await storage.close();
   }
 });

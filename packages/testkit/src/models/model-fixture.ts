@@ -1,12 +1,15 @@
 // A deterministic OpenAI-compatible model. Asked to write a file and read it back, it answers with a
 // write tool call, then a read tool call, then a final message that quotes what the read returned.
-// Asked what it was told to write earlier, it answers from the history it was sent.
+// Asked what it was told to write earlier, it answers from the history it was sent. Asked to read a
+// file back, it calls read and quotes the result, so a test sees which files a workspace holds.
 
 type Message = { role: string; content?: unknown };
 type Request = { authorization: string | null; messages: Message[] };
 
 const WRITE = /^Write (\S+) containing: (.+), then read it back\.$/s;
+const READ = /^Read (\S+) back\.$/;
 export const RECALL_PROMPT = "What did I ask you to write earlier?";
+export const readBackPrompt = (path: string) => `Read ${path} back.`;
 
 function textOf(content: unknown) {
   if (typeof content === "string") return content;
@@ -25,6 +28,11 @@ function reply(messages: Message[]) {
     if (results.length === 0) return toolCall("write", { path, content });
     if (results.length === 1) return toolCall("read", { path });
     return { content: `Read back: ${textOf(results[1]?.content)}` };
+  }
+  const read = READ.exec(prompt);
+  if (read) {
+    if (results.length === 0) return toolCall("read", { path: read[1] });
+    return { content: `Read back: ${textOf(results[0]?.content)}` };
   }
   if (prompt === RECALL_PROMPT) {
     const earlier = JSON.stringify(messages.slice(0, last + 1)).match(/Write (\S+) containing: ([^,]+), then read/);

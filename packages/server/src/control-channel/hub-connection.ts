@@ -3,13 +3,18 @@ import type { WSContext } from "hono/ws";
 import type { RelayStreamChannel } from "../relay/relay-stream-channel";
 import type { AttachmentChannel } from "./hub-attachments";
 
+// Agents send a heartbeat this often. Three missed ones mean the agent is frozen or cut off.
+export const HEARTBEAT_SECONDS = 15;
+export const SILENT_MS = 3 * HEARTBEAT_SECONDS * 1000;
+
 export interface LiveConnection {
   workspaceId: string;
   connectionId: string;
   epoch: number;
   ws: WSContext;
   lastSeqIn: number;
-  lastHeartbeatAt: Date;
+  // When the agent last sent any frame.
+  lastSeenAt: Date;
   seqOut: number;
   inflight: Map<string, PendingRelay>;
   streams: Map<string, RelayStreamChannel>;

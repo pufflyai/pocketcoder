@@ -40,7 +40,7 @@ export async function openSandbox() {
     readdir: (path) => vm.filesystem.readdir(path),
     exists: (path) => vm.filesystem.exists(path),
   };
-  return { sandbox, leaseFiles: leaseFiles(vm), dispose: () => vm.dispose() };
+  return { sandbox, filesystem: vm.filesystem, leaseFiles: leaseFiles(vm), dispose: () => vm.dispose() };
 }
 
 export type WorkspaceSandbox = Awaited<ReturnType<typeof openSandbox>>;

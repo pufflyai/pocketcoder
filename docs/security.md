@@ -277,6 +277,15 @@ point, workspace and template before keeping it.
 An agent can still write a secret into its session directory. That file is
 saved like any other, so give agents only expiring, session-scoped credentials.
 
+On Rivet, the worker process holds the grants; they never enter the agentOS VM.
+The worker copies the session folder into a private (mode 0700) temporary folder
+while it saves or restores it, and deletes the copy right after. Lease files live
+outside the session folder, so a point never holds one. A new actor gets fresh
+leases for its new generation; the old generation's leases are revoked at the
+issuer. An actor that the Engine restarts without its launch input, or whose
+reconnect the controller refuses, destroys itself and its storage, so a stale
+actor cannot keep or replay a session.
+
 ## Managed session authority and capacity
 
 Managed profiles and issuers come from the controller's principals file. The

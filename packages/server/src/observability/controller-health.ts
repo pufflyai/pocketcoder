@@ -47,7 +47,7 @@ export async function controllerHealth(deps: {
   ]);
   const queued = workspaces.filter((row) => row.state === "queued");
   const connected = workspaces.filter((row) => ["ready", "connected"].includes(row.state));
-  const heartbeats = connected.map((row) => deps.hub.get(row.id)?.lastHeartbeatAt);
+  const heartbeats = connected.map((row) => deps.hub.get(row.id)?.lastSeenAt);
   const cleanupStates = await Promise.all(
     workspaces
       .filter((row) => ["preserving", "terminating"].includes(row.state))
