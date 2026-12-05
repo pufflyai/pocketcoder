@@ -33,6 +33,55 @@ function refusalMessage(status: number, body: string | undefined) {
   return text || `Producer refused the execution with HTTP ${status}.`;
 }
 
+function executionEndpoint(record: ExecutionRecord, workspace: WorkspaceRow, action: string) {
+  const spec = workspace.runtimeRegistration?.template?.manifest.spec;
+  const operation = spec?.operations[record.acceptance.operation];
+  const adapter = operation && spec?.adapters[operation.adapter];
+  const service = adapter?.service;
+  if (adapter?.protocol !== "pocketcoder.execution/v1" || !service)
+    throw new ApiError("operation.conflict", "No installed execution service protocol.");
+  const path = `/executions/${action}`;
+  const route = spec?.services[service]?.routes.find(
+    (r) => r.method === "POST" && r.path === path && r.responseMode === "buffered",
+  );
+  if (!route) throw new ApiError("relay.route_not_allowed", "Execution endpoint is not declared.");
+  return { service, path, route };
+}
+
+async function acceptEnvelope(
+  deps: { store: Store; recovery?: RecoveryArchives; sessionSeedBytes?: number },
+  record: ExecutionRecord,
+  workspace: WorkspaceRow,
+  inputDirectory: string | undefined,
+) {
+  const grants = (await deps.recovery?.grants(record, workspace)) ?? {};
+  const envelope = {
+    ...executionAcceptEnvelope(
+      record.acceptance,
+      record.conversationIdentity,
+      inputDirectory,
+      executionPublicationPolicy(workspace.runtimeRegistration?.template?.manifest.spec, record.acceptance.operation),
+      record.requestInputIds,
+    ),
+    ...(grants.recovery ? { recovery: grants.recovery } : {}),
+    ...(grants.restore ? { restore: grants.restore } : {}),
+  };
+  const { route } = executionEndpoint(record, workspace, "accept");
+  const historyFields = { priorMessages: [], ...(grants.restore ? { restorePriorMessages: [] } : {}) };
+  // Reserve the fixed body and its capabilities before fitting either history into the route.
+  const remaining = route.maxRequestBytes - Buffer.byteLength(JSON.stringify({ ...envelope, ...historyFields }));
+  const maxBytes = Math.max(
+    0,
+    Math.min(deps.sessionSeedBytes ?? 1_048_576, Math.floor(remaining / (grants.restore ? 2 : 1))),
+  );
+  const seed = await deps.store.managed.requests.historySeed(record, workspace, maxBytes, grants.restoredTurnId);
+  return {
+    ...envelope,
+    ...(seed?.messages.length ? { priorMessages: seed.messages } : {}),
+    ...(seed?.restoreMessages?.length ? { restorePriorMessages: seed.restoreMessages } : {}),
+  };
+}
+
 // Service adapters use fixed, template-declared endpoints and targeted cancellation.
 export function conversationTransport(deps: {
   store: Store;
@@ -51,20 +100,12 @@ export function conversationTransport(deps: {
     body: unknown,
     control = false,
   ) {
-    const spec = workspace.runtimeRegistration?.template?.manifest.spec;
-    const operation = spec?.operations[record.acceptance.operation];
-    const adapter = operation && spec?.adapters[operation.adapter];
-    const service = adapter?.service;
-    if (adapter?.protocol !== "pocketcoder.execution/v1" || !service)
-      throw new ApiError("operation.conflict", "No installed execution service protocol.");
-    const path = `/executions/${action}`;
-    const route = spec?.services[service]?.routes.find(
-      (r) => r.method === "POST" && r.path === path && r.responseMode === "buffered",
-    );
-    if (!route) throw new ApiError("relay.route_not_allowed", "Execution endpoint is not declared.");
+    const { service, path, route } = executionEndpoint(record, workspace, action);
     const payload = JSON.stringify(body);
-    if (Buffer.byteLength(payload) > route.maxRequestBytes)
+    if (Buffer.byteLength(payload) > route.maxRequestBytes) {
+      if (action === "accept") throw new ExecutionRefusedError(413, "Execution envelope exceeds the route limit.");
       throw new ApiError("relay.body_too_large", "Execution envelope exceeds the route limit.");
+    }
     const method = control ? "relayExecutionCancel" : "relay";
     const reply = await deps.hub[method](workspace.id, {
       service,
@@ -156,28 +197,8 @@ export function conversationTransport(deps: {
         if (current?.finalizationBasis === "never_sent") await finalizeServiceExecution(deps, current, workspace);
         return;
       }
-      const grants = (await deps.recovery?.grants(record, workspace)) ?? {};
-      const seed = await deps.store.managed.requests.historySeed(
-        record,
-        workspace,
-        deps.sessionSeedBytes,
-        grants.restoredTurnId,
-      );
-      const reply = await call(record, workspace, "accept", {
-        ...executionAcceptEnvelope(
-          record.acceptance,
-          record.conversationIdentity,
-          inputDirectory,
-          executionPublicationPolicy(
-            workspace.runtimeRegistration?.template?.manifest.spec,
-            record.acceptance.operation,
-          ),
-          record.requestInputIds,
-        ),
-        ...(seed?.messages.length ? { priorMessages: seed.messages } : {}),
-        ...(grants.recovery ? { recovery: grants.recovery } : {}),
-        ...(grants.restore ? { restore: grants.restore } : {}),
-      });
+      const envelope = await acceptEnvelope(deps, record, workspace, inputDirectory);
+      const reply = await call(record, workspace, "accept", envelope);
       if ((await observe(record, workspace, reply)) === "absent")
         throw new ApiError("relay.upstream_error", "Producer did not accept the operation.");
     },

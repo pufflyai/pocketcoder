@@ -5,7 +5,6 @@ import { PublicationSelectionSchema } from "./publication";
 // Pi gets one endpoint per request. Rivet keeps one agent process per conversation, so its
 // endpoint follows whichever request of that conversation is running.
 export function publicationServer(active: () => SessionRun | undefined) {
-  if (!active()?.publishFile) return;
   const token = randomBytes(32).toString("base64url");
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -21,8 +20,10 @@ export function publicationServer(active: () => SessionRun | undefined) {
       try {
         const run = active();
         if (!run?.publishFile) throw new Error("No request is running");
+        const selection = PublicationSelectionSchema.parse(await request.json());
+        if (active() !== run) throw new Error("The publication request is no longer active");
         run.signal.throwIfAborted();
-        return Response.json(run.publishFile(PublicationSelectionSchema.parse(await request.json())));
+        return Response.json(run.publishFile(selection));
       } catch (error) {
         return Response.json(
           { error: error instanceof Error ? error.message : "File publication failed" },

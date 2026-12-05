@@ -41,7 +41,7 @@ export async function executionFixture(
     createdAt: new Date(),
   });
   if (result.kind !== "created") throw new Error("Workspace not created");
-  const ref = { kind: "docker", id: "observed-container@start" };
+  const ref = { kind: "docker", id: "observed-container@2026-01-01T00:00:00.123Z" };
   await f.store.transition(id, {
     from: ["queued"],
     to: "provisioning",
