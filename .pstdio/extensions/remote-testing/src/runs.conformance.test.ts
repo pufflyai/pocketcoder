@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type RunResult, type SaveFile, waitForResult } from "./collect";
 import { startRemoteTestsController } from "./controller-fixture";
-import { cancelRun, createRun, readExecution, startJob } from "./jobs";
+import { cancelRun, createRun, readExecution, readWorkspace, startJob } from "./jobs";
 
 let fixture: Awaited<ReturnType<typeof startRemoteTestsController>>;
 beforeAll(async () => {
@@ -101,7 +101,15 @@ test("a revision the repository does not have fails before any job starts", asyn
     artifacts: [],
     timeoutSeconds: 60,
   });
-  // The cause is usually `source_resolution_failed`. On Docker the controller sometimes sees the
-  // container exit first and reports `provider_lost` (a race in the v1 setup report).
-  await expect(startJob(fixture.api, record)).rejects.toThrow(/before the job started/);
+  await expect(startJob(fixture.api, record)).rejects.toThrow(/source_resolution_failed/);
+  // Cleanup deletes the partial checkout too, though the workload user owns it.
+  let workspace = await readWorkspace(fixture.api, record.workspaceId);
+  while (workspace.state === "terminating") {
+    await Bun.sleep(500);
+    workspace = await readWorkspace(fixture.api, record.workspaceId);
+  }
+  expect({ state: workspace.state, reason: workspace.reason_code }).toEqual({
+    state: "failed",
+    reason: "source_resolution_failed",
+  });
 }, 300_000);
