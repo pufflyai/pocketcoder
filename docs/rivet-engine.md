@@ -54,7 +54,7 @@ multi-worker profile. Taint them with the same key and `NoSchedule` to keep
 other pods off. The Engine config sets every storage memory budget explicitly.
 Without that, the defaults add up to more than 4 GiB: 1 GiB unflushed writes,
 1.5 GiB loaded volumes, 1 GiB filesystem cache and 512 MiB rollbacks. That is how
-the 2 December Kito Engine ran out of memory at 2,048 workspaces.
+an earlier unbounded Engine ran out of memory at 2,048 workspaces.
 
 Upstream recommends three Engine instances for production, so that losing one
 disk loses no acknowledged write. These profiles run one instance. A lost Engine
@@ -222,8 +222,8 @@ ran out of memory while the Engine moved the new data into it. The Engine lost
 its storage lease and restarted in a loop until the bucket came back. With the
 bucket at a 4 GiB limit, the Engine recovered by itself and every digest matched.
 Size the bucket service for bursts, and treat bucket errors as an Engine outage.
-The 2,048-actor load is the actor count of the Kito failure, not its workload. Kito
-ran Pi sessions with alarms, sleep and model calls. Keep at most about 256 requests
+The 2,048-actor load is the actor count of that earlier failure, not its workload. That
+deployment ran Pi sessions with alarms, sleep and model calls. Keep at most about 256 requests
 in flight per Engine instance at this size. Above that, the p99 passes 20 seconds.
 Waking thousands of sleeping actors at once gets refused until the wake-ups settle.
 
@@ -239,7 +239,7 @@ alert on the storage metrics below.
 | Engine down | `up{job="rivet-engine"} == 0` for 2 min, or any Engine container restart | Check pod events and the last log lines. A `topology fenced this worker's lease` line means bucket errors. |
 | Memory pressure | `rivet_process_resident_memory_bytes` above 80% of the container limit for 5 min | Shed new workspaces in PocketCoder. Lower budgets or raise the limit. |
 | Storage refusals | `rate(rivet_depot_client_command_rejections_total[5m]) > 0` for 10 min | Reduce admitted work. Check queue depth and disk latency. |
-| Queue pressure | `rivet_ups_request_queues_near_full > 0` or `rivet_depot_alarm_operations / rivet_depot_alarm_operation_capacity > 0.8` for 5 min | The second is the warning Kito logged before it failed. Pause new workspaces. |
+| Queue pressure | `rivet_ups_request_queues_near_full > 0` or `rivet_depot_alarm_operations / rivet_depot_alarm_operation_capacity > 0.8` for 5 min | The second is the warning the earlier Engine logged before it failed. Pause new workspaces. |
 | Loaded volumes | `rivet_depot_tablet_loaded_volumes / rivet_depot_tablet_loaded_volume_capacity > 0.8` | Add capacity or let idle actors sleep. |
 | Bucket errors | `rate(rivet_depot_object_store_request_duration_seconds_count{result!~"ok\|not_found"}[5m]) > 0` | Check the bucket service and credentials. Data waits on the log disk. |
 | Log disk | `rivet_host_disk_free_bytes / rivet_host_disk_total_bytes < 0.15` | Grow the volume. The Engine stops below 10% free or 4 GiB. |
@@ -250,7 +250,7 @@ alert on the storage metrics below.
 - **Three Engine instances.** The test cluster has one node outside the workspace
   workers, so only one Engine instance was run. Next: run three instances with
   `api_peer.advertise_address` and per-instance zones on three Engine hosts.
-- **Kito workload.** The saturation test used SQLite writes, not Pi sessions
+- **Pi workload.** The saturation test used SQLite writes, not Pi sessions
   with alarms. PC-221 repeats the 2,048-workspace case through the PocketCoder API.
 - **Token reload.** Workers need a restart to use a new token. Upstream has no
   token file reload yet. Until then, rotation causes the ~30 second retry window above.
