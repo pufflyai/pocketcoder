@@ -229,13 +229,16 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
     async revision() {
       return (await command(["git", "rev-parse", "HEAD"], { quiet: true })).stdout;
     },
-    async close() {
+    async close({ keepVms = false } = {}) {
       server?.kill("SIGTERM");
       await Promise.race([server?.exited, Bun.sleep(5000)]);
-      // A failed check leaves its VMs behind; remove this check's VMs only.
       const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
-      while (pager.hasNext)
-        for (const vm of await pager.nextItems()) await Sandbox.kill(vm.sandboxId, connection).catch(() => {});
+      while (pager.hasNext) {
+        for (const vm of await pager.nextItems()) {
+          if (keepVms) console.error(`Retained E2B VM ${vm.sandboxId} for inspection until its deadline.`);
+          else await Sandbox.kill(vm.sandboxId, connection).catch(() => {});
+        }
+      }
       await lease.close();
       model.stop(true);
       await rm(tempDir, { recursive: true, force: true });

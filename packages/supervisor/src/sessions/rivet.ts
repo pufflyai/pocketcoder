@@ -88,8 +88,17 @@ export function rivetRunner(directory: string, env = process.env) {
       throw error;
     });
     const close = async () => {
-      await stopAll();
-      await sdk.destroySandbox();
+      // Close ACP before killing sandbox-agent. A pending cancel POST can otherwise reset
+      // the SDK's read stream and reject its background receive task.
+      try {
+        await sdk.dispose();
+      } finally {
+        try {
+          await sdk.destroySandbox();
+        } finally {
+          await stopAll();
+        }
+      }
     };
     try {
       const session = await sdk.createSession({

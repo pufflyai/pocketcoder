@@ -5,9 +5,12 @@ import { randomUUID } from "node:crypto";
 import { PocketCoderError } from "@pstdio/pocketcoder-sdk";
 import { PI_INTERRUPT_PROMPT } from "../harnesses/pi/fake-gateway";
 import { e2bLiveFixture } from "./e2b-live-fixture";
-import { waitFor } from "./local-process";
+import { flag, waitFor } from "./local-process";
 
+const cancelRepeats = Number(flag("--cancel-repeats") ?? 1);
+assert.ok(Number.isSafeInteger(cancelRepeats) && cancelRepeats > 0, "Pass a positive integer to --cancel-repeats.");
 const live = await e2bLiveFixture();
+let failed = true;
 const evidence: Record<string, unknown> = {};
 const token = () => `pocketcoder-doctor-${randomUUID()}`;
 const ask = (value: string) => `Reply with exactly this diagnostic token: ${value}`;
@@ -61,22 +64,28 @@ try {
   const asked = live.modelRequests.filter((body) => JSON.stringify(body).includes(`echo ${line}`)).length;
   evidence.sideEffect = { outcome: appended.outcome, ledgerLines: ledger.length, modelRoundsAfterCommand: asked };
 
-  // Cancel ends the agent process. The next turn starts a fresh one on the same VM, which gets
-  // the completed history from the controller.
-  const busy = await consumer.ask("user", a.sessionId, PI_INTERRUPT_PROMPT);
-  await waitFor(async () => (await api.requests.get(a.sessionId, busy.requestId)).state === "running", 120_000, "busy");
-  await api.requests.cancel(a.sessionId, busy.requestId);
-  assert.equal((await settled(a.sessionId, busy.requestId, "canceled turn")).outcome, "canceled");
-  const afterCancel = await completed(a.sessionId, REPEAT, "turn after cancel");
-  assert.equal(afterCancel.finalResponse, second, "a fresh agent process sees the completed history");
-  assert.deepEqual(await vmIds(), [vm]);
-  evidence.afterCancel = { repeated: afterCancel.finalResponse };
+  // Wait for Pi to reach the held model request so cancel exercises a live stream.
+  for (let cycle = 1; cycle <= cancelRepeats; cycle++) {
+    const modelCalls = live.modelRequests.length;
+    const busy = await consumer.ask("user", a.sessionId, PI_INTERRUPT_PROMPT);
+    await waitFor(async () => live.modelRequests.length > modelCalls, 120_000, "held model stream");
+    const next = await consumer.ask("user", a.sessionId, REPEAT);
+    await api.requests.cancel(a.sessionId, busy.requestId);
+    assert.equal((await settled(a.sessionId, busy.requestId, "canceled turn")).outcome, "canceled");
+    const afterCancel = await settled(a.sessionId, next.requestId, "turn after cancel");
+    assert.equal(afterCancel.outcome, "completed");
+    assert.equal(afterCancel.finalResponse, second, "a fresh agent process sees the completed history");
+    assert.deepEqual(await vmIds(), [vm]);
+    console.log(`Cancel cycle ${cycle}/${cancelRepeats} passed`);
+  }
+  evidence.afterCancel = { repeats: cancelRepeats };
 
   const history = await api.sessions.conversation(a.sessionId);
   evidence.history = history.requests.map((request) => request.outcome);
   await consumer.close("user", a.sessionId);
   await waitFor(async () => (await live.vms()).length === 0, 180_000, "VM cleanup");
   console.log(JSON.stringify({ revision: await live.revision(), template: template.alias, ...evidence }, null, 2));
+  failed = false;
 } finally {
-  await live.close();
+  await live.close({ keepVms: failed && process.argv.includes("--keep-failed-vms") });
 }
