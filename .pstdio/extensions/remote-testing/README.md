@@ -62,7 +62,9 @@ pst pocketcoder.remote-testing runs cancel --run-id <id>
   `git merge-base` gives the same answer in the job.
 - The command runs under `timeout`. At the limit it is stopped and the run is `timed_out`.
   A cancel stops the command; the runner still copies the artifacts.
-- `status` is `passed`, `failed`, `timed_out`, `canceled` or `error`.
+- `status` is `passed`, `failed`, `timed_out`, `canceled` or `error`. A command waits at most
+  five minutes, because Prompt Studio ends a CLI command after about six. A longer run reports
+  `running` with its log so far; `runs show` picks it up again.
 - Logs and artifacts are saved under
   `.pstdio/extension-storage/pocketcoder.remote-testing/runs/<run id>/`. Each artifact's
   digest is checked against the controller's digest before it is saved.

@@ -33,13 +33,15 @@ async function readLogs(api: Api, workspaceId: string, afterSeq: number) {
 }
 
 // Follows a started job until the controller has settled it and published its outputs. The
-// log is saved as it arrives, so a caller can read it while the tests run.
+// log is saved as it arrives, so a caller can read it while the tests run. After `waitMs` it
+// returns the run as still running, because the host ends a CLI command after a few minutes.
 export async function waitForResult(
   api: Api,
   record: RunRecord & { incarnationId: string },
   save: SaveFile,
-  signal?: AbortSignal,
+  { signal, waitMs = Number.POSITIVE_INFINITY }: { signal?: AbortSignal; waitMs?: number } = {},
 ) {
+  const until = Date.now() + waitMs;
   let log = "";
   let seq = 0;
   let settledAt = 0;
@@ -56,9 +58,16 @@ export async function waitForResult(
       const workspace = await readWorkspace(api, record.workspaceId);
       return summarize(api, record, execution, workspace, log, save);
     }
+    if (Date.now() > until) return running(record, log, await save(`runs/${record.runId}/job.log`, log));
     signal?.throwIfAborted();
     await Bun.sleep(3000);
   }
+}
+
+const tail = (log: string) => log.split("\n").slice(-60).join("\n");
+
+function running(record: RunRecord, log: string, logPath: string) {
+  return { runId: record.runId, workspaceId: record.workspaceId, status: "running" as const, logPath, tail: tail(log) };
 }
 
 async function summarize(
@@ -93,7 +102,7 @@ async function summarize(
     workspaceState: workspace.state,
     logPath,
     logDigest: sha256(log),
-    tail: log.split("\n").slice(-60).join("\n"),
+    tail: tail(log),
     artifacts,
     artifactsCompleteness: execution.collection?.completeness ?? "missing",
     artifactErrors: execution.collection?.errors ?? [],
@@ -101,3 +110,4 @@ async function summarize(
 }
 
 export type RunSummary = Awaited<ReturnType<typeof summarize>>;
+export type RunResult = Awaited<ReturnType<typeof waitForResult>>;

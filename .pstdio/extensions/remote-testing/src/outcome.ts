@@ -1,5 +1,3 @@
-type RunStatus = "passed" | "failed" | "timed_out" | "canceled" | "error";
-
 // The exit code the template's runner uses when the run's own time limit stops the job.
 export const TIMEOUT_EXIT_CODE = 124;
 

@@ -8,6 +8,9 @@ import { resolveSource } from "./source";
 
 type StoredRun = RunRecord & { summary?: RunSummary; error?: string };
 const key = (runId: string) => `run:${runId}`;
+// The host ends a CLI command after about six minutes, so a command returns a run that is still
+// going before then. `runs show` picks it up again.
+const WAIT_MS = 5 * 60_000;
 
 function configured(ctx: ExtensionContextBase, values: Record<string, unknown>) {
   const { settings, problems } = readSettings(values);
@@ -42,9 +45,12 @@ async function readRun(ctx: CommandContext, runId?: string) {
 async function collect(ctx: CommandContext, record: StoredRun) {
   if (!record.incarnationId) throw new Error(`Run ${record.runId} never started: ${record.error ?? "no job"}`);
   const { api } = configured(ctx, await ctx.settings.all());
-  const summary = await waitForResult(api, { ...record, incarnationId: record.incarnationId }, saver(ctx), ctx.signal);
-  await ctx.storage.set(key(record.runId), { ...record, summary });
-  return summary;
+  const result = await waitForResult(api, { ...record, incarnationId: record.incarnationId }, saver(ctx), {
+    signal: ctx.signal,
+    waitMs: WAIT_MS,
+  });
+  if (result.status !== "running") await ctx.storage.set(key(record.runId), { ...record, summary: result });
+  return result;
 }
 
 export const status = defineCommand({

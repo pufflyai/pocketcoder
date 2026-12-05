@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type SaveFile, waitForResult } from "./collect";
+import { type RunResult, type SaveFile, waitForResult } from "./collect";
 import { startRemoteTestsController } from "./controller-fixture";
 import { cancelRun, createRun, readExecution, startJob } from "./jobs";
 
@@ -35,6 +35,11 @@ async function start(revision: string, command: string, timeoutSeconds = 300) {
   });
   return startJob(fixture.api, record);
 }
+// Without a wait limit, a result is always a finished run.
+const finished = (result: RunResult) => {
+  if (!("artifacts" in result)) throw new Error(`Run ${result.runId} is still running.`);
+  return result;
+};
 const job = "mkdir -p reports && echo report > reports/result.txt && sh test.sh";
 
 test("a job's exit code, log and named artifact can be collected again later", async () => {
@@ -43,8 +48,8 @@ test("a job's exit code, log and named artifact can be collected again later", a
     start(fixture.git.failing, `${job} && echo unreachable`),
   ]);
   const [passed, failed] = await Promise.all([
-    waitForResult(fixture.api, passing, saver("first")),
-    waitForResult(fixture.api, failing, saver("first")),
+    waitForResult(fixture.api, passing, saver("first")).then(finished),
+    waitForResult(fixture.api, failing, saver("first")).then(finished),
   ]);
   expect(passed).toMatchObject({ status: "passed", exitCode: 0, mergeBase: fixture.git.passing });
   expect(failed).toMatchObject({ status: "failed", exitCode: 4, artifactsCompleteness: "complete" });
@@ -54,7 +59,7 @@ test("a job's exit code, log and named artifact can be collected again later", a
   expect(names).toEqual(["outputs/job.log", "outputs/remote-test.json", "outputs/reports/result.txt"]);
 
   // A client that reconnects later gets the same failure, log and artifacts.
-  const again = await waitForResult(fixture.api, failing, saver("again"));
+  const again = finished(await waitForResult(fixture.api, failing, saver("again")));
   expect(again).toMatchObject({ status: "failed", exitCode: 4, logDigest: failed.logDigest });
   expect(again.artifacts.map(({ name, digest }) => ({ name, digest }))).toEqual(
     failed.artifacts.map(({ name, digest }) => ({ name, digest })),
@@ -69,13 +74,22 @@ test("a canceled job and a job past its time limit report so, with their artifac
   while ((await readExecution(fixture.api, canceled)).phase !== "running") await Bun.sleep(500);
   await cancelRun(fixture.api, canceled);
   const [stopped, timedOut] = await Promise.all([
-    waitForResult(fixture.api, canceled, saver("cancel")),
-    waitForResult(fixture.api, slow, saver("timeout")),
+    waitForResult(fixture.api, canceled, saver("cancel")).then(finished),
+    waitForResult(fixture.api, slow, saver("timeout")).then(finished),
   ]);
   expect(stopped.status).toBe("canceled");
   expect(timedOut).toMatchObject({ status: "timed_out", exitCode: 124 });
   for (const result of [stopped, timedOut])
     expect(result.artifacts.map((artifact) => artifact.name)).toContain("outputs/reports/result.txt");
+}, 300_000);
+
+test("a wait that ends before the job does reports the run as still running, with its log so far", async () => {
+  const slow = await start(fixture.git.passing, "echo started && sleep 600");
+  while ((await readExecution(fixture.api, slow)).phase !== "running") await Bun.sleep(500);
+  const early = await waitForResult(fixture.api, slow, saver("early"), { waitMs: 5000 });
+  expect(early).toMatchObject({ runId: slow.runId, status: "running" });
+  expect(early.tail).toContain("started");
+  await cancelRun(fixture.api, slow);
 }, 300_000);
 
 test("a revision the repository does not have fails before any job starts", async () => {
