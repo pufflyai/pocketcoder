@@ -18,6 +18,7 @@ import {
   type WorkspaceDriver,
   type WorkspaceRow,
 } from "@pstdio/pocketcoder-runtime-core";
+import type { SessionTargets } from "../attach/session-targets";
 import type { InputStorage } from "../attachments/input-storage";
 import { prepareExecutionInputs } from "../control-channel/execution-inputs";
 import type { Hub } from "../control-channel/hub";
@@ -43,6 +44,7 @@ export function conversationTransport(deps: {
   readCapacity?: ReadStorageCapacity;
   sessionSeedBytes?: number;
   recovery?: RecoveryArchives;
+  targets?: Pick<SessionTargets, "grant">;
 }): ExecutionTransport {
   async function call(
     record: ExecutionRecord,
@@ -141,6 +143,24 @@ export function conversationTransport(deps: {
       await finalizeServiceExecution(deps, record, workspace);
     }
   }
+  // What a managed session's request carries besides the operation: its history, recovery
+  // grants and attached target.
+  async function managedContext(record: ExecutionRecord, workspace: WorkspaceRow) {
+    const grants = (await deps.recovery?.grants(record, workspace)) ?? {};
+    const target = await deps.targets?.grant(record, workspace);
+    const seed = await deps.store.managed.requests.historySeed(
+      record,
+      workspace,
+      deps.sessionSeedBytes,
+      grants.restoredTurnId,
+    );
+    return {
+      ...(seed?.messages.length ? { priorMessages: seed.messages } : {}),
+      ...(grants.recovery ? { recovery: grants.recovery } : {}),
+      ...(grants.restore ? { restore: grants.restore } : {}),
+      ...(target ? { target } : {}),
+    };
+  }
   return {
     connected: (workspace) => deps.hub.isConnected(workspace.id),
     async accept(record, workspace) {
@@ -156,13 +176,6 @@ export function conversationTransport(deps: {
         if (current?.finalizationBasis === "never_sent") await finalizeServiceExecution(deps, current, workspace);
         return;
       }
-      const grants = (await deps.recovery?.grants(record, workspace)) ?? {};
-      const seed = await deps.store.managed.requests.historySeed(
-        record,
-        workspace,
-        deps.sessionSeedBytes,
-        grants.restoredTurnId,
-      );
       const reply = await call(record, workspace, "accept", {
         ...executionAcceptEnvelope(
           record.acceptance,
@@ -174,9 +187,7 @@ export function conversationTransport(deps: {
           ),
           record.requestInputIds,
         ),
-        ...(seed?.messages.length ? { priorMessages: seed.messages } : {}),
-        ...(grants.recovery ? { recovery: grants.recovery } : {}),
-        ...(grants.restore ? { restore: grants.restore } : {}),
+        ...(await managedContext(record, workspace)),
       });
       if ((await observe(record, workspace, reply)) === "absent")
         throw new ApiError("relay.upstream_error", "Producer did not accept the operation.");

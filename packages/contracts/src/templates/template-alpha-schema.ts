@@ -113,7 +113,7 @@ export const ResourcesSchema = z.object({
     .optional(),
 });
 
-const RepositorySchema = z.object({
+export const RepositorySchema = z.object({
   url: z.url().refine((value) => {
     try {
       return new URL(value).username === "" && new URL(value).password === "";

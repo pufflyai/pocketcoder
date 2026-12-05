@@ -26,6 +26,8 @@ export const WORKLOAD_CAPABILITIES = [
   "history-seed",
   // The producer saves the session's files after each completed turn and installs them on new compute.
   "recovery-points",
+  // The image has Git, and its supervisor checks out a template's source before services start.
+  "source-checkout",
 ] as const;
 export const WorkloadCapabilitySchema = z.enum(WORKLOAD_CAPABILITIES);
 export type WorkloadCapability = z.infer<typeof WorkloadCapabilitySchema>;

@@ -79,9 +79,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.e2b.workloadLimits | toJson | quote }}
 - name: POCKETCODER_INPUT_STORAGE
   value: {{ .Values.e2b.inputStorage | toJson | quote }}
-# VM files live in the VMs and in session recovery points, not in controller storage.
+# VM files live in the VMs and in session recovery points. The data volume only holds
+# finite job outputs, copied back from each VM before it stops, until they become exports.
 - name: POCKETCODER_STORAGE_BACKEND
-  value: disabled
+  value: filesystem
+- name: POCKETCODER_WORKSPACE_DATA_DIR
+  value: /var/lib/pocketcoder/workspaces
+- name: POCKETCODER_CHECKPOINT_DIR
+  value: /var/lib/pocketcoder/checkpoints
 - name: POCKETCODER_SECRET_PROVIDER
   value: disabled
 {{- else }}

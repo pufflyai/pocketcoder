@@ -2,6 +2,7 @@ import { pgSchema, pgTable } from "drizzle-orm/pg-core";
 import { assertValidSchema } from "../database-schema";
 import { createAccessTables } from "./access";
 import { createActivityTables } from "./activity";
+import { createAttachTables } from "./attach";
 import { createBinaryOutputTables } from "./binary-outputs";
 import { createCheckpointTransferTables } from "./checkpoint-transfers";
 import { createConversationTables } from "./conversations";
@@ -36,6 +37,7 @@ export function createSchema(schema?: string) {
     ...createInputTables(table, access, workspaces, reservations),
     ...createExportObjectTables(table),
     ...createPreviewGrantTables(table),
+    ...createAttachTables(table, access),
     ...createBinaryOutputTables(table, access, workspaces, reservations),
     ...createCheckpointTransferTables(table, access, workspaces, persistence, reservations),
     ...createTransferControllerTable(table),
@@ -66,6 +68,8 @@ export const {
   binaryOutputs,
   exportObjects,
   previewGrants,
+  attachLeases,
+  managedSessionTargets,
   workspaceConversations,
   workspaceConversationMessages,
   conversations,

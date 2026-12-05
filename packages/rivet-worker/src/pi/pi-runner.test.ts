@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import { SessionProducer } from "@pstdio/pocketcoder-supervisor/embedded";
-import { RECALL_PROMPT, startModelFixture } from "@pstdio/pocketcoder-testkit";
+import { RECALL_PROMPT, readBackPrompt, runPrompt, startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { openSandbox } from "../sandbox/agentos-sandbox";
 import { sqliteJournal } from "../storage/sqlite-journal";
 import { acceptRequest } from "../testing/requests";
+import { startTargetServer } from "../testing/target-server";
 import { openPiRunner } from "./pi-runner";
 
 const BEARER_FILE = "/run/pocketcoder/secrets/leases/model-gateway";
@@ -86,5 +87,52 @@ test("Pi edits and reads a file in the workspace sandbox and keeps each conversa
     await workspace.dispose();
     await model.stop();
     await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("an attached turn works in the target workspace and the session keeps its history", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pc-target-")));
+  const target = startTargetServer(root);
+  const model = startModelFixture();
+  const workspace = await openSandbox();
+  const session = crypto.randomUUID();
+  const turn = (message: string) => acceptRequest(crypto.randomUUID(), "actor@1", message, session);
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
+  const runner = await openPiRunner(db, workspace, { url: model.url, model: "fixture", bearerFile: BEARER_FILE });
+  const producer = new SessionProducer(await sqliteJournal(db), runner.run);
+  const answer = async (message: string, attached = true) => {
+    const request = { ...turn(message), ...(attached ? { target: target.grant } : {}) };
+    await producer.accept(request);
+    return (await settled(producer, request)).outcome;
+  };
+  try {
+    await workspace.leaseFiles.write(leaseOf(session), "lease");
+    // Read, edit and run all happen in the target's checkout, not in this worker's VM.
+    expect((await answer("Write note.txt containing: orbit-77, then read it back.")).finalResponse).toBe(
+      "Read back: orbit-77",
+    );
+    expect(await readFile(join(root, "note.txt"), "utf8")).toBe("orbit-77");
+    expect(await workspace.sandbox.exists(`/workspace/${session}/note.txt`)).toBe(false);
+    expect((await answer(runPrompt("cat note.txt; echo; pwd"))).finalResponse).toBe(`Ran: orbit-77\n${root}\n`);
+
+    // A turn without a target works in the worker again and keeps the attached turns' history.
+    expect((await answer(readBackPrompt("note.txt"), false)).finalResponse).toContain("Read back:");
+    expect((await answer(readBackPrompt("note.txt"), false)).finalResponse).not.toContain("orbit-77");
+    expect((await answer(RECALL_PROMPT, false)).finalResponse).toBe(
+      "You asked me to write note.txt containing: orbit-77",
+    );
+
+    // When the lease ends, the agent sees why its tool failed.
+    target.end();
+    expect((await answer(readBackPrompt("note.txt"))).finalResponse).toContain("target.lease_ended");
+  } finally {
+    await runner.close();
+    await db.close();
+    await workspace.dispose();
+    await model.stop();
+    target.stop();
+    await rm(directory, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
