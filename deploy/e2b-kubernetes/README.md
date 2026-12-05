@@ -160,6 +160,11 @@ Three settings limit the size of a VM. Change them together.
   `MAX_DISK_SIZE_MB` fails. The pinned E2B release ignores a build's own
   free-disk request, so a template cannot ask for more. Rebuild templates
   (`template:e2b`) after a change; existing builds keep their old disk.
+- **Template storage.** Each build keeps its disk and memory snapshot in the
+  control node's object store (`/var/lib/e2b/data/seaweedfs`). A 12 GiB VM with
+  a 43 GiB disk took about 5 GB. Deleting a template through the E2B API does
+  not free that space in the pinned release, so size the control disk for the
+  builds you keep. When it is full, builds fail with `No writable volumes`.
 - **Team limits.** E2B keeps them in three tables: `tiers`, `default_limits`
   and `project_limits`. A team's own row in `project_limits` wins; a team without
   one uses `default_limits`. The control pod's `limits` step sets all three from

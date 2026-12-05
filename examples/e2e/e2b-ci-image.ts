@@ -21,6 +21,9 @@ const CAPABILITIES = [
   "stop-before-export",
 ];
 const GIT = "RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*";
+// CI runners use a UTF-8 locale. Without one, Chromium cannot name a download "résumé.html"
+// and saves it as "download".
+const UTF8 = "ENV LANG=C.UTF-8";
 // The Docker CLI and Compose plugin, for jobs whose template asks for a container engine.
 const DOCKER_CLIENT = [
   "ADD --checksum=sha256:061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962 https://download.docker.com/linux/static/stable/x86_64/docker-29.10.1.tgz /tmp/docker.tgz",
@@ -33,12 +36,13 @@ const DOCKER_CLIENT = [
 // containers. Playwright's own image also has Firefox and WebKit, and at 3.6 GB its pull stalls
 // the E2B template build VM.
 export const CI_BASES = {
-  bun: { from: BUN, entrypoint: ["/usr/local/bin/docker-entrypoint.sh"], setup: [GIT], docker: false },
+  bun: { from: BUN, entrypoint: ["/usr/local/bin/docker-entrypoint.sh"], setup: [GIT, UTF8], docker: false },
   chromium: {
     from: BUN,
     entrypoint: ["/usr/local/bin/docker-entrypoint.sh"],
     setup: [
       GIT,
+      UTF8,
       "ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright",
       "RUN bunx playwright@1.60.0 install --with-deps chromium && rm -rf /var/lib/apt/lists/* /root/.bun/install/cache",
       ...DOCKER_CLIENT,
