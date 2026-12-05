@@ -4,7 +4,7 @@
 // receipt. Then the database goes back to a backup taken before the purge, and A stays deleted.
 import assert from "node:assert/strict";
 import { PocketCoderError } from "@pstdio/pocketcoder-sdk";
-import { RECALL_PROMPT, readBackPrompt } from "@pstdio/pocketcoder-testkit";
+import { RECALL_PROMPT, readBackPrompt } from "../harnesses/pi/fake-gateway";
 import { waitFor } from "./local-process";
 import type { RivetRecoveryFixture } from "./rivet-recovery-fixture";
 

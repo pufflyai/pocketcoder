@@ -4,7 +4,7 @@
 // first worker comes back as a stale writer, and nothing it holds reaches the controller.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { holdPrompt, RECALL_PROMPT, readBackPrompt } from "@pstdio/pocketcoder-testkit";
+import { holdPrompt, RECALL_PROMPT, readBackPrompt } from "../harnesses/pi/fake-gateway";
 import { waitFor } from "./local-process";
 import type { RivetRecoveryFixture } from "./rivet-recovery-fixture";
 
@@ -21,7 +21,7 @@ export async function workerLoss(live: RivetRecoveryFixture) {
 
   // The draft is written in the VM, then the turn waits on the model forever.
   const held = await live.consumer.ask("user", a, holdPrompt("draft.txt", "unsaved"));
-  await waitFor(async () => live.model.held() === 1, 60_000, "the held turn's write");
+  await waitFor(async () => live.held() === 1, 60_000, "the held turn's write");
   const oldLeases = live.lease.leases();
   await live.addWorker();
   const [first] = live.workers;
@@ -57,7 +57,7 @@ export async function workerLoss(live: RivetRecoveryFixture) {
   assert.match(String(await live.reply(a, readBackPrompt("draft.txt"), "A's draft stays unsaved")), /No such file/);
   assert.deepEqual(await live.actors(), after, "only the replacement actor remains");
   // The write of the interrupted turn ran once and was never repeated.
-  assert.equal(live.model.held(), 1);
+  assert.equal(live.held(), 1);
   return {
     sessions: { a, b },
     interrupted: interrupted.outcome,

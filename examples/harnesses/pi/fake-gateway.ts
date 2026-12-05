@@ -59,6 +59,14 @@ const PUBLISH_PROMPT = /^Publish (\S+) containing: (.+)$/s;
 // A side effect that takes a while, so a check can restart the controller in the middle of it
 // and then count the appended lines to prove the command ran once.
 const APPEND_PROMPT = /^Append (\S+) to (\S+) after (\d+) seconds$/;
+// Reads a file and quotes the result, so a check sees which files a workspace holds.
+const READ_PROMPT = /^Read (\S+) back\.$/;
+// Writes a file and then never answers, so a check can lose the workspace in the middle of a
+// turn whose tool action already ran.
+const HOLD_PROMPT = /^Write (\S+) containing: (.+), then wait\.$/s;
+export const RECALL_PROMPT = "What did I ask you to write earlier?";
+export const readBackPrompt = (path: string) => `Read ${path} back.`;
+export const holdPrompt = (path: string, content: string) => `Write ${path} containing: ${content}, then wait.`;
 
 function textOf(content: ChatMessage["content"]) {
   return typeof content === "string" ? content : (content?.map((part) => part.text ?? "").join("") ?? "");
@@ -110,6 +118,26 @@ function writeCompletion(body: ChatRequest, name: string, text: string) {
   };
 }
 
+// Prompts of the recovery checks: what a workspace still holds and remembers after it moves.
+function recoveryCompletion(body: ChatRequest, asked: string) {
+  const hold = HOLD_PROMPT.exec(asked);
+  if (hold) return toolCall("call_write_held", "write", { path: hold[1], content: hold[2] });
+  const read = READ_PROMPT.exec(asked);
+  if (read) {
+    if (!hasToolResult(body)) return toolCall("call_read_back", "read", { path: read[1] });
+    const result = (body.messages ?? []).findLast((message) => message.role === "tool");
+    return {
+      delta: { role: "assistant", content: `Read back: ${textOf(result?.content)}` },
+      finishReason: "stop" as const,
+    };
+  }
+  if (asked !== RECALL_PROMPT) return undefined;
+  // Earlier turns arrive as messages, or as text seeded into the new message after a restore.
+  const earlier = JSON.stringify(body.messages ?? []).match(/Write (\S+) containing: ([^,]+), then read/);
+  const content = earlier ? `You asked me to write ${earlier[1]} containing: ${earlier[2]}` : "No earlier context.";
+  return { delta: { role: "assistant", content }, finishReason: "stop" as const };
+}
+
 function completion(body: ChatRequest): {
   delta: Record<string, unknown>;
   finishReason: "stop" | "tool_calls";
@@ -122,6 +150,8 @@ function completion(body: ChatRequest): {
     return { delta: { role: "assistant", content: previous ?? "No earlier context." }, finishReason: "stop" };
   }
   const asked = lastUserPrompt(body);
+  const recovery = recoveryCompletion(body, asked);
+  if (recovery) return recovery;
   const publish = PUBLISH_PROMPT.exec(asked);
   if (publish?.[1] && publish[2]) return publishCompletion(body, publish[1], publish[2]);
   const append = APPEND_PROMPT.exec(asked);
@@ -199,6 +229,11 @@ function heldReply(model: string, created: number): Response {
   return new Response(stream, { headers: EVENT_STREAM_HEADERS });
 }
 
+// How many held turns reached the model after their write ran: one per executed tool action.
+export function heldTurns(requests: ChatRequest[]) {
+  return requests.filter((body) => HOLD_PROMPT.test(lastUserPrompt(body)) && hasToolResult(body)).length;
+}
+
 // How many turns started with this prompt: a turn's later calls carry its tool results.
 export function turnStarts(requests: ChatRequest[], prompt: string) {
   return requests.filter((body) => lastUserPrompt(body) === prompt && !hasToolResult(body)).length;
@@ -227,7 +262,9 @@ export function startFakePiGateway(
       observe?.(body);
       const model = body.model ?? "pocketcoder-test";
       const created = Math.floor(Date.now() / 1000);
-      if (body.stream && lastUserPrompt(body).startsWith(PI_INTERRUPT_PROMPT)) return heldReply(model, created);
+      const prompt = lastUserPrompt(body);
+      const held = prompt.startsWith(PI_INTERRUPT_PROMPT) || (HOLD_PROMPT.test(prompt) && hasToolResult(body));
+      if (body.stream && held) return heldReply(model, created);
       const next = completion(body);
       if (!body.stream) {
         return Response.json({

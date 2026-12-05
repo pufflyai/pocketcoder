@@ -11,9 +11,9 @@ import { startRivetEngine, startRivetWorker } from "@pstdio/pocketcoder-drivers/
 import { type managed, PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { loadConfig } from "@pstdio/pocketcoder-server/config";
 import { startPocketCoderServer } from "@pstdio/pocketcoder-server/lifecycle";
-import { startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { SQL } from "bun";
 import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
+import { type ChatRequest, heldTurns, startFakePiGateway } from "../harnesses/pi/fake-gateway";
 import { startLeaseGateway } from "../local/lease-gateway";
 import { command, freePort, waitFor } from "./local-process";
 
@@ -93,7 +93,8 @@ function principals(root: string, template: string, lease: Awaited<ReturnType<ty
 export async function rivetRecoveryFixture() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pc-rivet-recovery-")));
   const upstreamBearer = randomUUID();
-  const model = startModelFixture();
+  const modelRequests: ChatRequest[] = [];
+  const model = startFakePiGateway(upstreamBearer, (body) => modelRequests.push(body));
   const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer });
   const engine = await startRivetEngine();
   const postgres = await startPostgres();
@@ -163,7 +164,8 @@ export async function rivetRecoveryFixture() {
   }
 
   return {
-    model,
+    // How many held turns reached the model after their write ran.
+    held: () => heldTurns(modelRequests),
     lease,
     postgres,
     api,
@@ -201,7 +203,7 @@ export async function rivetRecoveryFixture() {
       await engine.close();
       await postgres.close();
       await lease.close();
-      await model.stop();
+      await model.stop(true);
       await rm(root, { recursive: true, force: true });
     },
   };

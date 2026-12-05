@@ -3,7 +3,7 @@
 // and wake them onto one new actor with their saved files. Closing one chat keeps the other.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readBackPrompt } from "@pstdio/pocketcoder-testkit";
+import { readBackPrompt } from "../harnesses/pi/fake-gateway";
 import { waitFor } from "./local-process";
 import type { RivetRecoveryFixture } from "./rivet-recovery-fixture";
 
