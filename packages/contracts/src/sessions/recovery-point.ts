@@ -11,11 +11,11 @@ export const RecoveryUploadGrantSchema = z.strictObject({
   token: z.string().min(32).max(256),
   pointId: z.uuid(),
   workspaceId: z.uuid(),
+  generation: z.number().int().positive(),
   templateDigest: WorkloadDigestSchema,
 });
 export type RecoveryUploadGrant = z.infer<typeof RecoveryUploadGrantSchema>;
 
-// Lets new compute read the session's committed point. The producer installs it only into a
-// session directory that does not exist yet.
+// Lets compute restore the committed files from the generation named by the grant.
 export const RecoveryRestoreGrantSchema = RecoveryUploadGrantSchema.extend({ archiveDigest: WorkloadDigestSchema });
 export type RecoveryRestoreGrant = z.infer<typeof RecoveryRestoreGrantSchema>;
