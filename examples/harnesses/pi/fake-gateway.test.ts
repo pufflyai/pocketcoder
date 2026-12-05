@@ -77,6 +77,26 @@ describe("Pi E2E fake model gateway", () => {
     expect(done).toMatchObject({ content: "Published report.txt" });
   });
 
+  test("appends one ledger line after a delay with one shell command, then reports it", async () => {
+    gateway = startFakePiGateway("test-bearer");
+    const user = { role: "user", content: "Append line-1 to ledger.txt after 20 seconds" };
+    const step = async (messages: unknown[]) => {
+      const response = await fetch(`http://127.0.0.1:${gateway?.port}/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: "Bearer test-bearer", "content-type": "application/json" },
+        body: JSON.stringify({ messages }),
+      });
+      return ((await response.json()) as { choices: { message: Record<string, unknown> }[] }).choices[0]?.message;
+    };
+    const first = (await step([user]))?.tool_calls as { function: { name: string; arguments: string } }[];
+    expect(first[0]?.function.name).toBe("bash");
+    expect(JSON.parse(first[0]?.function.arguments ?? "{}")).toEqual({
+      command: "sleep 20 && echo line-1 >> /workspace/ledger.txt",
+      timeout: 120,
+    });
+    expect(await step([user, { role: "tool", content: "" }])).toMatchObject({ content: "Appended line-1" });
+  });
+
   test("asks Pi to read the fixture, then returns its contents", async () => {
     gateway = startFakePiGateway("test-bearer");
     const first = await fetch(`http://127.0.0.1:${gateway.port}/v1/chat/completions`, {

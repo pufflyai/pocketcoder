@@ -127,6 +127,12 @@ requests, conversation history, attachments and generated files stay on the
 controller, so they outlive any VM. When compute is replaced, the next turn
 starts a new agent process and replays the stored history to it.
 
+A controller restart leaves the VMs running. Their supervisors reconnect, and a
+request that was running settles once, with the outcome the VM reports.
+`bun run example:e2e:e2b-controller-restart --image <Rivet image@sha256:...>`
+checks this on a live installation. It covers a turn after a restart, a retried
+request ID, a command running during a restart, and a turn after a cancel.
+
 To return a generated file, the agent runs `pocketcoder-supervisor session
 publish-file`, as with native Pi. The Rivet image ships that command, and the
 example template declares `/workspace` as its output root. See
@@ -139,4 +145,4 @@ Checkpoints, private image pulls, source checkout, warm pools, finite process
 templates, and recovery on another worker are not supported yet. Files in the VM
 leave with the workspace. A canceled turn gives Pi three seconds to stop its
 model call, then retires that conversation's agent process. The next turn
-starts a new process from the stored history.
+starts a new process from the completed history.

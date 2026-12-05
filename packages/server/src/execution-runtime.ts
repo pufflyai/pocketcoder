@@ -31,6 +31,7 @@ export function composeExecutionDispatcher(
         inputs,
         liveTurns,
         readCapacity: deps.inputStorageOptions?.capacity,
+        sessionSeedBytes: deps.sessionSeedBytes,
       }),
     ),
     inspect: (workspace) => {

@@ -51,11 +51,19 @@ placements wait when the principal limit is full; they do not bypass admission.
 
 ## Memory and credentials
 
-A session's first turn on new compute receives its canonical history when the
-producer reports `history-seed`. The seed carries user text, assistant final
-text and tool activity summaries. Raw tool output stays behind. The default
-limit is 1 MiB (`POCKETCODER_SESSION_SEED_BYTES`); oldest messages are omitted
-when needed, with `reasonCode: context_trimmed` on the request.
+Every request to a producer that reports `history-seed` carries the session's
+committed history: its completed turns, oldest first. The seed carries user
+text, assistant final text and tool activity summaries. Raw tool output stays
+behind. An agent that still holds the conversation in memory ignores the seed.
+One that starts fresh uses it: on new compute, after a cancel ended its process,
+or after its service restarted. The controller builds the seed when it sends the
+request and does not store it.
+
+Interrupted, canceled, failed and lost turns stay in the session history for
+clients and operators, but they are never model context. The default limit is
+1 MiB (`POCKETCODER_SESSION_SEED_BYTES`). The oldest messages are omitted when
+needed. The first turn on new compute then reports `reasonCode:
+context_trimmed`.
 
 Each credential slot has a separate session lease and install acknowledgement.
 A session dispatches credentialed work only while ready. Every delivery is a
