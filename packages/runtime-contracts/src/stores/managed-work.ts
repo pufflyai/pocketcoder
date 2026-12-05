@@ -63,10 +63,11 @@ export interface ManagedRequestStore {
     record: import("@pstdio/pocketcoder-contracts").ExecutionRecord,
     workspace: import("./workspaces").WorkspaceRow,
     maxBytes?: number,
-    // Stops at this completed turn, when restored compute holds that turn's files.
+    // Also build history through the saved turn when restoration is available.
     throughTurnId?: string,
   ): Promise<{
     messages: import("@pstdio/pocketcoder-contracts").PriorMessage[];
+    restoreMessages?: import("@pstdio/pocketcoder-contracts").PriorMessage[];
     trimmed: boolean;
     position: number;
   } | null>;
@@ -153,9 +154,9 @@ export interface ManagedRecoveryPointStore {
     grantDigest: string,
     expiresAt: Date,
     at: Date,
-  ): Promise<{ id: string } | null>;
+  ): Promise<{ id: string; generation: number } | null>;
   claimUpload(id: string, grantDigest: string, at: Date): Promise<ManagedRecoveryPoint | null>;
-  uploaded(id: string, archive: { name: string; digest: string; bytes: number }): Promise<void>;
+  uploaded(id: string, archive: { name: string; digest: string; bytes: number }): Promise<boolean>;
   // Lets the session's next compute read its committed point once.
   grantRestore(id: string, grantDigest: string, expiresAt: Date): Promise<void>;
   claimRestore(id: string, grantDigest: string, at: Date): Promise<ManagedRecoveryPoint | null>;
