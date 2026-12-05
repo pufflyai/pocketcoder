@@ -158,8 +158,8 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
       },
       adapters: {
         session: adapter(ECHO_COMMAND, CAPABILITIES, []),
-        // A conversation new to the workspace starts from the controller's history.
-        pi: adapter(PI_COMMAND, [...CAPABILITIES, "history-seed"], PI_ENVIRONMENT),
+        // A conversation new to the workspace starts from the controller's history and its last saved files.
+        pi: adapter(PI_COMMAND, [...CAPABILITIES, "history-seed", "recovery-points"], PI_ENVIRONMENT),
       },
     }),
   );
