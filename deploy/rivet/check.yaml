@@ -1,0 +1,46 @@
+# Short-lived pod for the documented checks in docs/rivet-engine.md. It uses the
+# one-day client token, never the admin token. Delete it after the checks.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rivet-check
+  labels:
+    app.kubernetes.io/name: rivet-check
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 7200
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: check
+      image: pocketcoder-rivet-worker
+      command: ["sleep", "7200"]
+      env:
+        - { name: RIVET_ENDPOINT, value: "http://rivet-engine:6420" }
+        - { name: RIVET_TOKEN_FILE, value: /run/secrets/rivet/token }
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 1Gi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - { name: token, mountPath: /run/secrets/rivet, readOnly: true }
+        - { name: tmp, mountPath: /tmp }
+  volumes:
+    - name: token
+      secret:
+        secretName: rivet-client-token
+        defaultMode: 0440
+    - name: tmp
+      emptyDir:
+        sizeLimit: 256Mi
