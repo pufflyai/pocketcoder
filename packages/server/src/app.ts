@@ -22,7 +22,7 @@ import { registerKeyRoutes } from "./administration/keys-routes";
 import { registerPrincipalRoutes } from "./administration/principals-routes";
 import { registerOperatorRecoveryRoutes } from "./administration/recovery-routes";
 import { composeAttach } from "./attach/compose";
-import { InputStorage, type InputStorageOptions } from "./attachments/input-storage";
+import { createInputStorage, type InputStorage, type InputStorageOptions } from "./attachments/input-storage";
 import { storedInputPurge, workspaceInputPurge } from "./attachments/purge-inputs";
 import { type ControlActivity, controlActivity } from "./control-channel/activity";
 import { createAgentApp } from "./control-channel/agent-app";
@@ -65,6 +65,7 @@ import { composeSessionRecovery, type ManagedSessionDeps, registerManagedSession
 import type { RecoveryArchives } from "./sessions/recovery-archives";
 import { createSessionPurge } from "./sessions/session-purge";
 import { registerCatalogRoutes } from "./templates/catalog-routes";
+import type { GitRecipeOptions } from "./templates/git-recipe";
 import { terminalCallbacks } from "./terminals/terminal-audit";
 import { terminalConnectValidator, terminalWsEvents } from "./terminals/terminal-ws";
 import { composeWorkspaceRuntime, workspaceSecretFactory } from "./workspace-runtime";
@@ -91,6 +92,7 @@ export interface BuildDeps extends ManagedSessionDeps {
   issuerClient?: ReturnType<typeof createIssuerClient>;
   eventSigningKey?: string;
   egressImage?: string | null;
+  gitRecipes?: GitRecipeOptions;
   limits: AdmissionLimits;
   workloadLimits?: SchedulerDeps["workloadLimits"];
   workspaceServerUrl: string;
@@ -211,7 +213,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     deploymentDeadlineSeconds: deps.workloadLimits?.deadlineSeconds,
   });
   const screenshots = composeScreenshots(deps, hub, service);
-  const inputs = composeInputs(deps);
+  const inputs = createInputStorage(store.inputs, deps.inputStorageOptions);
   const producerStore = controlStore(store, deps.assertAccountAllowed);
   const liveTurns = new LiveTurns(producerStore);
   const recovery = composeRecoveryArchives(deps);
@@ -305,7 +307,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const vault = controllerVault(store, deps);
   if (vault) registerSecretRoutes(app, vault);
   registerManagedSessionRoutes(app, { ...deps, store, executionDispatcher, inputs, previews, liveTurns, provider });
-  registerCatalogRoutes({ app, store, egressImage: deps.egressImage, provider });
+  registerCatalogRoutes({ app, store, egressImage: deps.egressImage, provider, gitRecipes: deps.gitRecipes });
   registerPrincipalRoutes(app, store);
   registerKeyRoutes(app, store, pepper);
   registerKeyRotationRoutes(app, store, pepper);
@@ -356,8 +358,4 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     recovery,
     ...(warmPool ? { warmPool } : {}),
   };
-}
-
-function composeInputs(deps: BuildDeps) {
-  if (deps.inputStorageOptions) return new InputStorage(deps.store.inputs, deps.inputStorageOptions);
 }
