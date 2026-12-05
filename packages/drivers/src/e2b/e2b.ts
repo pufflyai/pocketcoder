@@ -57,7 +57,7 @@ export class E2bDriver implements WorkspaceDriver {
     } catch (error) {
       throw new ProviderNotSubmittedError(error);
     }
-    const sandbox = await Sandbox.create(template.alias, {
+    const sandbox = await Sandbox.create(`${template.templateId}:${template.buildId}`, {
       ...this.connection(),
       idempotencyKey: `${this.options.namespace}-${workspace.id}-${workspace.launchAttempts}`,
       lifecycle: { onTimeout: "kill" },
@@ -182,8 +182,7 @@ export class E2bDriver implements WorkspaceDriver {
     await this.inputs.purge(workspaceId);
   }
 
-  // Builds take minutes, so operators build each recipe before launches use it. Each launch
-  // resolves the alias again, so the build it records is the one E2B starts, even after a rebuild.
+  // Use the build ID to create the sandbox because the default tag can move after this lookup.
   private async builtTemplate({ workspace }: WorkspaceLaunch) {
     const { alias } = e2bTemplate(workspace.templateSnapshot.spec, this.options.egressImage);
     const build = await e2bTemplateBuild(alias, this.connection());
@@ -191,7 +190,7 @@ export class E2bDriver implements WorkspaceDriver {
       throw new Error(
         `E2B template ${alias} is not built. Run \`bun run --cwd packages/drivers template:e2b <template.json>\` first.`,
       );
-    return { alias, ...build };
+    return build;
   }
 
   private async info(ref: ProviderRef) {

@@ -70,10 +70,10 @@ POCKETCODER_EGRESS_IMAGE=ghcr.io/example/pocketcoder/egress@sha256:... \
 The command prints the build alias, such as `pocketcoder-3f0c…`. The alias is a
 hash of the recipe, the images, and the VM size, so rebuilding the same template
 is a no-op. A launch whose build is missing fails before any VM is created and
-names this command. Each launch looks up the build the alias points at, records
-its ID in the VM's `pocketcoder-template-build` metadata and in the workspace's
-`provider_artifact`, so an audit can tell which build ran even if the alias is
-rebuilt later. The VM gets the workload's CPU limit rounded up to an even
+names this command. Each launch looks up the current build under the alias and
+starts the VM using that build's ID. The VM's `pocketcoder-template-build`
+metadata and the workspace's `provider_artifact` record that build even if the
+alias changes during launch. The VM gets the workload's CPU limit rounded up to an even
 number, because E2B accepts only 1 or an even number of vCPUs, and 1 GiB more
 memory than the workload limit.
 
