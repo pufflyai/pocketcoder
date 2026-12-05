@@ -19,7 +19,11 @@ export class DockerWorkloads {
   // Digest-pinned image bytes are immutable; live incarnation and mount evidence
   // are deliberately checked again on every inspection.
   private readonly images = new Map<string, Promise<Descriptor>>();
-  constructor(private readonly docker: string) {}
+  constructor(
+    docker: string,
+    private readonly run = (args: string[]) => runDocker(docker, args),
+    private readonly resolve = (image: string) => resolveDockerImage(docker, image),
+  ) {}
 
   reference(workspace: WorkspaceRow) {
     return workloadReference(workspace);
@@ -36,7 +40,7 @@ export class DockerWorkloads {
   }
 
   private async imageCommand(image: string, command: string, args: string[], liveId?: string) {
-    return runDocker(this.docker, [
+    return this.run([
       "run",
       "--rm",
       "--network",
@@ -53,7 +57,7 @@ export class DockerWorkloads {
       ...(liveId ? ["--user", "0:0", "--cap-add", "SYS_PTRACE", "--pid", `container:${liveId}`] : []),
       "--entrypoint",
       command,
-      await resolveDockerImage(this.docker, image),
+      await this.resolve(image),
       ...args,
     ]);
   }
@@ -99,14 +103,8 @@ export class DockerWorkloads {
     if (!ref.workloadTemplate || !state.running || !state.containerIdentity) return;
     const snapshot = WorkloadTemplateSnapshotSchema.parse(ref.workloadTemplate);
     const spec = parseWorkloadTemplate(snapshot.manifest).manifest.spec;
-    const actual = JSON.parse(await runDocker(this.docker, ["inspect", "--format", "{{json .}}", ref.id]));
-    const expectedImage = await runDocker(this.docker, [
-      "image",
-      "inspect",
-      "--format",
-      "{{.Id}}",
-      await resolveDockerImage(this.docker, spec.image),
-    ]);
+    const actual = JSON.parse(await this.run(["inspect", "--format", "{{json .}}", ref.id]));
+    const expectedImage = await this.run(["image", "inspect", "--format", "{{.Id}}", await this.resolve(spec.image)]);
     if (
       actual.Image !== expectedImage ||
       !actual.HostConfig.ReadonlyRootfs ||

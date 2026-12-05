@@ -27,6 +27,7 @@
     "bun": ">=1.4.2"
   },
   "scripts": {
+    "template:e2b": "bun --no-env-file scripts/build-e2b-template.ts",
     "test": "bun --no-env-file test --timeout 10000",
     "typecheck": "tsc --project ./tsconfig.json --noEmit"
   },
@@ -36,6 +37,7 @@
   "dependencies": {
     "@pstdio/pocketcoder-auth": "workspace:*",
     "@pstdio/pocketcoder-contracts": "workspace:*",
-    "@pstdio/pocketcoder-runtime-core": "workspace:*"
+    "@pstdio/pocketcoder-runtime-core": "workspace:*",
+    "e2b": "2.64.0"
   }
 }
