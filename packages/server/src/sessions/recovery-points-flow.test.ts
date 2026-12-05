@@ -9,7 +9,7 @@ import { type RecoveryArchives, recoveryArchives } from "./recovery-archives";
 import { replacementLauncher, upload } from "./recovery-fixture.test";
 import { sdkClient } from "./sdk-fixture.test";
 
-est("a saved turn restores on replacement compute with history through that turn", async () => {
+test("a saved turn restores on replacement compute with history through that turn", async () => {
   const producer = fakeProducer();
   const directory = await mkdtemp(join(tmpdir(), "pc-recovery-"));
   let archives: RecoveryArchives | undefined;
