@@ -1,0 +1,51 @@
+# Engine and operator pods run only on nodes labeled for the Engine pool. Taint those
+# nodes with pocketcoder.dev/rivet-pool=engine:NoSchedule to keep other pods off them.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rivet-engine
+spec:
+  template:
+    spec:
+      nodeSelector:
+        pocketcoder.dev/rivet-pool: engine
+      tolerations:
+        - { key: pocketcoder.dev/rivet-pool, operator: Equal, value: engine, effect: NoSchedule }
+      containers:
+        - name: engine
+          env:
+            # Bucket keys stay on the Engine pool. Prefer workload identity where the
+            # provider supports it, and leave these keys out of the Secret.
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: rivet-engine-bucket, key: access-key-id, optional: true }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: rivet-engine-bucket, key: secret-access-key, optional: true }
+          resources:
+            # An earlier Engine ran out of memory: it had no limit on a 4 GiB host.
+            # engine.json keeps the storage budgets well inside this limit.
+            requests: { cpu: "1", memory: 4Gi }
+            limits: { memory: 4Gi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 100Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: rivet-operator
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          nodeSelector:
+            pocketcoder.dev/rivet-pool: engine
+          tolerations:
+            - { key: pocketcoder.dev/rivet-pool, operator: Equal, value: engine, effect: NoSchedule }

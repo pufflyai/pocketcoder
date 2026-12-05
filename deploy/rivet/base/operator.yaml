@@ -1,0 +1,95 @@
+# Keeps node pools configured and rotates the one-day worker and client tokens.
+# It runs on the Engine pool and is the only pod besides the Engine that reads the admin token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rivet-operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rivet-operator
+rules:
+  # create cannot be limited by name; the job only creates its two token Secrets.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["rivet-worker-token", "rivet-client-token"]
+    verbs: ["get", "update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["rivet-worker"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rivet-operator
+subjects:
+  - kind: ServiceAccount
+    name: rivet-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rivet-operator
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: rivet-operator
+spec:
+  # Tokens last 24 hours. Rotating every 12 hours leaves a full retry window.
+  schedule: "17 */12 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 6
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: rivet-operator
+            app.kubernetes.io/part-of: pocketcoder-rivet
+        spec:
+          serviceAccountName: rivet-operator
+          enableServiceLinks: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            # Gives the non-root user read access to the mounted admin token.
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: operator
+              image: pocketcoder-rivet-worker
+              command: ["node", "operator.ts"]
+              env:
+                - { name: RIVET_ENDPOINT, value: "http://rivet-engine:6420" }
+                - { name: RIVET_NAMESPACE, value: default }
+                - { name: POOLS, value: default }
+                # PUT replaces the whole pool config. Keep eviction inside the worker grace period.
+                - { name: POOL_SETTINGS, value: '{"actor_eviction_delay":5,"actor_eviction_period":60,"actor_eviction_rate":1}' }
+                - { name: WORKER_DEPLOYMENTS, value: rivet-worker }
+                - { name: TOKEN_SECONDS, value: "86400" }
+                - { name: ADMIN_TOKEN_FILE, value: /run/secrets/rivet-admin/token }
+                - { name: NODE_EXTRA_CA_CERTS, value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt }
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - { name: admin, mountPath: /run/secrets/rivet-admin, readOnly: true }
+          volumes:
+            - name: admin
+              secret:
+                secretName: rivet-engine-admin
+                defaultMode: 0440

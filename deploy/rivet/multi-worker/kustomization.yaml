@@ -1,0 +1,18 @@
+# One Engine on a dedicated Engine pool, with its log on a block volume and its durable
+# copy in an S3-compatible bucket. Workers run on a separate worker pool.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: rivet
+resources:
+  - ../base
+configMapGenerator:
+  - name: rivet-engine-config
+    files:
+      - engine.json
+images:
+  - name: pocketcoder-rivet-worker
+    newName: ghcr.io/example/pocketcoder-rivet-worker
+    newTag: replace-with-digest
+patches:
+  - path: engine-pool.yaml
+  - path: worker-pool.yaml
