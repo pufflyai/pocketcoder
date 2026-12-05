@@ -32,21 +32,21 @@ export function rivetRunner(directory: string, env = process.env) {
   const binaryPath = env.SANDBOX_AGENT_BIN;
   if (!binaryPath) throw new Error("Set SANDBOX_AGENT_BIN to the image's pinned sandbox-agent binary.");
   const active = new Map<string, ReturnType<typeof start>>();
-  async function start(id: string, first: SessionRun) {
+  async function start(id: string) {
     const sessionEnv = sessionEnvironment(env, id);
     const gateway = agent === "pi" && model ? await rivetPiModel(join(directory, id), model, sessionEnv) : undefined;
     const selection = gateway ? `openai/${model}` : model;
     // The agent process outlives a request, so its publication endpoint follows the running one.
-    const turn: { run?: SessionRun } = { run: first };
+    const turn: { run?: SessionRun } = {};
     const publication = publicationServer(() => turn.run);
     const stopAll = async () => {
-      publication?.stop();
+      publication.stop();
       await gateway?.close();
     };
     const sdk = await SandboxAgent.start({
       sandbox: local({
         binaryPath,
-        env: { ...gateway?.env, ...publication?.environment },
+        env: { ...gateway?.env, ...publication.environment },
       }),
     }).catch(async (error) => {
       await stopAll();
@@ -78,7 +78,7 @@ export function rivetRunner(directory: string, env = process.env) {
       const id = run.identity.conversation_id;
       run.signal.throwIfAborted();
       const existing = active.get(id);
-      const ready = existing ?? start(id, run);
+      const ready = existing ?? start(id);
       active.set(id, ready);
       const opened = await ready.catch((error) => {
         active.delete(id);
