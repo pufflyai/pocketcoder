@@ -317,6 +317,19 @@ restore, restart and upgrade, and measured limits are in
   clients get one-day tokens scoped to one Rivet namespace.
 - Keep at most about 256 requests in flight per 4 GiB Engine. Above that, the
   Engine refuses work with typed overload errors, and the p99 passes 20 seconds.
+- The controller, not the Engine, holds what a Rivet session needs to continue:
+  its turns in the database and its saved files in `recovery/` in the data
+  folder. Back them up with the controller. Losing an Engine or its backup loses
+  only running turns; sessions continue on new actors from their saved files.
+- Set a short `disconnectGrace` on Rivet templates (the tests use `15s`). The
+  controller also drops a control connection that sends nothing for 45 seconds,
+  so a frozen worker's sessions move after about one minute.
+- Workers copy a session's folder into a private temporary folder while they
+  save or restore it, and delete it right after. Give workers local scratch
+  space for the largest session folder (at most 512 MiB).
+
+See [recovery, sleep and purge](rivet-engine.md#recovery-sleep-and-purge) for
+lifetimes and diagnostics.
 
 ## Store
 
@@ -715,6 +728,10 @@ for the PVC, network boundary, publisher and cleanup contract. The default
 - **One server replica** is the supported topology: workspaces survive server
   restarts, reconnect within their `disconnectGrace`, and state is reconciled
   against provider objects at startup.
+- **Silent agents**: agents send a heartbeat every 15 seconds. The controller
+  closes a control connection that sends nothing for 45 seconds, for example
+  from a frozen or cut-off worker, and logs `closed after missed heartbeats`.
+  The workspace then gets its normal `disconnectGrace`.
 - **Rotation**: issue a new machine key, switch the caller, revoke the old
   one; old and new overlap safely.
 - **Protocol upgrades are server-first**: the server accepts workspace
