@@ -68,13 +68,20 @@ try {
     launchInput: { example: "e2b-live-check" },
   });
   workspaceId = created.id;
-  await client.workspaces.waitForReady(created, 300_000);
+  const ready = await client.workspaces.waitForReady(created, 300_000);
   const readyInMs = Date.now() - startedAt;
   const [vm] = await Sandbox.list({
     ...connection,
     query: { metadata: { "pocketcoder-workspace-id": workspaceId } },
   }).nextItems();
   if (!vm) throw new Error("E2B has no VM for the new workspace");
+  const artifact = ready.provider_artifact;
+  if (
+    artifact?.kind !== "e2b-template" ||
+    artifact.id !== vm.templateId ||
+    artifact.build !== vm.metadata["pocketcoder-template-build"]
+  )
+    throw new Error("The recorded provider build does not match the E2B VM");
   const marker = `PC-212-${randomUUID()}`;
   const reply = await agentTurn(client, workspaceId, `Write pc212.txt containing: ${marker}`);
   const sandbox = await Sandbox.connect(vm.sandboxId, { ...connection, timeoutMs: 60_000 });
@@ -103,6 +110,7 @@ try {
         doctor: doctor.stdout.split("\n").find((line) => line.includes("doctor: ok")),
         workspaceId,
         sandboxId: vm.sandboxId,
+        providerArtifact: artifact,
         readyInMs,
         reply,
         file: file.stdout.trim(),
