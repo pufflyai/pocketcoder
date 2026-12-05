@@ -5,9 +5,10 @@
 // afterwards; and a controller restart. Run on a host with Docker:
 // `bun run example:e2e:rivet-cli-recipe`.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { TemplatePageSchema } from "@pstdio/pocketcoder-contracts";
 import { PI_INTERRUPT_PROMPT, RECALL_PROMPT } from "../harnesses/pi/fake-gateway";
 import { runPrompt } from "../harnesses/pi/tool-prompts";
 import { installClient } from "./installed-client";
@@ -121,7 +122,7 @@ let installed: Installed | undefined;
 const evidence: Record<string, unknown> = {};
 try {
   installed = await installClient([resolve(import.meta.dir, "installed-client", PROGRAM)]);
-  live = await cliRecipeFixture();
+  live = await cliRecipeFixture({ pinnedGit: process.argv.includes("--git-recipes") });
   const check: CliRecipeCheck = {
     ...live.check,
     prompts: {
@@ -133,6 +134,22 @@ try {
     },
   };
   evidence.packages = live.packages.map((pkg) => ({ version: pkg.version, digest: pkg.digest }));
+  if (live.pinnedGit) {
+    const key = (await readFile(check.keyFile, "utf8")).trim();
+    const response = await fetch(`${check.url}/v1/templates`, { headers: { authorization: `Bearer ${key}` } });
+    assert.ok(response.ok);
+    const catalog = TemplatePageSchema.parse(await response.json()).items;
+    assert.deepEqual(
+      await installed.cli(["templates", "list", "--json"], { POCKETCODER_URL: check.url, POCKETCODER_KEY: key }),
+      catalog,
+    );
+    assert.deepEqual(
+      catalog.map((row) => row.recipe?.packages?.[0]?.digest),
+      live.packages.map((pkg) => pkg.digest),
+    );
+    assert.ok(catalog.every((row) => row.recipe?.provider.kind === "rivet"));
+    console.log(JSON.stringify({ gitRecipes: catalog.map((row) => row.recipe?.source.revision) }));
+  }
   const started = (await installed.run(PROGRAM, ["start"], check)) as { sdk: string; result: Started };
   assert.ok(started.sdk.startsWith(`file://${installed.directory}/node_modules/`), started.sdk);
   const { chats, old } = started.result.sessions;
