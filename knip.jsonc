@@ -25,6 +25,7 @@
         "examples/e2e/kind-purge-rbac.ts",
         "examples/e2e/kubernetes-managed-sessions.ts",
         "examples/e2e/kubernetes-shared-probe.ts",
+        "examples/recipes/e2b/custom-tool/recipe-tool.ts",
         "examples/**/*.test.ts"
       ]
     },

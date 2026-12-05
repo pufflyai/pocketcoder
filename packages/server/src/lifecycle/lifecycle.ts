@@ -23,6 +23,7 @@ import { checkpointTransferOptions } from "./checkpoint-transfer-config";
 import { inputStorageOptions } from "./input-storage-config";
 import { loadLaunchPolicy } from "./launch-policy";
 import {
+  configuredGitRecipes,
   configuredIssuer,
   createSecretResolver,
   createStorageDriver,
@@ -144,6 +145,7 @@ export async function startPocketCoderServer(
       ...(config.clusterLocalIssuers ? { clusterLocalIssuers: true } : {}),
       eventSigningKey: config.eventSigningKey,
       egressImage: config.egressImage,
+      gitRecipes: configuredGitRecipes(config),
       limits: config.limits,
       workloadLimits: config.workloadLimits,
       ...managedSessionDeps(config),

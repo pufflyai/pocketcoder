@@ -37,9 +37,9 @@ export async function e2bLiveFixture() {
   let server: ReturnType<typeof Bun.spawn> | undefined;
 
   // Renders the published Rivet image as a service template whose model access is an expiring lease.
-  async function rivetTemplate() {
-    await command(["docker", "pull", "--quiet", image as string], { quiet: true });
-    const template = await imageSessionTemplate(image as string, "rivet-pi");
+  async function rivetManifest(workloadImage = image as string, name = "rivet-pi", version = "2.0.0") {
+    await command(["docker", "pull", "--quiet", workloadImage], { quiet: true });
+    const template = await imageSessionTemplate(workloadImage, name, version);
     template.spec.security.writableMemoryPaths = ["/tmp", "/workspace", "/home/agent"];
     const session = template.spec.services.session?.process;
     const message = template.spec.operations.message;
@@ -61,6 +61,11 @@ export async function e2bLiveFixture() {
       delivery: "workspace-expiring-file",
       maxLeaseSeconds: 600,
     };
+    return template;
+  }
+
+  async function rivetTemplate() {
+    const template = await rivetManifest();
     const directory = resolve(tempDir, "templates");
     await mkdir(directory, { recursive: true });
     const path = resolve(directory, "rivet-pi.json");
@@ -118,6 +123,7 @@ export async function e2bLiveFixture() {
     runId,
     tempDir,
     lease,
+    rivetManifest,
     rivetTemplate,
     startController,
     // Running VMs of this check's controller only; other workloads on the E2B team are untouched.

@@ -52,6 +52,19 @@ Use `client.raw(path, init)` for endpoints not yet represented by a typed
 resource client. API failures throw `PocketCoderError`; expired or deleted
 conversation history throws the more specific `ConversationGoneError`.
 
+## Git recipes
+
+```ts
+const source = { url: recipeRepository, revision: fullCommitId, path: "recipe.json" };
+const checked = await client.templates.validateGit(source);
+const published = await client.templates.publishGit(source);
+const catalog = await client.templates.list();
+```
+
+The catalog includes Git source, workload image, runtime pin, limits and the
+resolved E2B artifact. Launch using the published template name and version.
+See the [recipe guide](../../docs/git-recipes.md).
+
 ## Managed sessions
 
 Applications that use PocketCoder as their agent runtime work with logical sessions
