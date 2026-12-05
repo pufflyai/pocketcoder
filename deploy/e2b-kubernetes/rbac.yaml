@@ -1,0 +1,29 @@
+# The api lists orchestrator pods for node discovery
+# (SERVICE_DISCOVERY_PROVIDER=kubernetes). Read-only, this namespace only.
+# The token is the pod's projected ServiceAccount token, which the kubelet
+# rotates; nothing long-lived is created.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: e2b-api
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: e2b-api-discovery
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: e2b-api-discovery
+subjects:
+  - kind: ServiceAccount
+    name: e2b-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: e2b-api-discovery
