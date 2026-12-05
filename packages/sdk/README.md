@@ -75,6 +75,11 @@ const changes = await client.sessions.conversation(session.sessionId, { after: f
 | `client.requests` | `submit`, `get`, `cancel`, `collection` |
 | `client.files` | `put`, `get`, `exports`, `content` |
 
+Sessions work the same on every runtime. `client.templates.list()` shows each
+template's `provider`, with the operations it lacks. A call for one of them, for
+example `upload` on a Rivet session, throws `PocketCoderError` with code
+`operation.unsupported` (409) and `details: { provider, operation }`.
+
 Profiles and issuer policy are configured by the operator in the principal file.
 Applications only need session read/write grants. Owner limits span groups and
 releases; the controller places and drains compute.
