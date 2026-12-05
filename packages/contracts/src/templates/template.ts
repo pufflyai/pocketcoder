@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { canonicalJson, digestOf } from "../common/canonical";
 import { parseDurationMs } from "../common/duration";
+import { GitTemplateRecipeSchema } from "./git-recipe";
 import { templateServices } from "./template-runtime";
 import {
   type RuntimeTemplatePolicy,
@@ -85,7 +86,9 @@ export function normalizeTemplateSnapshot(snapshot: TemplateSnapshot): TemplateS
       parsed.manifest.spec.version !== snapshot.version
     )
       throw new Error("Workload snapshot identity mismatch");
-    return { ...snapshot, manifest: snapshot.manifest, spec: parsed.policy, services: templateServices(parsed.policy) };
+    const recipe = snapshot.spec?.recipe;
+    const spec = recipe ? { ...parsed.policy, recipe: GitTemplateRecipeSchema.parse(recipe) } : parsed.policy;
+    return { ...snapshot, spec, services: templateServices(spec) };
   }
   return {
     ...snapshot,
