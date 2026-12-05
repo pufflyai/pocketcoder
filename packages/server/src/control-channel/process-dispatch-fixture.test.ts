@@ -22,6 +22,9 @@ export async function processDispatchFixture(
     canDispatch?: () => boolean;
     capabilities?: import("@pstdio/pocketcoder-contracts").WorkloadCapability[];
     readCapacity?: import("@pstdio/pocketcoder-runtime-core").ReadStorageCapacity;
+    recovery?: (
+      store: import("@pstdio/pocketcoder-runtime-core").Store,
+    ) => import("../sessions/recovery-archives").RecoveryArchives;
   } = {},
 ) {
   let root = "";
@@ -54,6 +57,7 @@ export async function processDispatchFixture(
       driver: {},
       liveTurns,
       readCapacity: options.readCapacity,
+      recovery: options.recovery?.(f.store),
     }),
   );
   let dispatchFailed = false;

@@ -265,6 +265,18 @@ never acquire replacement-workspace access. Grant renewal and passive browser
 traffic do not extend workspace lifetime. A workspace deadline extension cannot
 extend previously minted browser or application credentials.
 
+## Session recovery points
+
+A managed session's recovery point holds only its session directory. Credential
+files, supervisor state and memory stay out of it, so restore installs fresh
+leases for the new compute. Upload and restore grants are one-use bearer tokens
+scoped to one point, kept in producer memory and stored by the controller only as
+a SHA-256 digest. They expire after an hour. The controller checks the archive's
+point, workspace and template before keeping it.
+
+An agent can still write a secret into its session directory. That file is
+saved like any other, so give agents only expiring, session-scoped credentials.
+
 ## Managed session authority and capacity
 
 Managed profiles and issuers come from the controller's principals file. The

@@ -24,13 +24,15 @@ export async function sessionHistorySeed(
   principalId: string,
   sessionId: string,
   maxBytes: number,
+  // Restored compute holds the files of this turn, so its context stops there too.
+  throughTurnId?: string,
 ) {
   const { conversations, conversationRecords } = context.tables;
   const [document] = await tx
     .select()
     .from(conversations)
     .where(and(eq(conversations.principalId, principalId), eq(conversations.conversationId, sessionId)));
-  const records = document
+  const completed = document
     ? await tx
         .select()
         .from(conversationRecords)
@@ -38,7 +40,8 @@ export async function sessionHistorySeed(
         .orderBy(asc(conversationRecords.recordSeq))
     : [];
   const messages: PriorMessage[] = [];
-  for (const { document: record } of records) {
+  let restoreEnd = 0;
+  for (const { document: record, recordKey } of completed) {
     for (const m of record.messages) {
       if (m.role === "user") messages.push({ role: "user", content: m.content });
     }
@@ -47,8 +50,13 @@ export async function sessionHistorySeed(
       .filter(Boolean)
       .join("\n");
     if (content) messages.push({ role: "assistant", content });
+    if (recordKey === throughTurnId) restoreEnd = messages.length;
   }
-  return { ...boundedHistorySeed(messages, maxBytes), position: records.at(-1)?.recordSeq ?? 0 };
+  return {
+    ...boundedHistorySeed(messages, maxBytes),
+    position: completed.at(-1)?.recordSeq ?? 0,
+    ...(throughTurnId ? { restoreMessages: boundedHistorySeed(messages.slice(0, restoreEnd), maxBytes).messages } : {}),
+  };
 }
 
 // Built on every send, not stored with the request: the agent process may have restarted on the
@@ -59,6 +67,7 @@ export async function managedHistorySeed(
   record: ExecutionRecord,
   workspace: WorkspaceRow,
   maxBytes = 1048576,
+  throughTurnId?: string,
 ) {
   const identity = record.conversationIdentity;
   if (!identity || !operationAdapterCapabilities(workspace, record.acceptance).includes("history-seed")) return null;
@@ -75,5 +84,5 @@ export async function managedHistorySeed(
       ),
     );
   if (!row?.managed) return null;
-  return sessionHistorySeed(context, context.db, principalId, identity.conversation_id, maxBytes);
+  return sessionHistorySeed(context, context.db, principalId, identity.conversation_id, maxBytes, throughTurnId);
 }

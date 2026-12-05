@@ -177,6 +177,7 @@ export function createManagedRequests(context: DatabaseContext): ManagedRequestS
       await stops.sweep(at);
       await prepareManagedRequests(context, at, seedBytes);
     },
-    historySeed: (record, workspace, maxBytes) => managedHistorySeed(context, record, workspace, maxBytes),
+    historySeed: (record, workspace, maxBytes, throughTurnId) =>
+      managedHistorySeed(context, record, workspace, maxBytes, throughTurnId),
   };
 }

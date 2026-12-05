@@ -24,6 +24,8 @@ export const WORKLOAD_CAPABILITIES = [
   "unknown-outcome",
   "parallel-conversations",
   "history-seed",
+  // The producer saves the session's files after each completed turn and installs them on new compute.
+  "recovery-points",
 ] as const;
 export const WorkloadCapabilitySchema = z.enum(WORKLOAD_CAPABILITIES);
 export type WorkloadCapability = z.infer<typeof WorkloadCapabilitySchema>;
