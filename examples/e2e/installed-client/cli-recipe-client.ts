@@ -163,25 +163,41 @@ async function otherTenant(sessionId: string) {
   };
 }
 
+async function recipeArtifacts(digests: Record<string, string>) {
+  const { items } = await api.workspaces.list({ state: "ready" });
+  const versions = [...new Set(items.map((item) => item.template.version))].sort();
+  assert.deepEqual(versions, ["1.0.0", "2.0.0"]);
+  for (const workspace of items) {
+    const { template, provider_artifact } = workspace;
+    assert.ok(template.recipe?.provider.kind === "rivet");
+    assert.deepEqual(provider_artifact, template.recipe.provider.artifact);
+    assert.equal(provider_artifact?.build, digests[template.version]);
+  }
+  return Object.fromEntries(items.map((item) => [item.template.version, item.provider_artifact?.build]));
+}
+
+async function pinnedRecipes() {
+  const digests = await catalog();
+  const current = await api.sessions.create({
+    sessionId: randomUUID(),
+    profile: "cli",
+    owner: "alice",
+    group: "team-1",
+  });
+  const version = await answer(current.sessionId, check.prompts.version);
+  assert.equal(version, "Ran: stand-in 2.0.0");
+  const old = await olderRevision();
+  const artifacts = await recipeArtifacts(digests);
+  await api.sessions.close(old.session);
+  await api.sessions.close(current.sessionId);
+  return { versions: [old.version, version], artifacts };
+}
+
 async function start() {
   const digests = await catalog();
   const five = await fiveChats();
   const old = await olderRevision();
-  let recipeArtifacts: Record<string, string> | undefined;
-  if (check.gitRecipes) {
-    const { items } = await api.workspaces.list({ state: "ready" });
-    const versions = [...new Set(items.map((item) => item.template.version))].sort();
-    assert.deepEqual(versions, ["1.0.0", "2.0.0"]);
-    for (const workspace of items) {
-      const { template, provider_artifact } = workspace;
-      assert.ok(template.recipe?.provider.kind === "rivet");
-      assert.deepEqual(provider_artifact, template.recipe.provider.artifact);
-      assert.equal(provider_artifact?.build, digests[template.version]);
-    }
-    recipeArtifacts = Object.fromEntries(
-      items.map((item) => [item.template.version, item.provider_artifact?.build ?? ""]),
-    );
-  }
+  const artifacts = check.gitRecipes ? await recipeArtifacts(digests) : undefined;
   // Rivet keeps no attachments yet, so an upload is refused with a clear error.
   const file = { inputId: randomUUID(), name: "brief.txt", mediaType: "text/plain", bytes: Buffer.from("brief") };
   const upload = await outcome(() => api.sessions.upload(five.chats[0] ?? "", file));
@@ -190,7 +206,7 @@ async function start() {
   const cancel = await cancelOne(five.chats[4] ?? "", five.chats[0] ?? "", five.markers);
   return {
     digests,
-    recipeArtifacts,
+    recipeArtifacts: artifacts,
     sessions: { chats: five.chats, old: old.session, markers: five.markers },
     cli: five.cli,
     old,
@@ -220,6 +236,7 @@ async function resume() {
 const [command, target = "", text = ""] = process.argv.slice(2);
 let result: unknown;
 if (command === "start") result = await start();
+else if (command === "recipes") result = await pinnedRecipes();
 else if (command === "resume") result = await resume();
 else if (command === "create")
   result = await api.sessions.create({ sessionId: randomUUID(), profile: target, owner: "alice", group: "team-1" });

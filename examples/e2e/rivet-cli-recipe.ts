@@ -150,43 +150,52 @@ try {
     assert.ok(catalog.every((row) => row.recipe?.provider.kind === "rivet"));
     console.log(JSON.stringify({ gitRecipes: catalog.map((row) => row.recipe?.source.revision) }));
   }
-  const started = (await installed.run(PROGRAM, ["start"], check)) as { sdk: string; result: Started };
-  assert.ok(started.sdk.startsWith(`file://${installed.directory}/node_modules/`), started.sdk);
-  const { chats, old } = started.result.sessions;
-  evidence.start = { ...started.result, tokens: tokensPerChat(live, started.result) };
-  console.log(JSON.stringify({ start: evidence.start }, null, 2));
+  if (live.pinnedGit && !process.argv.includes("--full")) {
+    const pinned = await installed.run(PROGRAM, ["recipes"], check);
+    assert.ok(pinned.sdk.startsWith(`file://${installed.directory}/node_modules/`), pinned.sdk);
+    await waitFor(async () => (await live?.actors())?.length === 0, 180_000, "no actors left");
+    console.log(JSON.stringify({ pinnedRecipes: pinned.result, cleanup: { actors: 0 } }));
+  } else {
+    const started = (await installed.run(PROGRAM, ["start"], check)) as { sdk: string; result: Started };
+    assert.ok(started.sdk.startsWith(`file://${installed.directory}/node_modules/`), started.sdk);
+    const { chats, old } = started.result.sessions;
+    evidence.start = { ...started.result, tokens: tokensPerChat(live, started.result) };
+    console.log(JSON.stringify({ start: evidence.start }, null, 2));
 
-  evidence.expiry = await expiry(live, installed, check, chats[0] as string);
-  console.log(JSON.stringify({ expiry: evidence.expiry }));
+    evidence.expiry = await expiry(live, installed, check, chats[0] as string);
+    console.log(JSON.stringify({ expiry: evidence.expiry }));
 
-  await live.stopController();
-  await live.startController();
-  evidence.restart = (await installed.run(PROGRAM, ["resume"], { ...check, sessions: started.result.sessions })).result;
-  console.log(JSON.stringify({ restart: evidence.restart }));
+    await live.stopController();
+    await live.startController();
+    evidence.restart = (
+      await installed.run(PROGRAM, ["resume"], { ...check, sessions: started.result.sessions })
+    ).result;
+    console.log(JSON.stringify({ restart: evidence.restart }));
 
-  evidence.wake = await wake(live, installed, check);
-  console.log(JSON.stringify({ wake: evidence.wake }));
+    evidence.wake = await wake(live, installed, check);
+    console.log(JSON.stringify({ wake: evidence.wake }));
 
-  evidence.close = await revoke(live, installed, check, "close", chats[1] as string);
-  evidence.purge = await revoke(live, installed, check, "purge", chats[2] as string);
-  console.log(JSON.stringify({ close: evidence.close, purge: evidence.purge }));
+    evidence.close = await revoke(live, installed, check, "close", chats[1] as string);
+    evidence.purge = await revoke(live, installed, check, "purge", chats[2] as string);
+    console.log(JSON.stringify({ close: evidence.close, purge: evidence.purge }));
 
-  // No CLI token or model lease reached the controller's disk.
-  const files = await live.controllerFiles();
-  const credentials = [...live.delegator.tokens().map((t) => t.credential), ...live.lease.credentials()];
-  for (const credential of credentials)
-    assert.ok(!files.some((file) => file.includes(credential)), "a token was persisted");
-  evidence.persisted = { credentialsChecked: credentials.length, files: files.length };
+    // No CLI token or model lease reached the controller's disk.
+    const files = await live.controllerFiles();
+    const credentials = [...live.delegator.tokens().map((t) => t.credential), ...live.lease.credentials()];
+    for (const credential of credentials)
+      assert.ok(!files.some((file) => file.includes(credential)), "a token was persisted");
+    evidence.persisted = { credentialsChecked: credentials.length, files: files.length };
 
-  // Closing the remaining chats leaves no actor on the Engine.
-  const other = { ...check, keyFile: check.otherKeyFile };
-  for (const chat of [chats[0], chats[3], chats[4], old, (evidence.wake as { session: string }).session])
-    await installed.run(PROGRAM, ["close", chat as string], check);
-  const own = (started.result.otherTenant as { own: string }).own;
-  await installed.run(PROGRAM, ["close", own], other);
-  await waitFor(async () => (await live?.actors())?.length === 0, 180_000, "no actors left");
-  evidence.cleanup = { actors: 0 };
-  console.log(JSON.stringify({ persisted: evidence.persisted, cleanup: evidence.cleanup }));
+    // Closing the remaining chats leaves no actor on the Engine.
+    const other = { ...check, keyFile: check.otherKeyFile };
+    for (const chat of [chats[0], chats[3], chats[4], old, (evidence.wake as { session: string }).session])
+      await installed.run(PROGRAM, ["close", chat as string], check);
+    const own = (started.result.otherTenant as { own: string }).own;
+    await installed.run(PROGRAM, ["close", own], other);
+    await waitFor(async () => (await live?.actors())?.length === 0, 180_000, "no actors left");
+    evidence.cleanup = { actors: 0 };
+    console.log(JSON.stringify({ persisted: evidence.persisted, cleanup: evidence.cleanup }));
+  }
 } catch (error) {
   for (const line of live?.logs() ?? []) console.error(line);
   throw error;
