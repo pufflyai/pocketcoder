@@ -74,8 +74,10 @@ pst pocketcoder.remote-testing runs cancel --run-id <id>
 ## Limits
 
 - Workspaces are Linux x64 (E2B Firecracker VMs). There is no arm64, macOS or Windows target.
-- The job runs as an unprivileged user with no container engine. Suites that need Docker
-  do not run here.
+- The job runs as an unprivileged user. Suites that need Docker run only when the operator's
+  template gives the job its own engine (`containerEngine`, E2B only; see
+  [docs/e2b-rivet.md](../../../docs/e2b-rivet.md#a-container-engine-for-ci-jobs)). `DOCKER_HOST`
+  then points at it, and the checkout is at the same path for the engine.
 - Artifacts are limited by the template's export limits (size and file count) and kept for
   its export retention time.
 
