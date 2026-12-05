@@ -185,8 +185,12 @@ export async function e2bLiveFixture() {
     lease,
     rivetManifest,
     modelRequests,
-    consumerPrincipals: (templateName: string, names = ["consumer"], revoke = false) =>
-      writePrincipals(tempDir, lease, templateName, names, revoke),
+    consumerPrincipals: (
+      templateName: string,
+      names = ["consumer"],
+      revoke = false,
+      profile: Partial<managed.ProfileConfig> = {},
+    ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile }),
     rivetTemplate,
     startController,
     managedClient,
@@ -268,8 +272,14 @@ async function gatewayAccepts(gateway: string, credential: string) {
 type Lease = Awaited<ReturnType<typeof startLeaseGateway>>;
 
 // One consumer principal per name, each with its own key file. "chat" shares one VM per owner
-// between two sessions. With revoke, the issuer revokes a lost generation's model leases.
-async function writePrincipals(tempDir: string, lease: Lease, templateName: string, names: string[], revoke: boolean) {
+// between two sessions unless profile overrides it. With revoke, the issuer revokes a lost
+// generation's model leases.
+async function writePrincipals(
+  tempDir: string,
+  lease: Lease,
+  templateName: string,
+  { names, revoke, profile }: { names: string[]; revoke: boolean; profile: Partial<managed.ProfileConfig> },
+) {
   const tokenFile = resolve(tempDir, "issuer.token");
   const principalsFile = resolve(tempDir, "principals.json");
   await writeFile(tokenFile, lease.config.authorization.replace(/^Bearer /, ""));
@@ -288,6 +298,7 @@ async function writePrincipals(tempDir: string, lease: Lease, templateName: stri
         issuer: GATEWAY_POLICY,
         placement: "shared",
         limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 2 },
+        ...profile,
       },
     },
   }));

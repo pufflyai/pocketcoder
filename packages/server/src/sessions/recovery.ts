@@ -187,6 +187,7 @@ export function createSessionRecovery(deps: {
 
   return {
     async tick() {
+      await store.managed.capacity.drainIdle(now());
       for (const drain of await store.managed.capacity.drains()) {
         const workspace = await store.getWorkspace(drain.workspaceId);
         const principal = await store.getPrincipal(drain.principalId);
