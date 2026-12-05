@@ -45,8 +45,16 @@ export function rivetRunner(directory: string, env = process.env) {
       throw error;
     });
     const close = async () => {
-      await gateway?.close();
-      await sdk.destroySandbox();
+      // A pending cancel can reset the ACP receive stream if sandbox-agent stops first.
+      try {
+        await sdk.dispose();
+      } finally {
+        try {
+          await sdk.destroySandbox();
+        } finally {
+          await gateway?.close();
+        }
+      }
     };
     try {
       const session = await sdk.createSession({ id, agent, cwd, ...(selection ? { model: selection } : {}) });
