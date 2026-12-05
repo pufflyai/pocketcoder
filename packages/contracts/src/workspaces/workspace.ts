@@ -6,6 +6,7 @@ import {
   ResolvedSourceSchema,
   SourceDescriptorSchema,
 } from "../persistence/persistence";
+import { ProviderArtifactSchema } from "./provider-artifact";
 
 // Workspace lifecycle. A workspace is one isolated coding-agent session
 // created from a template snapshot. Terminal states never reopen.
@@ -147,6 +148,7 @@ export const WorkspaceResourceSchema = z.object({
   agent_state: z.enum(AGENT_STATES),
   change_cursor: z.number().int().nonnegative(),
   provider_kind: z.string().nullable(),
+  provider_artifact: ProviderArtifactSchema.nullable(),
   provisioning_mode: z.enum(["cold", "warm"]).nullable(),
   network: z.object({ state: z.enum(NETWORK_STATES) }),
   health: z.record(z.string(), z.string()),
