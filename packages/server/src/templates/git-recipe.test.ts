@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { parseWorkloadTemplate, TemplateListItemSchema, TemplatePageSchema } from "@pstdio/pocketcoder-contracts";
 import { PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { privateGitFixture } from "../testing/private-git-fixture";
-import { templateMutationFixture } from "./template-mutation-fixture.test";
+import { createTemplateMutationFixture } from "./template-mutation-fixture.test";
+
+const templateMutationFixture = createTemplateMutationFixture();
 
 test("resolves and publishes an exact Git recipe and preserves it when a newer revision is published", async () => {
   const { manifest } = parseWorkloadTemplate(
