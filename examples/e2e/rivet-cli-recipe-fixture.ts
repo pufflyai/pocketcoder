@@ -91,7 +91,7 @@ function principals(root: string, delegator: Awaited<ReturnType<typeof startCliD
   return {
     principals: ["consumer", "other"].map((name) => ({
       name,
-      scopes: ["sessions:read", "sessions:write", "templates:read"],
+      scopes: ["sessions:read", "sessions:write", "templates:read", "workspaces:read"],
       templates: [TEMPLATE],
       key: { target: { kind: "file", path: join(root, `${name}.token`) } },
       issuers: {
@@ -130,12 +130,7 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
   if (!older || !newer) throw new Error("Missing recipe revisions");
   const recipePath = "recipe.json";
   const gitFile = (manifest: typeof older) => ({ [recipePath]: JSON.stringify({ provider: "rivet", manifest }) });
-  const git = pinnedGit ? await privateGitFixture("127.0.0.1", gitFile(older)) : undefined;
-  if (git) git.authorize(() => true);
-  else {
-    for (const template of [older, newer])
-      await writeFile(join(root, "templates", `${TEMPLATE}-${template.spec.version}.json`), JSON.stringify(template));
-  }
+  let git: Awaited<ReturnType<typeof privateGitFixture>> | undefined;
   await writeFile(join(root, "issuer.token"), delegator.config.authorization.replace(/^Bearer /, ""), { mode: 0o600 });
   await writeFile(join(root, "principals.json"), JSON.stringify(principals(root, delegator)));
   // Only the controller reads the Rivet client token and the delegator's CA.
@@ -153,7 +148,6 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
     POCKETCODER_WORKSPACE_SERVER_URL: `http://127.0.0.1:${agentPort}`,
     POCKETCODER_WORKLOAD_LIMITS: JSON.stringify(limits),
     POCKETCODER_TEMPLATE_DIR: join(root, "templates"),
-    POCKETCODER_TEMPLATE_GIT_REPOSITORIES: git?.url,
     POCKETCODER_PRINCIPALS_FILE: join(root, "principals.json"),
     POCKETCODER_ISSUER_CA_FILE: join(root, "issuer-ca.pem"),
     POCKETCODER_DRIVER: "rivet",
@@ -168,6 +162,7 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
     const config = loadConfig({
       ...env,
       POCKETCODER_PRINCIPALS_FILE: includePrincipals ? env.POCKETCODER_PRINCIPALS_FILE : undefined,
+      POCKETCODER_TEMPLATE_GIT_REPOSITORIES: git?.url,
     });
     server = await startPocketCoderServer(config, { log: (line) => logs.push(line) });
   };
@@ -183,7 +178,9 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
     await rm(root, { recursive: true, force: true });
   }
   try {
-    if (git) {
+    if (pinnedGit) {
+      git = await privateGitFixture("127.0.0.1", gitFile(older));
+      git.authorize(() => true);
       const owner = await bootstrapExampleOwner(
         env.POCKETCODER_DIR,
         env.POCKETCODER_AUTH_PEPPER,
@@ -195,6 +192,9 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
         await client.templates.publishGit({ url: git.url, revision, path: recipePath });
       // Managed profiles resolve their template versions as the controller starts.
       await server?.stop();
+    } else {
+      for (const template of [older, newer])
+        await writeFile(join(root, "templates", `${TEMPLATE}-${template.spec.version}.json`), JSON.stringify(template));
     }
     await startController();
   } catch (error) {
@@ -218,6 +218,7 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
       keyFile: join(root, "consumer.token"),
       otherKeyFile: join(root, "other.token"),
       template: TEMPLATE,
+      gitRecipes: pinnedGit,
     },
     packages,
     pinnedGit,
