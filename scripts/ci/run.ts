@@ -37,6 +37,7 @@ if (target === "unit" || target === "typecheck") {
       "scripts/tsconfig.monitoring.json",
       "scripts/tsconfig.recovery.json",
       "scripts/tsconfig.ci.json",
+      "scripts/tsconfig.inventory.json",
     ]) {
       if (existsSync(path)) await command(["bun", "x", "tsc", "--project", path]);
     }
