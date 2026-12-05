@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type CheckpointArchiveHeader,
@@ -16,6 +16,8 @@ import {
 import type { Store, WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 
 const GRANT_MS = 60 * 60_000;
+// `<session ID>-<point ID>.tar`. Uploads in flight are staged under a name that starts with a dot.
+const ARCHIVE_NAME = /^[^.].*-([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})\.tar$/;
 const digest = (token: string) => `sha256:${createHash("sha256").update(token).digest("hex")}`;
 const bearer = (request: Request) => request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
 
@@ -44,6 +46,18 @@ export function recoveryArchives(deps: { store: Store; directory: string; agentU
   const points = deps.store.managed.recoveryPoints;
   const now = () => deps.now?.() ?? new Date();
   const url = (id: string) => `${deps.agentUrl.replace(/\/$/, "")}/v1/agent/recovery-points/${id}/archive`;
+
+  // A database restored from an older backup has no row for points saved after the backup, so
+  // nothing else would ever delete their archives. A point's row always exists before its file.
+  async function removeForgotten() {
+    const archives = new Map<string, string>();
+    for (const name of await readdir(folder)) {
+      const id = ARCHIVE_NAME.exec(name)?.[1];
+      if (id) archives.set(id, name);
+    }
+    for (const id of await points.known([...archives.keys()])) archives.delete(id);
+    for (const name of archives.values()) await rm(join(folder, name), { force: true });
+  }
 
   return {
     // Capabilities sent with one managed request: an upload for this turn's point, and the
@@ -127,6 +141,7 @@ export function recoveryArchives(deps: { store: Store; directory: string; agentU
       const swept = await points.sweep(now());
       for (const row of swept) if (row.archiveName) await rm(join(folder, row.archiveName), { force: true });
       await points.forget(swept.map((row) => row.id));
+      await removeForgotten();
       return swept.length;
     },
   };
