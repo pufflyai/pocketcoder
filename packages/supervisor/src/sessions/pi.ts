@@ -25,7 +25,7 @@ export function piRunner(command: string[], directory: string): SessionRunner {
       Boolean(value?.startsWith(`/run/pocketcoder/secrets/leases/sessions/${run.identity.conversation_id}/`)),
     );
     let credentialExpired = false;
-    const publication = publicationServer(() => run);
+    const publication = run.publishFile ? publicationServer(() => run) : undefined;
     const child = startPi(
       [...command, "--mode", "rpc", "--session", session],
       {
