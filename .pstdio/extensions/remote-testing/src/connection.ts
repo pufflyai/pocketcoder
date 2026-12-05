@@ -10,6 +10,8 @@ export const connection = defineConnection({
   allowedMethods: ["GET", "POST"],
   allowedPathPrefixes: ["/v1/templates", "/v1/workspaces"],
   check: { method: "GET", path: "/v1/templates?limit=1" },
+  // Artifacts are downloaded as raw bytes, which the host passes only through a stream.
+  supportsStreaming: true,
 });
 
 export class PocketCoderError extends Error {

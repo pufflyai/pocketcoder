@@ -6,7 +6,7 @@
   "publisher": "pocketcoder",
   "main": "./extension.ts",
   "engines": {
-    "pstdio": "^0.4.0"
+    "pstdio": "^0.6.3"
   },
   "pstdio": {
     "scope": "user"
@@ -19,7 +19,7 @@
     "build": "bun prepare.ts"
   },
   "dependencies": {
-    "@pstdio/sdk": "0.47.0-nightly.20261109030238"
+    "@pstdio/sdk": "0.50.1"
   },
   "devDependencies": {
     "@pstdio/pocketcoder-contracts": "workspace:*",

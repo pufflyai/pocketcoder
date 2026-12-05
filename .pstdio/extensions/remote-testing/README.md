@@ -8,7 +8,7 @@ workspace checks out the exact commit from the template's repository, runs the t
 command once, and ends. The result, the full log and the named artifacts stay with the
 controller after the workspace is gone, so a client can collect them again later.
 
-Requires extension API 0.4.0. The SDK is pinned to 0.47.0-nightly.20261109030238.
+Requires extension API 0.6.3 (Prompt Studio 0.50.1). The SDK is pinned to 0.50.1.
 
 ## Install
 
@@ -17,7 +17,7 @@ The extension bundles PocketCoder's private contracts package, so install the bu
 ```sh
 bun install
 bun run --cwd .pstdio/extensions/remote-testing build
-pst extensions add "$(pwd)/.pstdio/extensions/remote-testing/dist"
+pst extensions add "$(pwd)/.pstdio/extensions/remote-testing/dist" --name remote-testing
 pst extensions check
 ```
 
