@@ -1,0 +1,256 @@
+# Standalone Rivet Engine
+
+Lightweight workspaces run as Rivet actors. The Rivet Engine is the control plane:
+it places actors on worker nodes, wakes sleeping actors, routes requests, and
+stores actor data. Workers run our RivetKit code and connect out to the Engine.
+This page covers the Engine and its worker pools. PC-223 connects PocketCoder to
+them, and PC-224 covers workspace recovery and purge.
+
+## Tested pins
+
+| Part | Pin | License |
+| --- | --- | --- |
+| Engine image | `rivetdev/engine:3.1.2@sha256:e5f7f49edd099f2d1846801cda356ee9c97cad65d68e5e347a314a042fbb632d` (multi-arch, slim) | Apache-2.0 |
+| Engine source | [`v3.1.2` at `a3970853`](https://github.com/rivet-dev/rivet/tree/a3970853120b1f7ef6df5fe03b64b3ec5b9032cb) | [Apache-2.0](https://github.com/rivet-dev/rivet/blob/a3970853120b1f7ef6df5fe03b64b3ec5b9032cb/LICENSE) |
+| Worker runtime | `rivetkit@3.1.2` on `node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143` | Apache-2.0, MIT |
+| Guest sandbox | `@rivet-dev/agentos-core@0.4.9` | Apache-2.0 |
+
+The worker image is built from [`deploy/rivet/worker`](../deploy/rivet/worker).
+Its `bun.lock` pins every package. The image also holds the operator job and the
+checks below. PC-223 replaces the reference actors with the PocketCoder Pi worker.
+
+## Storage
+
+The Engine needs no database. It keeps actor data in two places
+([storage reference](https://rivet.dev/docs/deploy/self-host/control-plane/storage/)):
+
+- **Log disk** (`storage.log_directory`): recent writes and the instance's storage
+  identity. It must be block storage, one disk per instance, never shared. NFS is
+  not supported. The Engine keeps 10% and at least 4 GiB free and refuses to start
+  below that. A write is acknowledged after it reaches a majority of log disks.
+- **Bucket** (`object_storage.primary`): the durable copy of every volume, written
+  in the background about a minute after each write. S3, S3-compatible stores, GCS
+  and Azure Blob are supported. A local `file_system` path is only for one
+  instance on one machine.
+
+There is no PostgreSQL backend. Run the Engine on block volumes that survive the
+loss of a worker, on nodes that run no workspaces.
+
+## Profiles
+
+Both profiles live in [`deploy/rivet`](../deploy/rivet) and share
+[`base`](../deploy/rivet/base).
+
+| | `smoke` | `multi-worker` |
+| --- | --- | --- |
+| Use | local or single-node testing | capacity and worker failover |
+| Engine | 1 instance, 250m / 1 GiB request, 2 GiB limit | 1 instance, 1 CPU / 4 GiB request and limit, Engine pool only |
+| Engine storage | 20 GiB volume with log and `file_system` objects | 100 GiB log volume plus an S3-compatible bucket |
+| Workers | 1 | 2, one per node, worker pool only |
+| Worker size | 250m / 512 MiB request, 2 GiB limit | 1 CPU / 2 GiB request, 3 GiB limit |
+
+Label nodes `pocketcoder.dev/rivet-pool=engine` or `=worker` for the
+multi-worker profile. Taint them with the same key and `NoSchedule` to keep
+other pods off. The Engine config sets every storage memory budget explicitly.
+Without that, the defaults add up to more than 4 GiB: 1 GiB unflushed writes,
+1.5 GiB loaded volumes, 1 GiB filesystem cache and 512 MiB rollbacks. That is how
+an earlier unbounded Engine ran out of memory at 2,048 workspaces.
+
+Upstream recommends three Engine instances for production, so that losing one
+disk loses no acknowledged write. These profiles run one instance. A lost Engine
+log disk loses about the last minute of writes, and an Engine restart pauses
+all actors for about ten seconds. See [Open items](#open-items).
+
+## Credentials
+
+| Credential | Lifetime | Who can read it |
+| --- | --- | --- |
+| Engine admin token (`rivet-engine-admin`) | until rotated | Engine pods and the `rivet-operator` job, both on the Engine pool |
+| Bucket keys (`rivet-engine-bucket`) | until rotated | Engine pods. Prefer workload identity and omit them. |
+| Worker token (`rivet-worker-token`) | 24 hours | worker processes. It can register nodes and manage actors in one Rivet namespace. |
+| Client token (`rivet-client-token`) | 24 hours | the PocketCoder controller and check pods. It can manage and reach actors in one namespace. |
+
+The `rivet-operator` CronJob runs every 12 hours. It writes the full pool
+config, issues new scoped tokens ([scoped tokens](https://rivet.dev/docs/jwt)),
+and restarts the workers so they connect with the new token. Workers read the
+token once at startup, so the restart is required. Rotation moves actors between
+pods. For about 30 seconds some calls fail with `guard.actor_stopped_while_waiting`
+(HTTP 503). Clients must retry it.
+
+Guests run inside agentOS in the worker process. They see their own virtual
+filesystem and environment, never the worker's. Worker pods mount no service
+account token. Their egress policy allows DNS, the Engine and public addresses
+only. The cloud metadata server and the Kubernetes API are blocked. Add the
+model gateway address explicitly when PC-223 connects Pi.
+
+Engine peer traffic on port 6421 is unauthenticated. The network policy limits it
+to Engine pods.
+
+## Install
+
+Build and push the worker image:
+
+```sh
+docker build -t <registry>/pocketcoder-rivet-worker:<tag> deploy/rivet/worker
+```
+
+In the profile's `kustomization.yaml`, set the `images` entry's `newName` to the
+pushed repository and replace `newTag` with `digest: sha256:<digest>`.
+
+For `multi-worker`, set the bucket, prefix, region and HTTPS endpoint in
+`engine.json`. Give each deployment its own bucket or prefix. Then, from a
+trusted host:
+
+```sh
+kubectl apply -k deploy/rivet/multi-worker
+# The token is generated on this host and never printed.
+openssl rand -hex 32 | tr -d '\n' | kubectl -n rivet create secret generic rivet-engine-admin --from-file=token=/dev/stdin
+# Only for key-based bucket access. Write the keys into a mode 0600 file first.
+kubectl -n rivet create secret generic rivet-engine-bucket --from-env-file=/secure/rivet-bucket.env
+kubectl -n rivet rollout status statefulset/rivet-engine
+kubectl -n rivet create job --from=cronjob/rivet-operator rivet-operator-init
+kubectl -n rivet wait --for=condition=complete job/rivet-operator-init
+kubectl -n rivet rollout status deployment/rivet-worker
+```
+
+The env file holds `access-key-id=` and `secret-access-key=` lines.
+
+### Check
+
+```sh
+sed 's|image: pocketcoder-rivet-worker|image: <worker image>|' deploy/rivet/check.yaml | kubectl -n rivet apply -f -
+kubectl -n rivet exec rivet-check -- node check.ts write demo 100 10 16   # 100 actors, 10 writes each
+kubectl -n rivet exec rivet-check -- node check.ts read demo 100 0 16     # rows, missing ids, sha256, nodes
+kubectl -n rivet exec rivet-check -- node check.ts probe demo             # guest credential probe
+kubectl -n rivet delete pod rivet-check
+```
+
+`write` records every acknowledged id. `read` reports ids that were acknowledged
+but are missing, a digest of all rows, and the worker that served each actor.
+
+## Restart and upgrade
+
+Restart the Engine with `kubectl -n rivet delete pod rivet-engine-0`. Actors are
+unavailable until the new pod is ready. Workers reconnect on their own.
+
+To upgrade, read the [upstream upgrade notes](https://rivet.dev/docs/deploy/self-host/control-plane/upgrades/),
+change the Engine image digest and apply. Take a backup first. Upgrade the
+worker's `rivetkit` in the same change when the release notes require it. A
+worker rollout drains actors at the pool's eviction pace (5 s delay, 60 s period).
+The worker grace period of 120 s covers that plus the 30 s actor stop limit.
+
+## Backup and restore
+
+A backup needs the **log disk and the bucket together**, taken while the Engine is
+stopped. A bucket alone is not enough: an Engine restored from only the bucket
+started, reported healthy on `/health`, but never served storage. It logged
+`tablet maintainer left storage discovery and no live member can take the grant`
+for 15 hours. The log disk holds the storage identity that the bucket refers to.
+
+1. Stop the Engine: `kubectl -n rivet scale statefulset/rivet-engine --replicas=0`.
+   Wait until `rivet-engine-0` is gone.
+2. Copy the bucket prefix to a backup bucket, for example
+   `aws s3 sync s3://<bucket>/<prefix>/ s3://<backup-bucket>/<prefix>/`.
+   With the `smoke` profile, the objects are on the log volume and step 3 covers them.
+3. Archive the log volume with [`storage-pod.yaml`](../deploy/rivet/storage-pod.yaml):
+
+   ```sh
+   kubectl -n rivet apply -f deploy/rivet/storage-pod.yaml
+   kubectl -n rivet exec rivet-storage -- tar -C /data --exclude=log/cold-cache -czf - log objects > /secure/backups/rivet.tgz
+   kubectl -n rivet delete pod rivet-storage
+   ```
+
+   Use `log` alone for `multi-worker`. The read cache in `log/cold-cache` is disposable.
+4. Start the Engine: `kubectl -n rivet scale statefulset/rivet-engine --replicas=1`.
+
+The Engine was down for 41 to 45 seconds per backup in the tests. Store
+archives off the cluster with mode 0600.
+
+To restore, use a new namespace and a new bucket or prefix. Never point two
+Engines at one bucket.
+
+1. Create the namespace with the `pod-security.kubernetes.io/enforce=restricted` label.
+2. For `multi-worker`, copy the backup prefix into the new bucket and set it in `engine.json`.
+3. Create a 20 GiB (`smoke`) or 100 GiB (`multi-worker`) PVC named `data-rivet-engine-0`,
+   apply the storage pod, and unpack the archive with
+   `tar -C /data --no-same-owner --no-overwrite-dir -xzf -`. Delete the storage pod.
+4. Apply the profile with the new namespace. Create a new admin token, run the
+   operator job, and check with `check.ts read`.
+
+Do not use bucket versioning on RustFS 1.0.1. The Engine rewrites its heartbeat
+objects every few seconds. After 15 hours of versions, RustFS failed to list the
+heartbeat prefix (`metacache element exceeds the 16777216 byte limit`), and the
+Engine fenced itself and restarted five times. On S3 or GCS, versioning needs a
+lifecycle rule that removes noncurrent versions within a day.
+
+## Admission and overload
+
+The Engine bounds its queues and refuses extra work with typed errors and retry
+hints. It does not wait without limit and does not drop accepted writes. It has
+no per-tenant quota or fair share. PocketCoder's queue and owner limits must
+provide tenant fairness (PC-223). The 3.1.2 config reference lists the bounds.
+Examples are `maintainer_inbox_capacity` (4,096), `maintainer_max_requests`
+(1,024) and `log_shard.max_admission_wait_ms` (1 s).
+
+Errors clients must retry with backoff and the same request id:
+`depot.overloaded`, `depot.unavailable`, `sqlite.storage_overloaded`,
+`guard.service_unavailable` (with `retry_after_ms`),
+`guard.actor_stopped_while_waiting` and `guard.request_timeout`.
+`guard.request_outcome_unknown` (HTTP 409) and `core.internal_error` may already
+have taken effect, so only an idempotent request may be retried.
+
+## Known throughput limits
+
+Measured on 4 December 2026 on the multi-worker profile. The Engine ran on a
+4-vCPU node with its 4 GiB limit. Two workers ran on 8-vCPU nodes. One client
+pod wrote SQLite rows through the gateway. The bucket was RustFS 1.0.1 in the same
+cluster, without versioning.
+
+| Load | Accepted | Refused | p50 / p99 / max | Engine memory |
+| --- | --- | --- | --- | --- |
+| 2,048 actors × 5 writes, 256 in flight | 10,238 of 10,240 | 2 `core.internal_error` | 0.43 s / 2.6 s / 15.6 s | peak 1.3 GiB RSS |
+| 8,192 actors × 3 writes, 512 in flight | 21,092 of 24,576 | 3,484 typed overload or timeout errors | 2.0 s / 22.1 s / 61.0 s | peak 2.1 GiB RSS |
+| 20 actors × 5 writes after the burst | 100 of 100 | none | 0.05 s / 1.0 s | 1.5 GiB |
+
+No Engine or worker restarted during the runs. Worker memory peaked at 708 MiB.
+The 2,048-actor run kept every acknowledged id (`missing: 0`). The 8,192-actor run
+read back exactly the 21,092 acknowledged rows. Its id list was lost with a
+replaced check pod, so that run is a count check only.
+
+Ten minutes after the burst, the validation bucket (RustFS with a 1 GiB limit)
+ran out of memory while the Engine moved the new data into it. The Engine lost
+its storage lease and restarted in a loop until the bucket came back. With the
+bucket at a 4 GiB limit, the Engine recovered by itself and every digest matched.
+Size the bucket service for bursts, and treat bucket errors as an Engine outage.
+The 2,048-actor load is the actor count of that earlier failure, not its workload. That
+deployment ran Pi sessions with alarms, sleep and model calls. Keep at most about 256 requests
+in flight per Engine instance at this size. Above that, the p99 passes 20 seconds.
+Waking thousands of sleeping actors at once gets refused until the wake-ups settle.
+
+## Alarms
+
+The Engine serves Prometheus metrics on port 6430. Workers serve them on
+port 8080 at `/metrics`. The network policies admit scrapes only from the
+`monitoring` namespace. `/health` reports `ok` even when storage is unusable, so
+alert on the storage metrics below.
+
+| Alarm | Condition | Action |
+| --- | --- | --- |
+| Engine down | `up{job="rivet-engine"} == 0` for 2 min, or any Engine container restart | Check pod events and the last log lines. A `topology fenced this worker's lease` line means bucket errors. |
+| Memory pressure | `rivet_process_resident_memory_bytes` above 80% of the container limit for 5 min | Shed new workspaces in PocketCoder. Lower budgets or raise the limit. |
+| Storage refusals | `rate(rivet_depot_client_command_rejections_total[5m]) > 0` for 10 min | Reduce admitted work. Check queue depth and disk latency. |
+| Queue pressure | `rivet_ups_request_queues_near_full > 0` or `rivet_depot_alarm_operations / rivet_depot_alarm_operation_capacity > 0.8` for 5 min | The second is the warning the earlier Engine logged before it failed. Pause new workspaces. |
+| Loaded volumes | `rivet_depot_tablet_loaded_volumes / rivet_depot_tablet_loaded_volume_capacity > 0.8` | Add capacity or let idle actors sleep. |
+| Bucket errors | `rate(rivet_depot_object_store_request_duration_seconds_count{result!~"ok\|not_found"}[5m]) > 0` | Check the bucket service and credentials. Data waits on the log disk. |
+| Log disk | `rivet_host_disk_free_bytes / rivet_host_disk_total_bytes < 0.15` | Grow the volume. The Engine stops below 10% free or 4 GiB. |
+| Worker placement | available `rivet-worker` replicas below desired for 5 min, or all on one node | Check node labels, taints and spread. |
+
+## Open items
+
+- **Three Engine instances.** The test cluster has one node outside the workspace
+  workers, so only one Engine instance was run. Next: run three instances with
+  `api_peer.advertise_address` and per-instance zones on three Engine hosts.
+- **Pi workload.** The saturation test used SQLite writes, not Pi sessions
+  with alarms. PC-221 repeats the 2,048-workspace case through the PocketCoder API.
+- **Token reload.** Workers need a restart to use a new token. Upstream has no
+  token file reload yet. Until then, rotation causes the ~30 second retry window above.
