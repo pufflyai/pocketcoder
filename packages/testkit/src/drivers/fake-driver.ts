@@ -1,3 +1,4 @@
+import type { ProviderOperation } from "@pstdio/pocketcoder-contracts";
 import type {
   DiscoveredProvider,
   DiscoveredWarmProvider,
@@ -20,6 +21,7 @@ export class FakeDriver implements WorkspaceDriver {
   // Created providers exist but the provider refuses to start them, like a denied Kubernetes Pod.
   refuseLaunches = false;
   createDelayMs = 0;
+  unsupportedOperations: ProviderOperation[] = [];
   private counter = 0;
   private readonly live = new Map<string, DiscoveredProvider>();
   private readonly stoppedIds = new Set<string>();

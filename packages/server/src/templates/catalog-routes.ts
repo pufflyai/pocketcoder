@@ -9,6 +9,7 @@ import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import { type AppEnv, requireScope } from "../http/middleware";
 import { decodeStringCursor, encodeCursor } from "../http/pagination";
 import { COMMON_ERROR_RESPONSES } from "../http/shared-routes";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import { templateAuthorized } from "../workspaces/service";
 import { safeTemplateItem } from "./template-item";
 import { registerTemplateMutations } from "./template-mutations";
@@ -17,12 +18,14 @@ export function registerCatalogRoutes({
   app,
   store,
   egressImage,
+  provider,
 }: {
   app: OpenAPIHono<AppEnv>;
   store: Store;
   egressImage?: string | null;
+  provider: WorkspaceProvider;
 }) {
-  registerTemplateMutations(app, store, egressImage);
+  registerTemplateMutations(app, store, provider, egressImage);
   app.openapi(
     createRoute({
       method: "get",
@@ -59,7 +62,7 @@ export function registerCatalogRoutes({
       const last = items.at(-1);
       return c.json(
         {
-          items: items.map(safeTemplateItem),
+          items: items.map((row) => safeTemplateItem(row, provider)),
           next_cursor: hasMore && last ? encodeCursor("templates", `${last.name}\0${last.version}`) : null,
         },
         200,
@@ -100,7 +103,7 @@ export function registerCatalogRoutes({
       if (rows.length === 0) {
         throw new ApiError("template.not_found", `Unknown template: ${name}.`);
       }
-      return c.json({ name, versions: rows.map(safeTemplateItem) }, 200);
+      return c.json({ name, versions: rows.map((row) => safeTemplateItem(row, provider)) }, 200);
     },
   );
 

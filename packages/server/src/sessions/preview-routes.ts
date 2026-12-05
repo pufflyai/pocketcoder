@@ -5,6 +5,7 @@ import { z } from "zod";
 import { managedBodyLimit } from "../http/managed-routes";
 import { type AppEnv, requireScope } from "../http/middleware";
 import type { composePreviews } from "../previews/previews";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 
 type PreviewOwners = Pick<ReturnType<typeof composePreviews>, "grants" | "sessions" | "mintUrl">;
 
@@ -25,7 +26,12 @@ const SessionPreviewOpenSchema = z
 // Applications open a preview by logical session. The controller resolves the current binding,
 // creates the grant against that exact workspace incarnation and refuses the open if the binding
 // changed meanwhile, so a returned URL never points at compute the session no longer owns.
-export function registerSessionPreviewRoutes(app: OpenAPIHono<AppEnv>, store: Store, previews: PreviewOwners) {
+export function registerSessionPreviewRoutes(
+  app: OpenAPIHono<AppEnv>,
+  store: Store,
+  previews: PreviewOwners,
+  provider: WorkspaceProvider,
+) {
   app.use("/v1/sessions/:sessionId/previews/:name", managedBodyLimit(16384));
   app.post("/v1/sessions/:sessionId/previews/:name", requireScope("previews:open"), async (c) => {
     const keyId = c.get("keyId");
@@ -33,6 +39,7 @@ export function registerSessionPreviewRoutes(app: OpenAPIHono<AppEnv>, store: St
     const name = PreviewNameSchema.safeParse(c.req.param("name"));
     const parsed = SessionPreviewOpenSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!name.success || !parsed.success) throw new ApiError("validation.invalid", "Invalid session preview request.");
+    provider.require("previews");
     const input = parsed.data;
     const before = await store.managed.sessions.binding(keyId, sessionId);
     const workspace = before && (await store.getWorkspace(before.workspaceId));

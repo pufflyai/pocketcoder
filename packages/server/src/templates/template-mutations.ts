@@ -11,9 +11,15 @@ import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import { bodyLimit } from "hono/body-limit";
 import { type AppEnv, requireScope } from "../http/middleware";
 import { COMMON_ERROR_RESPONSES } from "../http/shared-routes";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import { safeTemplateItem } from "./template-item";
 
-export function registerTemplateMutations(app: OpenAPIHono<AppEnv>, store: Store, egressImage?: string | null) {
+export function registerTemplateMutations(
+  app: OpenAPIHono<AppEnv>,
+  store: Store,
+  provider: WorkspaceProvider,
+  egressImage?: string | null,
+) {
   app.use("/v1/templates", async (c, next) => {
     if (c.req.method === "POST") return requireScope("templates:write")(c, next);
     await next();
@@ -70,7 +76,7 @@ export function registerTemplateMutations(app: OpenAPIHono<AppEnv>, store: Store
         throw new ApiError("validation.invalid", "Restricted templates require a configured POCKETCODER_EGRESS_IMAGE.");
       }
       const result = await store.publishTemplate(c.get("keyId"), manifest);
-      return c.json(safeTemplateItem(result.row), result.created ? 201 : 200);
+      return c.json(safeTemplateItem(result.row, provider), result.created ? 201 : 200);
     },
   );
   app.openapi(
@@ -92,7 +98,7 @@ export function registerTemplateMutations(app: OpenAPIHono<AppEnv>, store: Store
     }),
     async (c) => {
       const { name, version } = c.req.valid("param");
-      return c.json(safeTemplateItem(await store.retireTemplate(c.get("keyId"), name, version)), 200);
+      return c.json(safeTemplateItem(await store.retireTemplate(c.get("keyId"), name, version), provider), 200);
     },
   );
 }

@@ -8,9 +8,10 @@ import { ApiError, parseTemplateManifest, TemplatePageSchema } from "@pstdio/poc
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
 import { loadTemplateDir } from "@pstdio/pocketcoder-runtime-core";
 import { PocketCoderClient } from "@pstdio/pocketcoder-sdk";
-import { fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
+import { FakeDriver, fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
 import { type AppEnv, errorHandler, machineAuth, requestId } from "../http/middleware";
 import { createStructuredLogger } from "../observability/observability";
+import { workspaceProvider } from "../workspaces/provider-operations";
 import { registerCatalogRoutes } from "./catalog-routes";
 
 const createStore = createTestStoreFactory();
@@ -38,7 +39,7 @@ async function fixture(scopes = ["templates:write"], names = ["fixture-echo"], k
   app.use("*", requestId);
   app.onError(errorHandler(createStructuredLogger(() => {})));
   app.use("/v1/*", machineAuth(store, "template-test"));
-  registerCatalogRoutes({ app, store, egressImage });
+  registerCatalogRoutes({ app, store, egressImage, provider: workspaceProvider(new FakeDriver()) });
   const request = (path: string, init: RequestInit = {}) =>
     app.request(path, {
       ...init,

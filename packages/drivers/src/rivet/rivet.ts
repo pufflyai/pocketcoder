@@ -40,6 +40,8 @@ function ownerOf(actor: EngineActor) {
 
 export class RivetDriver implements WorkspaceDriver {
   readonly kind = "rivet";
+  // The actor serves only managed turns: it publishes no inputs and relays no previews, terminal or display.
+  readonly unsupportedOperations = ["attachments", "previews", "terminals", "displays"] as const;
   private readonly engine: ReturnType<typeof engineApi>;
 
   constructor(options: RivetDriverOptions) {
