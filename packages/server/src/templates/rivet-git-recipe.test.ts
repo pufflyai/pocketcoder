@@ -4,7 +4,9 @@ import { parseWorkloadTemplate, TemplateListItemSchema, TemplatePageSchema } fro
 import { loadConfig } from "../config/config";
 import { requireEgressImageForRestrictedTemplates } from "../lifecycle/lifecycle-resources";
 import { privateGitFixture } from "../testing/private-git-fixture";
-import { templateMutationFixture } from "./template-mutation-fixture.test";
+import { createTemplateMutationFixture } from "./template-mutation-fixture.test";
+
+const templateMutationFixture = createTemplateMutationFixture();
 
 test("Git recipes pin Rivet worker, package and resource declarations across versions", async () => {
   const { manifest } = parseWorkloadTemplate(
