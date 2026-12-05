@@ -111,3 +111,6 @@ packages and the installed client.
 ```sh
 bun run example:e2e:rivet-cli-recipe --git-recipes
 ```
+
+Add `--full` to run the separate concurrent chat and credential lifecycle checks
+against the Git-published recipes.
