@@ -3,10 +3,13 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
+      // deploy/rivet/worker has its own package.json and lockfile; its image installs these.
+      "ignoreDependencies": ["rivetkit", "@rivet-dev/agentos-core"],
       "entry": [
         "scripts/ci/*.ts",
         "scripts/pstdio-demo.ts",
         "deploy/image/quiesce.ts",
+        "deploy/rivet/worker/*.ts",
         "deploy/image/write-session-image.ts",
         "examples/native/artifact-memory-fixture.ts",
         "examples/native/restart-fixture.ts",
