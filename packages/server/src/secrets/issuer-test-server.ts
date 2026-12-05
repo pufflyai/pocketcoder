@@ -35,16 +35,23 @@ type IssuedLease = {
 };
 
 // A gateway fixture authenticates workspace bearers against live leases, as a real gateway would.
-function liveWorkspace(requests: Map<string, IssuedLease>, credential: string) {
+function liveWorkspace(requests: Map<string, IssuedLease>, credential: string, now: Date) {
   const row = [...requests.values()].find(
-    (r) => r.credential === credential && !r.revoked && r.expiresAt > new Date().toISOString(),
+    (r) => r.credential === credential && !r.revoked && r.expiresAt > now.toISOString(),
   );
   return row?.identity.session_id ?? null;
 }
 
 export async function createTestIssuer(
-  options: { directoryRoot?: string; sourceUrl?: string; opensslBin?: string; resourceHost?: string } = {},
+  options: {
+    directoryRoot?: string;
+    sourceUrl?: string;
+    opensslBin?: string;
+    resourceHost?: string;
+    now?: () => Date;
+  } = {},
 ) {
+  const now = options.now ?? (() => new Date());
   const directory = await mkdtemp(join(options.directoryRoot ?? tmpdir(), "pc-issuer-tls-"));
   try {
     const keyPath = join(directory, "key.pem");
@@ -109,7 +116,7 @@ export async function createTestIssuer(
         row &&
         !row.revoked &&
         row.identity.generation > (revokedGenerations.get(row.identity.session_id) ?? 0) &&
-        row.expiresAt > new Date().toISOString() &&
+        row.expiresAt > now().toISOString() &&
         row.identity.session_id === url.searchParams.get("workspace") &&
         url.searchParams.get("resource") === policy.resource;
       return new Response(allowed ? "allowed" : "refused", { status: allowed ? 200 : 401 });
@@ -143,7 +150,7 @@ export async function createTestIssuer(
         lease_id: randomUUID(),
         revoked: identity.generation <= (revokedGenerations.get(identity.session_id) ?? 0),
         expiresAt: new Date(
-          Math.min(Date.parse(identity.expires_at), Date.now() + (controls.leaseLifetimeMs ?? 300_000)),
+          Math.min(Date.parse(identity.expires_at), now().getTime() + (controls.leaseLifetimeMs ?? 300_000)),
         ).toISOString(),
       };
       requests.set(identity.request_id, row);
@@ -214,14 +221,14 @@ export async function createTestIssuer(
         return [...requests.values()].some(
           (row) =>
             !row.revoked &&
-            row.expiresAt > new Date().toISOString() &&
+            row.expiresAt > now().toISOString() &&
             new URL(request.url).pathname.startsWith(
               `${new URL(policy.repositories[0] ?? "https://invalid.example").pathname}/`,
             ) &&
             request.headers.get("authorization") === `Bearer ${row.credential}`,
         );
       },
-      workspaceOf: (credential: string) => liveWorkspace(requests, credential),
+      workspaceOf: (credential: string) => liveWorkspace(requests, credential, now()),
       async resource(credential: string, workspaceId: string, resource = policy.resource) {
         const url = new URL(`https://127.0.0.1:${server.port}/resource`);
         url.searchParams.set("workspace", workspaceId);
