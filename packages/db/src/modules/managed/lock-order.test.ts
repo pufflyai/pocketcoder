@@ -63,7 +63,7 @@ for (const kind of ["purge", "idle"] as const) {
       const workspaceId = await bindCompute(f);
       await f.store.managed.capacity.place({ ...id, workspaceId, generation: 1 });
       const at = new Date(Date.now() + 61_000);
-      const { managedCapacity } = f.context.tables;
+      const { managedCapacity, principals } = f.context.tables;
       await f.context.db.transaction(async (tx) => {
         await sessionWriter(f.context).read(tx, id);
         const capacity = f.store.managed.capacity;
@@ -71,6 +71,8 @@ for (const kind of ["purge", "idle"] as const) {
           kind === "purge" ? capacity.drainForPurge(workspaceId, at) : capacity.drainIdle(at),
         ]);
         await waitForBlockedTransaction(f, tx);
+        // Writing a session observation needs a foreign-key lock on its principal.
+        await tx.select().from(principals).where(eq(principals.id, id.principalId)).for("key share", { noWait: true });
         await tx
           .select()
           .from(managedCapacity)

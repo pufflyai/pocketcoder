@@ -11,7 +11,8 @@ export async function lockCapacityOwner(context: DatabaseContext, tx: Transactio
 
   // Placement and dispatch already lock the principal and session before touching capacity.
   const principalId = known.record.principalId;
-  const [principal] = await tx.select().from(principals).where(eq(principals.id, principalId)).for("update");
+  // Session events can still take a foreign-key lock on the principal while we wait.
+  const [principal] = await tx.select().from(principals).where(eq(principals.id, principalId)).for("no key update");
   if (!principal) throw unavailable();
   const [held] = await tx.select().from(managedCapacity).where(where);
   if (!held) return null;
