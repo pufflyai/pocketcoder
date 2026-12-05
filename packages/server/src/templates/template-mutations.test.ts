@@ -6,7 +6,9 @@ import { parseTemplateManifest, TemplatePageSchema } from "@pstdio/pocketcoder-c
 import { loadTemplateDir } from "@pstdio/pocketcoder-runtime-core";
 import { PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
-import { templateMutationFixture } from "./template-mutation-fixture.test";
+import { createTemplateMutationFixture } from "./template-mutation-fixture.test";
+
+const templateMutationFixture = createTemplateMutationFixture();
 
 test("HTTP publishing computes canonical digests and keeps versions immutable", async () => {
   const f = await templateMutationFixture();
