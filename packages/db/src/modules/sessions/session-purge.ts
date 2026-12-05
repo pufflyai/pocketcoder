@@ -26,7 +26,13 @@ export async function removeSessionContent(
   id: ManagedSessionIdentity,
   at: Date,
 ) {
-  const { exportObjects, sessionInputs, conversations, managedObservations: observations } = context.tables;
+  const {
+    exportObjects,
+    sessionInputs,
+    conversations,
+    managedObservations: observations,
+    managedSessionTargets: targets,
+  } = context.tables;
   const generated = and(eq(exportObjects.principalId, id.principalId), eq(exportObjects.sessionId, id.sessionId))!;
   await deleteExportBytes(context, tx, generated, at);
   await tx.delete(exportObjects).where(generated);
@@ -43,6 +49,7 @@ export async function removeSessionContent(
   await tx
     .delete(observations)
     .where(and(eq(observations.principalId, id.principalId), eq(observations.sessionId, id.sessionId)));
+  await tx.delete(targets).where(and(eq(targets.principalId, id.principalId), eq(targets.sessionId, id.sessionId)));
 }
 
 export function managedPurges(context: DatabaseContext): ManagedPurgeStore {
