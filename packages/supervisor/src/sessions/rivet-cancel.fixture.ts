@@ -1,3 +1,9 @@
+interface AcpRequest {
+  id?: number | string;
+  method: string;
+  params?: { prompt?: { text: string }[] };
+}
+
 // Stand in for sandbox-agent at the HTTP boundary so a cancel POST stays open until shutdown.
 const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
 const waitingForCancel = Promise.withResolvers<void>();
@@ -14,7 +20,7 @@ const server = Bun.serve({
     }
     if (request.method === "DELETE") return new Response(null, { status: 204 });
 
-    const { id, method, params } = await request.json();
+    const { id, method, params } = (await request.json()) as AcpRequest;
     const reply = (result: object) => Response.json({ jsonrpc: "2.0", id, result });
     switch (method) {
       case "initialize":
@@ -22,7 +28,7 @@ const server = Bun.serve({
       case "session/new":
         return reply({ sessionId: crypto.randomUUID() });
       case "session/prompt":
-        if (params.prompt[0]?.text === "Hold this prompt") {
+        if (params?.prompt?.[0]?.text === "Hold this prompt") {
           promptHeld = true;
           await Bun.write(`${process.env.RIVET_WORKSPACE}/prompt-held`, "held");
           // Keep the RPC open without keeping the prompt's HTTP POST open.

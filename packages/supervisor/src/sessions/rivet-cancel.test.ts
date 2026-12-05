@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { digestOf } from "@pstdio/pocketcoder-contracts";
+import { digestOf, ProducerObservationSchema } from "@pstdio/pocketcoder-contracts";
 import { envelope } from "./fixture.test";
 
 async function waitFor(condition: () => Promise<boolean>, label: string) {
@@ -56,7 +56,7 @@ test("the Rivet producer acknowledges a canceled turn and completes the next tur
         signal: AbortSignal.timeout(6000),
       });
       expect(response.status).toBe(200);
-      return response.json();
+      return ProducerObservationSchema.parse(await response.json());
     };
 
     const first = envelope();
