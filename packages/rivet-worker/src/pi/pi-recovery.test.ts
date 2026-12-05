@@ -50,6 +50,8 @@ async function compute(directory: string, gateway: { url: string; model: string;
   return {
     workspace,
     turn,
+    cancel: (request: ReturnType<typeof acceptRequest>) =>
+      producer.cancel(request.acceptance.execution, request.acceptance.fingerprint),
     async close() {
       await runner.close();
       await db.close();
@@ -70,7 +72,7 @@ test("a completed Pi turn saves its conversation folder, and new compute install
   const second = await compute(directory, gateway);
   try {
     await first.workspace.leaseFiles.write(leaseOf(sessionId), "lease-first");
-    const upload = { url: host.url, token, pointId: crypto.randomUUID(), workspaceId, templateDigest };
+    const upload = { url: host.url, token, pointId: crypto.randomUUID(), workspaceId, generation: 1, templateDigest };
     const write = acceptRequest(
       workspaceId,
       "actor@1",
@@ -91,8 +93,46 @@ test("a completed Pi turn saves its conversation folder, and new compute install
     expect(refused).toMatchObject({ status: "failed", reasonCode: "restore_failed" });
     expect(await second.workspace.sandbox.exists(`/workspace/${sessionId}`)).toBe(false);
 
-    const restored = await second.turn(asked(), { restore });
+    const waiting = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    const held = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        started.resolve();
+        return waiting.promise;
+      },
+    });
+    try {
+      const request = asked();
+      const pending = second.turn(request, { restore: { ...restore, url: new URL("/archive", held.url).href } });
+      await started.promise;
+      const cancellation = second.cancel(request);
+      try {
+        expect(await Promise.race([cancellation, Bun.sleep(2000).then(() => null)])).toMatchObject({
+          outcome: { status: "canceled" },
+        });
+      } finally {
+        waiting.resolve(new Response(null, { status: 503 }));
+        await cancellation;
+        await pending;
+      }
+    } finally {
+      await held.stop(true);
+    }
+    expect(await second.workspace.sandbox.exists(`/workspace/${sessionId}`)).toBe(false);
+
+    const atCheckpoint = { role: "user", content: "The checkpoint history" };
+    const afterCheckpoint = { role: "assistant", content: "A later turn without saved files" };
+    const restored = await second.turn(asked(), {
+      restore,
+      priorMessages: [atCheckpoint, afterCheckpoint],
+      restorePriorMessages: [atCheckpoint],
+    });
     expect(restored.finalResponse).toBe("Read back: orbit-42");
+    const prompt = JSON.stringify(model.requests.at(-1)?.messages);
+    expect(prompt).toContain(atCheckpoint.content);
+    expect(prompt).not.toContain(afterCheckpoint.content);
     expect(text(await second.workspace.sandbox.readFile(`/workspace/${sessionId}/note.txt`))).toBe("orbit-42");
   } finally {
     await first.close();

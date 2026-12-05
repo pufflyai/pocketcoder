@@ -6,7 +6,7 @@ import { createModels } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import type { RecoveryRestoreGrant } from "@pstdio/pocketcoder-contracts";
+import type { PriorMessage, RecoveryRestoreGrant } from "@pstdio/pocketcoder-contracts";
 import { type SessionRun, SessionRunError } from "@pstdio/pocketcoder-supervisor/embedded";
 import { sandboxEnv } from "@rivet-dev/sandbox-adapter/pi";
 import { WORKSPACE_ROOT, type WorkspaceSandbox } from "../sandbox/agentos-sandbox";
@@ -35,28 +35,34 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
 
   // A conversation new to this VM starts from its last saved turn, if the controller sent one.
   // A folder that already exists is never overwritten.
-  async function prepareFolder(cwd: string, restore?: RecoveryRestoreGrant) {
-    if (await workspace.sandbox.exists(cwd)) return;
-    if (!restore) return workspace.sandbox.mkdir(cwd);
+  async function prepareFolder(cwd: string, restore: RecoveryRestoreGrant | undefined, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (await workspace.sandbox.exists(cwd)) return false;
+    if (!restore) {
+      await workspace.sandbox.mkdir(cwd);
+      return false;
+    }
     try {
-      await installSessionFolder(workspace.filesystem, cwd, restore);
+      await installSessionFolder(workspace.filesystem, cwd, restore, signal);
+      signal.throwIfAborted();
+      return true;
     } catch (error) {
-      // The point stays committed, so the next request tries the restore again.
+      // The point stays committed, so the next request can try again.
       await workspace.filesystem.remove(cwd, { recursive: true }).catch(() => {});
+      signal.throwIfAborted();
       throw new SessionRunError("restore_failed", `Could not restore the session's files: ${String(error)}`);
     }
   }
 
-  // Returns the Pi conversation of a PocketCoder conversation, and whether it was just created.
-  async function conversationOf(id: string, restore?: RecoveryRestoreGrant) {
+  async function conversationOf(id: string, run: SessionRun) {
     const known = await db.get<{ pi_id: number }>(
       "SELECT pi_id FROM pocketcoder_conversations WHERE conversation_id = ?",
       id,
     );
     const existing = known && (await harness.conversation(known.pi_id as ConversationId, context));
-    if (existing) return { conversation: existing, created: false };
+    if (existing) return { conversation: existing, priorMessages: undefined };
     const cwd = `${WORKSPACE_ROOT}/${id}`;
-    await prepareFolder(cwd, restore);
+    const restored = await prepareFolder(cwd, run.restore, run.signal);
     const conversation = await harness.createConversation(
       { ownership: { kind: "ownerless" }, agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd } },
       context,
@@ -66,16 +72,17 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
       id,
       conversation.id,
     );
-    return { conversation, created: true };
+    const priorMessages = restored ? (run.restorePriorMessages ?? run.priorMessages) : run.priorMessages;
+    return { conversation, priorMessages };
   }
 
   async function run(run: SessionRun) {
     const id = run.identity.conversation_id;
     models.setProvider(sessionProvider(gateway, id, (path) => workspace.sandbox.readFile(path)));
-    const { conversation, created } = await conversationOf(id, run.restore);
+    const { conversation, priorMessages } = await conversationOf(id, run);
     run.signal.throwIfAborted();
     const submission = await conversation.submit(
-      { type: "input", content: prompt(run, created), requestId: run.acceptance.execution.requestId },
+      { type: "input", content: prompt(run, priorMessages), requestId: run.acceptance.execution.requestId },
       context,
     );
     const abort = () => void conversation.abort(context);
@@ -113,8 +120,8 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
 
 // A conversation new to this workspace starts from the controller's history, for example after it
 // moved to new compute. Later turns use the history Pi keeps itself.
-function prompt(run: SessionRun, created: boolean) {
+function prompt(run: SessionRun, priorMessages: PriorMessage[] | undefined) {
   const message = String(run.acceptance.input.message);
-  if (!created || !run.priorMessages?.length) return message;
-  return `Previous conversation:\n${JSON.stringify(run.priorMessages)}\n\nNew message:\n${message}`;
+  if (!priorMessages?.length) return message;
+  return `Previous conversation:\n${JSON.stringify(priorMessages)}\n\nNew message:\n${message}`;
 }
