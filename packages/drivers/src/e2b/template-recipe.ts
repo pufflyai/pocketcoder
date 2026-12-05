@@ -60,16 +60,17 @@ export function e2bTemplate(
 
 // E2B creates the alias and its "default" tag when a build is requested, even if that
 // build later fails. Only the status of the tagged build shows that the VM image exists.
-export async function e2bTemplateReady(alias: string, connection: ConnectionOpts) {
+// Resolves the finished build the alias points at, or null when there is none.
+export async function e2bTemplateBuild(alias: string, connection: ConnectionOpts) {
   const client = new ApiClient(new ConnectionConfig(connection));
   const found = await client.api.GET("/templates/aliases/{alias}", { params: { path: { alias } } });
-  if (found.response.status === 404) return false;
+  if (found.response.status === 404) return null;
   if (!found.data) throw new Error(`E2B alias lookup failed with HTTP ${found.response.status}`);
   const templateId = found.data.templateID;
   const tag = (await Template.getTags(templateId, connection)).find(({ tag }) => tag === "default");
-  if (!tag) return false;
+  if (!tag) return null;
   const build = await Template.getBuildStatus({ templateId, buildId: tag.buildId }, connection);
-  return build.status === "ready";
+  return build.status === "ready" ? { templateId, buildId: tag.buildId } : null;
 }
 
 // The VM boots with Docker running and the workload images already loaded,

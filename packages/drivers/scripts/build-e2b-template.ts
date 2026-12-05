@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runtimeTemplateDefinition } from "@pstdio/pocketcoder-contracts";
 import { defaultBuildLogger, Template } from "e2b";
-import { e2bTemplate, e2bTemplateReady, e2bTemplateRecipe } from "../src/e2b/template-recipe";
+import { e2bTemplate, e2bTemplateBuild, e2bTemplateRecipe } from "../src/e2b/template-recipe";
 
 // Build the VM recipe for one rendered PocketCoder template on the self-hosted E2B API.
 // Use the controller's E2B settings so the alias matches what the driver looks up.
@@ -17,7 +17,7 @@ const { alias, images, resources } = e2bTemplate(
   process.env.POCKETCODER_EGRESS_IMAGE,
 );
 const connection = { apiUrl, apiKey: readFileSync(keyFile, "utf8").trim() };
-if (await e2bTemplateReady(alias, connection)) {
+if (await e2bTemplateBuild(alias, connection)) {
   console.log(alias);
   process.exit(0);
 }
