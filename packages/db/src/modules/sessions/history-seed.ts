@@ -39,10 +39,9 @@ export async function sessionHistorySeed(
         .where(and(eq(conversationRecords.conversationRef, document.id), eq(conversationRecords.status, "completed")))
         .orderBy(asc(conversationRecords.recordSeq))
     : [];
-  const through = completed.findIndex((record) => record.recordKey === throughTurnId);
-  const records = through < 0 ? completed : completed.slice(0, through + 1);
   const messages: PriorMessage[] = [];
-  for (const { document: record } of records) {
+  let restoreEnd = 0;
+  for (const { document: record, recordKey } of completed) {
     for (const m of record.messages) {
       if (m.role === "user") messages.push({ role: "user", content: m.content });
     }
@@ -51,8 +50,13 @@ export async function sessionHistorySeed(
       .filter(Boolean)
       .join("\n");
     if (content) messages.push({ role: "assistant", content });
+    if (recordKey === throughTurnId) restoreEnd = messages.length;
   }
-  return { ...boundedHistorySeed(messages, maxBytes), position: records.at(-1)?.recordSeq ?? 0 };
+  return {
+    ...boundedHistorySeed(messages, maxBytes),
+    position: completed.at(-1)?.recordSeq ?? 0,
+    ...(throughTurnId ? { restoreMessages: boundedHistorySeed(messages.slice(0, restoreEnd), maxBytes).messages } : {}),
+  };
 }
 
 // Built on every send, not stored with the request: the agent process may have restarted on the
