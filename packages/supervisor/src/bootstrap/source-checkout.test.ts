@@ -109,6 +109,30 @@ test("fails for an unknown revision or a refused credential", async () => {
   expect((await checkout("main", "revoked")).failed).toBe("source-checkout");
 });
 
+test("a v1 supervisor whose checkout fails exits only after the controller answers its report", async () => {
+  const f = await fixture([process.execPath, "-e", "process.exit(0)"], async (exec, root) => {
+    await mkdir(join(root, "src"));
+    exec.source = {
+      kind: "git",
+      repository: "app",
+      revision: "missing",
+      url: `http://127.0.0.1:${server.port}/repo.git`,
+      destination: join(root, "src"),
+      credential: CREDENTIAL,
+      credential_expires_at: new Date(Date.now() + 10_000).toISOString(),
+    };
+  });
+  try {
+    await f.waitFor(() => f.frames.some((frame) => frame.type === "process_state" && frame.payload.phase === "exited"));
+    const early = await Promise.race([f.child.exited, Bun.sleep(1000).then(() => "running")]);
+    expect(early).toBe("running");
+    f.send("shutdown", { reason: "source_resolution_failed" });
+    expect(await f.child.exited).toBe(30);
+  } finally {
+    await f.close();
+  }
+});
+
 test("a v1 workspace checks out its source, then starts services only after the lease is revoked", async () => {
   const f = await fixture([process.execPath, "-e", "process.exit(0)"], async (exec, root) => {
     await mkdir(join(root, "src"));
