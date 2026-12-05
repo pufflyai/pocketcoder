@@ -263,6 +263,11 @@ storage on the Engine is only a working copy.
   were destroyed after it. If such a backup is restored, those actors wake
   without their launch input and destroy themselves. Keep Engine backups only as
   long as your deletion policy allows.
+- **Controller database restores.** A controller restored from an older
+  PostgreSQL backup refuses the reconnect of actors created after the backup, and
+  they destroy themselves. Its sweep deletes saved files written after the backup
+  within a minute. Purges accepted after the backup run again from the deletion
+  journal.
 
 Diagnostics:
 
@@ -279,7 +284,8 @@ a real Engine, two workers, PostgreSQL, the lease issuer and gateway and a
 deterministic model. It freezes a worker during a turn, restores on the second
 worker, resumes the frozen worker as a stale writer, releases and wakes idle
 chats, purges a chat through a controller restart, and restores the database
-from a backup taken before the purge.
+from a backup taken before the purge. At the end no actor and no saved file is
+left.
 
 `bun run example:e2e:rivet-managed-sessions --image <E2B Rivet image@sha256:...>`
 checks managed sessions on this provider and on [self-hosted E2B](e2b-rivet.md)

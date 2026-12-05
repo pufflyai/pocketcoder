@@ -149,7 +149,9 @@ Its request IDs and states remain, without content.
 
 The controller journals each accepted purge. A database restored from a backup
 that is older than the purge closes the session and deletes its content again
-before access reopens; the controller then finishes the purge again.
+before access reopens; the controller then finishes the purge again. Such a
+database also has no record of saved files written after the backup. The
+controller's sweep deletes those archives within a minute.
 
 ## Conversation feed
 
