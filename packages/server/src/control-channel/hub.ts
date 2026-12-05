@@ -22,7 +22,7 @@ import { PreviewSocketBridge } from "../previews/socket-bridge";
 import { RelayStreamRegistry, type RelayStreamResponse } from "../relay/relay-stream-channel";
 import { type TerminalBridgeCallbacks, TerminalBridgeRegistry } from "../terminals/terminal-bridge";
 import { bufferedRelay, MAX_INFLIGHT_RELAY, ordinaryRelays } from "./buffered-relay";
-import type { LiveConnection } from "./hub-connection";
+import { type LiveConnection, SILENT_MS } from "./hub-connection";
 
 export type { LiveConnection } from "./hub-connection";
 
@@ -78,7 +78,7 @@ export class Hub implements ConnectionHub {
       epoch,
       ws,
       lastSeqIn: -1,
-      lastHeartbeatAt: new Date(),
+      lastSeenAt: new Date(),
       seqOut: 0,
       inflight: new Map(),
       streams: new Map(),
@@ -100,6 +100,16 @@ export class Hub implements ConnectionHub {
     this.dropPending(conn, "unreachable");
     this.byWorkspace.delete(conn.workspaceId);
     return true;
+  }
+
+  // A frozen or cut-off agent keeps its socket open but sends nothing, and the socket alone may not
+  // notice for minutes. Closing it starts the workspace's disconnect grace like any other drop.
+  closeSilent(now: Date) {
+    const silent = [...this.byWorkspace.values()].filter(
+      (conn) => conn.registered && now.getTime() - conn.lastSeenAt.getTime() > SILENT_MS,
+    );
+    for (const conn of silent) conn.ws.close(4000, "no heartbeat");
+    return silent.map((conn) => conn.workspaceId);
   }
 
   get(workspaceId: string): LiveConnection | undefined {
