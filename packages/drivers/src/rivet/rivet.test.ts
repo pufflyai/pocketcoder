@@ -122,9 +122,12 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     const mounted = next();
     mounted.mounts = [{ name: "work", target: "/work", source: { kind: "host-path", path: "/tmp" } }];
     await expect(driver.create(mounted)).rejects.toBeInstanceOf(ProviderNotSubmittedError);
-    // Nothing in the actor enforces an egress allowlist.
+    // The agentOS sandbox always blocks private addresses, so a rule that allows them cannot hold.
     const gateway = { url: "https://gateway.example.invalid/v1", model: "fixture", policyRef: "gateway" };
-    const restricted = launch(worker.piTemplate(gateway, true), mounted.input.server_url);
+    const source = worker.piTemplate(gateway, true);
+    for (const rule of source.spec.network.mode === "restricted" ? source.spec.network.allow : [])
+      Object.assign(rule, { allowPrivate: true });
+    const restricted = launch(source, mounted.input.server_url);
     await expect(driver.create(restricted)).rejects.toBeInstanceOf(ProviderNotSubmittedError);
     const refused = new RivetDriver({ ...engine, token: () => "not-a-token" });
     await expect(refused.create(next())).rejects.toBeInstanceOf(ProviderNotSubmittedError);
@@ -141,6 +144,27 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     expect(observed.running).toBe(true);
     // The worker's Pi adapter seeds a conversation that is new to the workspace from the controller.
     expect(observed.workload?.adapters.pi?.capabilities).toContain("history-seed");
+    await driver.remove(ref);
+  });
+
+  // The sandbox enforces the allowlist itself, and the worker installs pinned packages into it.
+  test("launches a restricted template that adds a package to the agent's shell", async () => {
+    const gateway = { url: "https://gateway.example.invalid/v1", model: "fixture", policyRef: "gateway" };
+    const source = worker.piTemplate(gateway, true);
+    Object.assign(source.spec, {
+      packages: {
+        cli: {
+          name: "stand-in-cli",
+          version: "1.0.0",
+          url: "https://packages.example.invalid/stand-in.aospkg",
+          digest: `sha256:${"c".repeat(64)}`,
+          commands: ["stand-in"],
+          env: {},
+        },
+      },
+    });
+    const ref = await driver.create(launch(source, `http://127.0.0.1:${controller.port}`));
+    expect((await driver.inspect(ref)).workload?.capabilities).toContain("software-packages");
     await driver.remove(ref);
   });
 

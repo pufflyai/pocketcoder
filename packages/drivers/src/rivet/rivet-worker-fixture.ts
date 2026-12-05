@@ -125,7 +125,11 @@ function piTemplate(digest: string, gateway: { url: string; model: string; polic
   });
 }
 
-export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRivetEngine>>) {
+// loopbackPorts are host ports every workspace's agent may reach, for a test's stand-in services.
+export async function startRivetWorker(
+  engine: Awaited<ReturnType<typeof startRivetEngine>>,
+  { loopbackPorts = [] as number[] } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "pc-rivet-worker-"));
   await mkdir(join(root, "opt/pocketcoder"), { recursive: true });
   await copyFile(WORKER, join(root, ARTIFACT));
@@ -155,6 +159,8 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
         artifact: ARTIFACT,
         command: ["bun", ARTIFACT],
         entrypoint: [],
+        // The worker installs a template's pinned packages into each actor's agentOS sandbox.
+        capabilities: ["software-packages"],
       },
       adapters: {
         session: adapter(ECHO_COMMAND, CAPABILITIES, []),
@@ -175,6 +181,7 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
         RIVET_TOKEN_FILE: tokenFile,
         POCKETCODER_WORKER_ROOT: root,
         POCKETCODER_WORKER_IMAGE: RIVET_WORKER_IMAGE,
+        POCKETCODER_WORKER_LOOPBACK_PORTS: loopbackPorts.join(","),
         // Temporary files land under the root, so closing removes them too.
         TMPDIR: root,
       },

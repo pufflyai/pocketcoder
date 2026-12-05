@@ -103,8 +103,7 @@ export function qualifyAdapters(
     if (storage) capabilities.push("immutable-inputs");
     adapters[name] = { kind: observed.kind, digest: observed.digest, protocol: observed.protocol, capabilities };
   }
-  if (spec.source && !descriptor.runtime.capabilities?.includes("source-checkout"))
-    throw new Error("The installed image cannot check out the template's source: it does not declare source-checkout.");
+  requireRuntimeFeatures(spec, descriptor);
   const bound = new Set(Object.values(spec.adapters).map((adapter) => adapter.service));
   if (
     Object.keys(spec.services).some((name) => !bound.has(name)) &&
@@ -112,6 +111,17 @@ export function qualifyAdapters(
   )
     throw new Error("Unmeasured infrastructure service.");
   return adapters;
+}
+
+// Template features that only some runtimes provide.
+function requireRuntimeFeatures(spec: WorkloadTemplate["spec"], descriptor: Descriptor) {
+  const capabilities = descriptor.runtime.capabilities ?? [];
+  if (spec.source && !capabilities.includes("source-checkout"))
+    throw new Error("The installed image cannot check out the template's source: it does not declare source-checkout.");
+  if (Object.keys(spec.packages ?? {}).length && !capabilities.includes("software-packages"))
+    throw new Error(
+      "The installed runtime cannot install the template's packages: it does not declare software-packages.",
+    );
 }
 
 function validateInstalledStartup(

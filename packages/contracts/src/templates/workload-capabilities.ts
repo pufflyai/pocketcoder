@@ -28,6 +28,8 @@ export const WORKLOAD_CAPABILITIES = [
   "recovery-points",
   // The image has Git, and its supervisor checks out a template's source before services start.
   "source-checkout",
+  // The runtime installs a template's pinned packages into the agent's sandbox (a Rivet worker).
+  "software-packages",
 ] as const;
 export const WorkloadCapabilitySchema = z.enum(WORKLOAD_CAPABILITIES);
 export type WorkloadCapability = z.infer<typeof WorkloadCapabilitySchema>;

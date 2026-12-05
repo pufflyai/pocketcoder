@@ -1,4 +1,4 @@
-import { timeoutMs, WorkloadTemplateSnapshotSchema } from "@pstdio/pocketcoder-contracts";
+import { agentSandboxSpec, timeoutMs, WorkloadTemplateSnapshotSchema } from "@pstdio/pocketcoder-contracts";
 import {
   type DiscoveredProvider,
   ProviderNotSubmittedError,
@@ -26,10 +26,11 @@ function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
   if (manifest?.spec.profile !== "service" || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
     throw new Error("Rivet requires a service template with fresh workspace storage.");
   if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
-  // Credential leases go into the actor's agentOS sandbox as expiring files. The sandbox has no
-  // network, and Pi calls the model from the worker, so nothing enforces a template's egress allowlist.
-  if (spec.network.mode === "restricted") throw new Error("Rivet workspaces cannot use restricted networking.");
+  // The agentOS sandbox enforces the allowlist, but it never lets the agent reach private addresses.
+  if (spec.network.mode === "restricted" && spec.network.allow.some((rule) => rule.allowPrivate))
+    throw new Error("Rivet workspaces cannot allow private network addresses.");
   if (workspace.deadlineAt <= new Date()) throw new Error("Workspace deadline has passed.");
+  return manifest;
 }
 
 // Workspace IDs and digests never contain "/", so the key needs no escaping.
@@ -50,16 +51,19 @@ export class RivetDriver implements WorkspaceDriver {
 
   async create(launch: WorkspaceLaunch) {
     const { workspace, input } = launch;
+    let manifest: ReturnType<typeof checkLaunch>;
     try {
-      checkLaunch(launch);
+      manifest = checkLaunch(launch);
     } catch (error) {
       throw new ProviderNotSubmittedError(error);
     }
-    // The actor dials the controller with the one-use registration secret in its input.
+    // The actor dials the controller with the one-use registration secret in its input. The sandbox
+    // spec carries no secrets: credential slots arrive later as expiring leases.
     const actor = await this.engine
       .create(WORKSPACE_ACTOR, [workspace.id, workspace.templateDigest], {
         launch: input,
         deadlineAt: workspace.deadlineAt.toISOString(),
+        sandbox: agentSandboxSpec(manifest),
       })
       .catch((error) => {
         if (error instanceof EngineError && REFUSED.has(error.status)) throw new ProviderNotSubmittedError(error);

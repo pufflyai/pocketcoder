@@ -1,10 +1,9 @@
-import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { digestOf } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
+import { localIssuerTls } from "./issuer-tls";
 
-const Identity = z.object({
+// The controller's mint request (docs/runtime-credentials.md).
+export const IssuerMintSchema = z.object({
   session_id: z.uuid(),
   generation: z.number().int().positive(),
   profile: z.string().nullable(),
@@ -18,6 +17,8 @@ const Identity = z.object({
 type Lease = { sessionId: string; generation: number; credential: string; expires_at: string };
 const paths = new Set(["/v1/chat/completions", "/v1/responses"]);
 
+export const IssuerRevokeSchema = z.object({ session_id: z.uuid(), generation: z.number().int().positive() });
+
 // Only the controller holds issuer authority. Workspaces receive separate, expiring leases.
 // issuerHost serves the issuer on another address, for a controller on another machine.
 export async function startLeaseGateway(options: {
@@ -27,37 +28,7 @@ export async function startLeaseGateway(options: {
   issuerHost?: string;
 }) {
   const issuerHost = options.issuerHost ?? "127.0.0.1";
-  const directory = await mkdtemp(join(tmpdir(), "pc-local-issuer-"));
-  const keyPath = join(directory, "key.pem");
-  const certificatePath = join(directory, "cert.pem");
-  const child = Bun.spawn(
-    [
-      "openssl",
-      "req",
-      "-x509",
-      "-newkey",
-      "rsa:2048",
-      "-nodes",
-      "-days",
-      "1",
-      "-subj",
-      "/CN=localhost",
-      "-addext",
-      `subjectAltName=IP:127.0.0.1,IP:${issuerHost},DNS:localhost`,
-      "-keyout",
-      keyPath,
-      "-out",
-      certificatePath,
-    ],
-    { stdout: "ignore", stderr: "ignore" },
-  );
-  if (await child.exited) {
-    await rm(directory, { recursive: true, force: true });
-    throw new Error("Could not create local issuer certificate");
-  }
-  await chmod(keyPath, 0o600);
-  const key = await readFile(keyPath, "utf8");
-  const ca = await readFile(certificatePath, "utf8");
+  const { key, ca } = await localIssuerTls(issuerHost);
   const authorization = `Bearer ${crypto.randomUUID()}`;
   const policy = { resource: "pi-model-gateway" };
   const leases = new Map<string, Lease>();
@@ -71,12 +42,12 @@ export async function startLeaseGateway(options: {
         return new Response(null, { status: 401 });
       const body = (await request.json()) as Record<string, unknown>;
       if (body.operation === "revoke") {
-        const input = z.object({ session_id: z.uuid(), generation: z.number().int().positive() }).safeParse(body);
+        const input = IssuerRevokeSchema.safeParse(body);
         if (!input.success) return new Response(null, { status: 400 });
         revoked.set(input.data.session_id, Math.max(revoked.get(input.data.session_id) ?? 0, input.data.generation));
         return new Response(null, { status: 200 });
       }
-      const parsed = Identity.safeParse(body);
+      const parsed = IssuerMintSchema.safeParse(body);
       if (!parsed.success || body.operation !== "mint") return new Response(null, { status: 400 });
       const identity = parsed.data;
       if (digestOf(identity.policy) !== digestOf(policy)) return new Response(null, { status: 403 });
@@ -134,7 +105,6 @@ export async function startLeaseGateway(options: {
     async close() {
       leases.clear();
       await Promise.all([server.stop(true), issuer.stop(true)]);
-      await rm(directory, { recursive: true, force: true });
     },
   };
 }
