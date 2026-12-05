@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ProviderNotSubmittedError } from "@pstdio/pocketcoder-runtime-core";
 import { readExportFiles } from "../filesystem/export-files";
 import { E2bDriver } from "./e2b";
-import { egressImage, fakeE2bApi, finiteProcess, inputs, rivetLaunch } from "./e2b-fixture.test";
+import { buildId, egressImage, fakeE2bApi, finiteProcess, inputs, rivetLaunch } from "./e2b-fixture.test";
 
 test.each(["missing", "failed"] as const)(
   "E2B refuses a launch whose VM recipe build is %s, before it creates a sandbox",
@@ -50,8 +50,13 @@ test("E2B keeps a restricted workspace private and limits its VM egress to the c
     await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
     expect(api.creates).toHaveLength(1);
     expect(api.creates[0]).toMatchObject({
-      templateID: expect.stringMatching(/^pocketcoder-[0-9a-f]{20}$/),
-      metadata: { "pocketcoder-installation": "controller", "pocketcoder-workspace-id": launch.workspace.id },
+      // E2B can move the default tag before the create request reaches it.
+      templateID: `template:${buildId}`,
+      metadata: {
+        "pocketcoder-installation": "controller",
+        "pocketcoder-workspace-id": launch.workspace.id,
+        "pocketcoder-template-build": buildId,
+      },
       network: {
         allowPublicTraffic: false,
         denyOut: ["0.0.0.0/0"],
@@ -263,6 +268,47 @@ test("E2B reports a create the API refuses outright as never submitted", async (
     const launched = driver.create(await rivetLaunch());
     await expect(launched).rejects.toBeInstanceOf(ProviderNotSubmittedError);
     await expect(launched).rejects.toThrow("Test provider refused");
+  } finally {
+    await api.server.stop(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an older Git recipe uses its recorded build even after E2B moves the default tag", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-e2b-"));
+  const api = fakeE2bApi("built", 404);
+  try {
+    const buildTag = `pc-build-${"a".repeat(20)}-${"b".repeat(24)}`;
+    api.tags.default = "new";
+    api.tags[buildTag] = "old";
+    const driver = new E2bDriver({
+      apiKey: "test-controller-key",
+      apiUrl: api.server.url.origin,
+      sandboxUrl: api.server.url.origin,
+      namespace: "controller",
+      inputs: inputs(root),
+    });
+    const launch = await rivetLaunch();
+    launch.workspace.templateSnapshot.spec.recipe = {
+      source: { url: "https://example.test/recipes.git", revision: "a".repeat(40), path: "recipe.json" },
+      provider: {
+        kind: "e2b",
+        base_image: `ubuntu@sha256:${"f".repeat(64)}`,
+        egress_image: egressImage,
+        build_tag: buildTag,
+        vm: { cpu_count: 2, memory_mib: 3072, disk_mib: 10240 },
+        artifact: { kind: "e2b-template", id: "template", build: "old" },
+      },
+    };
+    await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
+    expect(api.creates[0]).toMatchObject({
+      templateID: `template:${buildTag}`,
+      metadata: { "pocketcoder-template-build": "old" },
+    });
+    api.tags[buildTag] = "new";
+    await expect(driver.create(launch)).rejects.toThrow("The recorded E2B build tag is unavailable");
+    expect(api.aliasLookups()).toBe(0);
+    expect(api.creates).toHaveLength(1);
   } finally {
     await api.server.stop(true);
     await rm(root, { recursive: true, force: true });

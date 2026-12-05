@@ -17,7 +17,8 @@ import { sandboxCommand, vmShell } from "./command";
 import { stopJob } from "./engine";
 import { E2bInputs } from "./inputs";
 import { collectOutputs, type E2bOutput, e2bOutputs, markOutputsPending } from "./outputs";
-import { e2bTemplate, e2bTemplateReady } from "./template-recipe";
+import { selectE2bBuild, verifyE2bBuild } from "./recipe-pin";
+import { e2bTemplate, e2bTemplateBuild } from "./template-recipe";
 import { checkLaunch, launchWorkload, WORKLOAD, workspaceNetwork } from "./workload";
 
 // The controller alone talks to the private self-hosted E2B API and sandbox proxy.
@@ -34,12 +35,11 @@ const SCOPE = "pocketcoder-installation";
 const REFUSED = /^(400|403|404|422): /;
 const WORKSPACE = "pocketcoder-workspace-id";
 const DIGEST = "pocketcoder-template-digest";
+const BUILD = "pocketcoder-template-build";
 
 export class E2bDriver implements WorkspaceDriver {
   readonly kind = "e2b";
   private readonly inputs: E2bInputs;
-  private readonly builtTemplates = new Set<string>();
-  private readonly stops = new Map<string, Promise<void>>();
 
   constructor(private readonly options: E2bDriverOptions) {
     this.inputs = new E2bInputs(options.inputs);
@@ -54,7 +54,7 @@ export class E2bDriver implements WorkspaceDriver {
     const { workspace } = launch;
     const timeoutMs = workspace.deadlineAt.getTime() - Date.now();
     const outputs = e2bOutputs(launch);
-    let template: string;
+    let template: Awaited<ReturnType<E2bDriver["builtTemplate"]>>;
     try {
       checkLaunch(launch);
       if (timeoutMs <= 0) throw new Error("Workspace deadline has passed.");
@@ -67,7 +67,7 @@ export class E2bDriver implements WorkspaceDriver {
     // window, so the controller can stop the job and copy the outputs first.
     const limits = workspace.templateSnapshot.manifest?.spec.limits;
     const finalizationMs = outputs.length && limits ? limits.finalizationSeconds * 1000 : 0;
-    const sandbox = await Sandbox.create(template, {
+    const sandbox = await Sandbox.create(template.selector, {
       ...this.connection(),
       idempotencyKey: `${this.options.namespace}-${workspace.id}-${workspace.launchAttempts}`,
       lifecycle: { onTimeout: "kill" },
@@ -77,6 +77,7 @@ export class E2bDriver implements WorkspaceDriver {
         [SCOPE]: this.options.namespace,
         [WORKSPACE]: workspace.id,
         [DIGEST]: workspace.templateDigest,
+        [BUILD]: template.buildId,
       },
     }).catch((error) => {
       if (error instanceof AuthenticationError || (error instanceof SandboxError && REFUSED.test(error.message)))
@@ -84,7 +85,11 @@ export class E2bDriver implements WorkspaceDriver {
       throw error;
     });
     try {
-      const container = await launchWorkload(sandbox, sandboxCommand(sandbox), launch, this.options);
+      if (template.buildTag) await verifyE2bBuild(sandbox, template.buildTag);
+      const container = await launchWorkload(sandbox, sandboxCommand(sandbox), launch, {
+        ...this.options,
+        egressImage: template.egressImage,
+      });
       return {
         kind: this.kind,
         id: sandbox.sandboxId,
@@ -93,6 +98,7 @@ export class E2bDriver implements WorkspaceDriver {
         inputProjectionId: workspace.id,
         outputs,
         ...(workspace.templateSnapshot.manifest?.spec.containerEngine ? { engine: true } : {}),
+        artifact: { kind: "e2b-template", id: template.templateId, build: template.buildId },
       };
     } catch (error) {
       // Reconciliation can find the VM using metadata if the kill reply is lost.
@@ -222,16 +228,23 @@ export class E2bDriver implements WorkspaceDriver {
     await this.inputs.purge(workspaceId);
   }
 
-  // Builds take minutes, so operators build each recipe before launches use it.
   private async builtTemplate({ workspace }: WorkspaceLaunch) {
-    const { alias } = e2bTemplate(workspace.templateSnapshot, this.options.egressImage);
-    if (this.builtTemplates.has(alias)) return alias;
-    if (!(await e2bTemplateReady(alias, this.connection())))
+    const spec = workspace.templateSnapshot.spec;
+    const provider = spec.recipe?.provider;
+    if (provider) {
+      const { id: templateId, build: buildId } = provider.artifact;
+      const selector = await selectE2bBuild(provider, this.connection());
+      return { selector, templateId, buildId, buildTag: provider.build_tag, egressImage: provider.egress_image };
+    }
+    const egressImage = this.options.egressImage;
+    const { alias } = e2bTemplate(workspace.templateSnapshot, egressImage);
+    const build = await e2bTemplateBuild(alias, this.connection());
+    if (!build)
       throw new Error(
         `E2B template ${alias} is not built. Run \`bun run --cwd packages/drivers template:e2b <template.json>\` first.`,
       );
-    this.builtTemplates.add(alias);
-    return alias;
+    // Use the build ID to create the sandbox because the default tag can move after this lookup.
+    return { selector: `${build.templateId}:${build.buildId}`, ...build, egressImage, buildTag: undefined };
   }
 
   private async info(ref: ProviderRef) {

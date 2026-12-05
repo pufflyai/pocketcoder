@@ -4,6 +4,7 @@ import { normalizeTemplateSnapshot, parseWorkloadTemplate } from "@pstdio/pocket
 import type { WorkspaceLaunch } from "@pstdio/pocketcoder-runtime-core";
 import { FilesystemInputStorage } from "../filesystem/filesystem-inputs";
 
+export const buildId = "8fda75cd-f265-499d-bc3a-f5f89fc8acf1";
 export const egressImage = `registry.example/egress@sha256:${"e".repeat(64)}`;
 
 export function inputs(root: string) {
@@ -65,8 +66,10 @@ export function finiteProcess(source: { spec: Record<string, unknown> }) {
 }
 
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
-// A failed build leaves its alias behind without the "default" tag that a finished build gets.
+// A failed build can keep its alias and its default tag.
 export function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
+  const tags: Record<string, string> = { default: buildId };
+  let aliasLookups = 0;
   const creates: Record<string, unknown>[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -74,17 +77,20 @@ export function fakeE2bApi(build: "missing" | "failed" | "built", createStatus =
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (path.startsWith("/templates/aliases/")) {
+        aliasLookups++;
         return build === "missing"
           ? Response.json({ code: 404, message: "not found" }, { status: 404 })
           : Response.json({ templateID: "template", public: false });
       }
       // E2B tags a build when it is requested, so a failed build still has the "default" tag.
       if (path === "/templates/template/tags") {
-        return Response.json([{ tag: "default", buildID: "build", createdAt: new Date().toISOString() }]);
+        return Response.json(
+          Object.entries(tags).map(([tag, buildID]) => ({ tag, buildID, createdAt: new Date().toISOString() })),
+        );
       }
-      if (path === "/templates/template/builds/build/status") {
+      if (path === `/templates/template/builds/${buildId}/status`) {
         const status = build === "built" ? "ready" : "error";
-        return Response.json({ templateID: "template", buildID: "build", status, logs: [], logEntries: [] });
+        return Response.json({ templateID: "template", buildID: buildId, status, logs: [], logEntries: [] });
       }
       if (request.method === "POST" && path === "/v2/sandboxes") {
         creates.push((await request.json()) as Record<string, unknown>);
@@ -95,5 +101,5 @@ export function fakeE2bApi(build: "missing" | "failed" | "built", createStatus =
       return new Response(null, { status: 404 });
     },
   });
-  return { server, creates };
+  return { server, creates, tags, aliasLookups: () => aliasLookups };
 }

@@ -5,6 +5,7 @@ import {
   digestOf,
   isTerminal,
   parseDurationMs,
+  providerArtifact,
   type TemplateSnapshot,
   templateServices,
   type WorkspaceCreateRequest,
@@ -20,6 +21,8 @@ import type {
   WorkspaceRow,
   WorkspaceStore,
 } from "@pstdio/pocketcoder-runtime-core";
+
+import { recipeItem } from "../templates/template-item";
 
 // Application service behind the workspace routes. Handlers stay focused on
 // request flow; scheduling, SQL, and driver logic live below this layer.
@@ -56,6 +59,8 @@ function conversationResume(
 }
 
 export function toResource(row: WorkspaceRow): WorkspaceResource {
+  const { spec, manifest } = row.templateSnapshot;
+  const recipe = recipeItem(spec.recipe, manifest);
   return {
     id: row.id,
     external_id: row.externalId,
@@ -63,6 +68,7 @@ export function toResource(row: WorkspaceRow): WorkspaceResource {
       name: row.templateName,
       version: row.templateVersion,
       digest: row.templateDigest,
+      ...(recipe ? { recipe } : {}),
     },
     state: row.state,
     reason_code: row.reasonCode,
@@ -70,6 +76,7 @@ export function toResource(row: WorkspaceRow): WorkspaceResource {
     network: { state: row.networkState },
     change_cursor: row.changeSeq,
     provider_kind: row.providerKind,
+    provider_artifact: providerArtifact(row.providerRef),
     provisioning_mode: row.provisioningMode,
     health: row.health,
     created_at: row.createdAt.toISOString(),

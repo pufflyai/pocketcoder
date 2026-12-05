@@ -11,6 +11,7 @@ import { decodeStringCursor, encodeCursor } from "../http/pagination";
 import { COMMON_ERROR_RESPONSES } from "../http/shared-routes";
 import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import { templateAuthorized } from "../workspaces/service";
+import type { GitRecipeOptions } from "./git-recipe";
 import { safeTemplateItem } from "./template-item";
 import { registerTemplateMutations } from "./template-mutations";
 
@@ -19,13 +20,14 @@ export function registerCatalogRoutes({
   store,
   egressImage,
   provider,
+  gitRecipes,
 }: {
   app: OpenAPIHono<AppEnv>;
   store: Store;
   egressImage?: string | null;
-  provider: WorkspaceProvider;
+  gitRecipes?: GitRecipeOptions;
 }) {
-  registerTemplateMutations(app, store, provider, egressImage);
+  registerTemplateMutations(app, store, egressImage, gitRecipes);
   app.openapi(
     createRoute({
       method: "get",

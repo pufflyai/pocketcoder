@@ -1,5 +1,8 @@
 # Canonical workload templates
 
+See [Publish a pinned Git recipe](git-recipes.md) for E2B recipes, including
+the default Pi image and a custom tool image.
+
 `pocketcoder.dev/v1` defines one workload contract. Operations select pinned
 `process`, `service`, or `pi` adapters. An arbitrary process needs no
 agent wrapper or credentials. Generic HTTP transport can use the `service`

@@ -21,6 +21,7 @@ export const ERROR_CODES = {
   "template.version_not_found": 404,
   "template.version_immutable": 409,
   "template.not_authorized": 403,
+  "template.provider_unsupported": 409,
   "workspace.not_found": 404,
   "workspace.external_id_conflict": 409,
   "workspace.not_ready": 409,

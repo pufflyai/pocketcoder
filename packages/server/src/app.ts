@@ -65,6 +65,7 @@ import { composeSessionRecovery, type ManagedSessionDeps, registerManagedSession
 import type { RecoveryArchives } from "./sessions/recovery-archives";
 import { createSessionPurge } from "./sessions/session-purge";
 import { registerCatalogRoutes } from "./templates/catalog-routes";
+import type { GitRecipeOptions } from "./templates/git-recipe";
 import { terminalCallbacks } from "./terminals/terminal-audit";
 import { terminalConnectValidator, terminalWsEvents } from "./terminals/terminal-ws";
 import { composeWorkspaceRuntime, workspaceSecretFactory } from "./workspace-runtime";
@@ -91,6 +92,7 @@ export interface BuildDeps extends ManagedSessionDeps {
   issuerClient?: ReturnType<typeof createIssuerClient>;
   eventSigningKey?: string;
   egressImage?: string | null;
+  gitRecipes?: GitRecipeOptions;
   limits: AdmissionLimits;
   workloadLimits?: SchedulerDeps["workloadLimits"];
   workspaceServerUrl: string;
@@ -305,7 +307,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const vault = controllerVault(store, deps);
   if (vault) registerSecretRoutes(app, vault);
   registerManagedSessionRoutes(app, { ...deps, store, executionDispatcher, inputs, previews, liveTurns, provider });
-  registerCatalogRoutes({ app, store, egressImage: deps.egressImage, provider });
+  registerCatalogRoutes({ app, store, egressImage: deps.egressImage, provider, gitRecipes: deps.gitRecipes });
   registerPrincipalRoutes(app, store);
   registerKeyRoutes(app, store, pepper);
   registerKeyRotationRoutes(app, store, pepper);

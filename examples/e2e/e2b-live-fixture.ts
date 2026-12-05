@@ -78,10 +78,9 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
   let server: ReturnType<typeof Bun.spawn> | undefined;
 
   // Renders the published Rivet image as a service template whose model access is an expiring lease.
-  // customize changes the template before it is built, such as adding a preview.
-  async function rivetTemplate(customize?: (template: SessionTemplate) => void) {
-    await command(["docker", "pull", "--quiet", image], { quiet: true });
-    const template = await imageSessionTemplate(image, "rivet-pi");
+  async function rivetManifest(workloadImage = image as string, name = "rivet-pi", version = "2.0.0") {
+    await command(["docker", "pull", "--quiet", workloadImage], { quiet: true });
+    const template = await imageSessionTemplate(workloadImage, name, version);
     template.spec.security.writableMemoryPaths = ["/tmp", "/workspace", "/home/agent"];
     const session = template.spec.services.session?.process;
     const message = template.spec.operations.message;
@@ -103,12 +102,11 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       delivery: "workspace-expiring-file",
       maxLeaseSeconds: 600,
     };
-    customize?.(template);
-    return e2bTemplate(template);
+    return template;
   }
 
-  // Writes a template manifest into the controller's template folder and builds its E2B template.
-  async function e2bTemplate(template: { metadata: { name: string } }) {
+  async function rivetTemplate() {
+    const template = await rivetManifest();
     const directory = resolve(tempDir, "templates");
     await mkdir(directory, { recursive: true });
     const path = resolve(directory, `${template.metadata.name}.json`);
@@ -205,6 +203,7 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       profile: Partial<managed.ProfileConfig> = {},
     ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile, scopes: [] }),
     image: image as string,
+    rivetManifest,
     rivetTemplate,
     e2bTemplate,
     startController,

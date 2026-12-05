@@ -17,6 +17,7 @@ function workspace(overrides: Partial<WorkspaceResource> = {}): WorkspaceResourc
     agent_state: "stable",
     change_cursor: 1,
     provider_kind: "docker",
+    provider_artifact: null,
     provisioning_mode: "cold",
     network: { state: "ready" },
     health: {},

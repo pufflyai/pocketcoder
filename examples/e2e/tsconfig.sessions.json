@@ -3,6 +3,7 @@
   "include": [
     "local.ts",
     "e2b-rivet.ts",
+    "e2b-git-recipes.ts",
     "e2b-live-fixture.ts",
     "e2b-helm*.ts",
     "e2b-preview.ts",

@@ -267,6 +267,26 @@ works on every provider. The SDK throws `PocketCoderError` with `code`,
 
 Template metadata identifies its immutable name, version, and digest. The native session producer supplies the conversation content.
 
+`POST /v1/templates` accepts an inline `{ "manifest": ... }` or a pinned
+`{ "git": { "url": ..., "revision": ..., "path": ... } }`. Use the full
+40-character commit ID. Both forms require `templates:write` and a grant for
+the template name. A new version returns 201, an identical publication returns
+200, and changing the content of a published version returns 409. A template
+that binds a credential issuer also requires `secrets:write`.
+
+`POST /v1/templates/validate` accepts the Git form and returns the resolved
+revision without publishing it. A missing commit, invalid recipe, or missing
+E2B build for a new publication returns 400. Once published, validation returns
+the stored provider build. A recipe that needs an unsupported provider feature
+returns 409.
+
+The list, named catalog, publication response and workspace `template` field
+include `recipe` for Git-published versions. It contains the Git `source`,
+workload `image`, runtime pin, required operation capabilities, CPU and memory
+limits, and the `provider` with its base image, optional egress image, and
+recorded E2B artifact and VM CPU, memory and disk size. The workspace's top-level `provider_artifact` reports the
+artifact used by the launch once it exists. See the [Git recipe guide](git-recipes.md).
+
 ## Workspaces
 
 ### Create — `POST /v1/workspaces` (scope `workspaces:create`)
@@ -320,6 +340,12 @@ GET  /v1/workspaces/{id}/logs          scope logs:read          query: cursor (o
 GET  /v1/workspaces/{id}/network-events scope network:read      query: cursor (opaque), limit
 GET  /v1/workspaces/{id}/terminal-sessions scope terminal:read  query: cursor (opaque), limit
 ```
+
+`provider_artifact` names the exact provider build a workspace started from, such
+as `{"kind": "e2b-template", "id": "<template ID>", "build": "<build ID>"}` on E2B.
+The template name and version pick the recipe; this field records what it
+resolved to at launch. It is `null` until the launch commits, and for providers
+that do not record one.
 
 States: `queued → provisioning → connected → ready`, followed by
 `terminating → succeeded | failed | canceled | expired` or

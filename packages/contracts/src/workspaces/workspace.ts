@@ -6,7 +6,9 @@ import {
   ResolvedSourceSchema,
   SourceDescriptorSchema,
 } from "../persistence/persistence";
+import { GitTemplateRecipeItemSchema } from "../templates/git-recipe";
 import { TemplateProviderSchema } from "../templates/provider-operations";
+import { ProviderArtifactSchema } from "./provider-artifact";
 
 // Workspace lifecycle. A workspace is one isolated coding-agent session
 // created from a template snapshot. Terminal states never reopen.
@@ -134,6 +136,7 @@ export const WorkspaceCreateRequestSchema = z.object({
 export type WorkspaceCreateRequest = z.infer<typeof WorkspaceCreateRequestSchema>;
 
 export const TemplateRefSchema = z.object({
+  recipe: GitTemplateRecipeItemSchema.optional(),
   name: z.string(),
   version: z.string(),
   digest: z.string(),
@@ -148,6 +151,7 @@ export const WorkspaceResourceSchema = z.object({
   agent_state: z.enum(AGENT_STATES),
   change_cursor: z.number().int().nonnegative(),
   provider_kind: z.string().nullable(),
+  provider_artifact: ProviderArtifactSchema.nullable(),
   provisioning_mode: z.enum(["cold", "warm"]).nullable(),
   network: z.object({ state: z.enum(NETWORK_STATES) }),
   health: z.record(z.string(), z.string()),
@@ -203,6 +207,7 @@ export const WorkspaceListQuerySchema = z.object({
 });
 
 export const TemplateListItemSchema = z.object({
+  recipe: GitTemplateRecipeItemSchema.optional(),
   name: z.string(),
   version: z.string(),
   digest: z.string(),

@@ -248,11 +248,21 @@ export {
   RecoveryUploadGrantSchema,
 } from "./sessions/recovery-point";
 export * from "./templates/finite-outputs";
+export {
+  type GitTemplateRecipe,
+  type GitTemplateSource,
+  GitTemplateSourceSchema,
+  type RecipeProvider,
+} from "./templates/git-recipe";
 export * from "./templates/provider-operations";
 export * from "./templates/runtime-credentials";
 export { sessionTemplate } from "./templates/session-template";
 export * from "./templates/template";
-export { TemplatePublishRequestSchema, TemplateVersionParamsSchema } from "./templates/template-api";
+export {
+  GitTemplateRequestSchema,
+  TemplatePublishRequestSchema,
+  TemplateVersionParamsSchema,
+} from "./templates/template-api";
 export {
   renderTemplateManifest,
   renderWorkloadTemplateManifest,
@@ -303,6 +313,7 @@ export * from "./workspaces/finite-process";
 export * from "./workspaces/lifetime";
 export * from "./workspaces/native-publication";
 export * from "./workspaces/producer-observation";
+export { type ProviderArtifact, ProviderArtifactSchema, providerArtifact } from "./workspaces/provider-artifact";
 export * from "./workspaces/service-control";
 export * from "./workspaces/workload-operation";
 export {
