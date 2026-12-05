@@ -26,6 +26,7 @@ import {
 import { clearSourceCredential, preflightNetwork, startNetworkMonitor } from "./bootstrap/supervisor-setup";
 import { prepareCheckpoint } from "./checkpoints/checkpoint-coordinator";
 import { quiesceArchive } from "./checkpoints/quiesce-archive";
+import { hostLeaseFiles } from "./credentials/lease-directory";
 import { WorkspaceCredentials } from "./credentials/workspace-credentials";
 import { SupervisorScreenshots } from "./displays/screenshots";
 import { SupervisorLogs } from "./observability/supervisor-logs";
@@ -99,13 +100,16 @@ class Supervisor {
     });
     this.screenshots = new SupervisorScreenshots(input.server_url, () => this.exec);
     this.logs = new SupervisorLogs(this.sendFrame.bind(this));
-    this.credentials = new WorkspaceCredentials({
-      send: (message) => this.sendFrame(message.type, message.payload),
-      addSecret: this.logs.addSecret.bind(this.logs),
-      expired: () => {
-        void this.gracefulShutdown();
+    this.credentials = new WorkspaceCredentials(
+      {
+        send: (message) => this.sendFrame(message.type, message.payload),
+        addSecret: this.logs.addSecret.bind(this.logs),
+        expired: () => {
+          void this.gracefulShutdown();
+        },
       },
-    });
+      hostLeaseFiles(),
+    );
     this.harness = createSupervisorHarness(input, {
       send: this.sendFrame.bind(this),
       logs: this.logs,

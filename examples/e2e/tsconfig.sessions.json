@@ -12,6 +12,7 @@
     "e2b-recovery-points.ts",
     "e2b-session-purge.ts",
     "e2b-tenants.ts",
+    "rivet-managed-sessions.ts",
     "local-echo.ts",
     "private-image.ts",
     "contract*.ts",

@@ -301,6 +301,23 @@ and `POCKETCODER_SECRET_KEY` across restarts. Keep the agent listener at the
 same address (`POCKETCODER_WORKSPACE_SERVER_URL`). A restarted controller then
 finds its running VMs by their E2B metadata, and their supervisors reconnect.
 VMs it has no record of are left alone.
+
+## Rivet Engine
+
+Lightweight workspaces run as actors on a standalone Rivet Engine and its worker
+pools. [`deploy/rivet`](../deploy/rivet) has a one-worker `smoke` profile and a
+`multi-worker` profile with separate Engine and worker pools. Both pin
+`rivetdev/engine:3.1.2` and `rivetkit@3.1.2`. Install, credentials, backup and
+restore, restart and upgrade, and measured limits are in
+[Standalone Rivet Engine](rivet-engine.md).
+
+- Back up the Engine's log disk and its bucket together, with the Engine stopped.
+  A bucket alone does not restore.
+- Only the Engine and its operator job read the Engine admin token. Workers and
+  clients get one-day tokens scoped to one Rivet namespace.
+- Keep at most about 256 requests in flight per 4 GiB Engine. Above that, the
+  Engine refuses work with typed overload errors, and the p99 passes 20 seconds.
+
 ## Store
 
 PocketCoder keeps its state in PostgreSQL or in embedded PGlite. Both use the

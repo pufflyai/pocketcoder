@@ -219,12 +219,51 @@ template grants. See [private images](templates.md#private-images).
 ## Templates
 
 ```text
-GET /v1/templates             scope templates:read   → { items: [{name, version, digest, description?, status}] }
+GET /v1/templates             scope templates:read   → { items: [{name, version, digest, description?, status, provider}] }
 GET /v1/templates/{name}      scope templates:read   → { name, versions: [...] }
 GET /v1/warm-pools            scope admin            → { items: [...], metrics: {...} }
 ```
 
 Only templates on the principal's allowlist are visible; others 404.
+
+`provider` names the runtime that runs the template's workspaces and the
+operations it lacks. One controller runs one provider, so every item shows the same value:
+
+```json
+{ "kind": "rivet", "unsupportedOperations": ["attachments", "previews", "terminals", "displays"] }
+```
+
+An E2B controller reports `{ "kind": "e2b", "unsupportedOperations": [] }`. See
+[choose a runtime](templates.md#choose-a-runtime-rivet-or-e2b).
+
+### Unsupported operations
+
+A call for an operation the provider lacks fails with `409 operation.unsupported`.
+`details` names the provider and the operation:
+
+```json
+{
+  "error": {
+    "code": "operation.unsupported",
+    "message": "Workspaces on rivet do not support attachments.",
+    "request_id": "…",
+    "details": { "provider": "rivet", "operation": "attachments" }
+  }
+}
+```
+
+| Operation | Calls that check it |
+| --- | --- |
+| `attachments` | `PUT /v1/sessions/{id}/inputs/{inputId}`, `POST /v1/sessions/{id}/requests` with attachment IDs |
+| `previews` | `POST /v1/sessions/{id}/previews/{name}`, `POST /v1/workspaces/{id}/previews/{name}` |
+| `terminals` | `GET /v1/workspaces/{id}/terminal` |
+| `displays` | `POST /v1/workspaces/{id}/display` |
+
+The check depends only on the provider, so no retry or later state makes the
+operation work. It runs before the session and workspace state checks and gives
+the same answer for any session or workspace ID. A request without attachments
+works on every provider. The SDK throws `PocketCoderError` with `code`,
+`status` and `details`.
 
 Template metadata identifies its immutable name, version, and digest. The native session producer supplies the conversation content.
 

@@ -9,6 +9,7 @@ import {
 import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import type { Hub } from "../control-channel/hub";
 import { type AppEnv, requireScope } from "../http/middleware";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import type { WorkspaceService } from "../workspaces/service";
 import type { ViewAdmission } from "./admission";
 import { registerGrantRoutes } from "./grant-routes";
@@ -25,6 +26,7 @@ export function composePreviews(deps: {
   hub: Hub;
   views: ViewAdmission;
   policy: ViewPolicy;
+  provider: WorkspaceProvider;
 }) {
   const sessions = new PreviewSessions(deps.store, deps.service);
   const grants = new PreviewGrants(deps.store);
@@ -70,6 +72,7 @@ export function composePreviews(deps: {
     app.post("/v1/workspaces/:id/previews/:name", requireScope("previews:open"), async (c) => {
       const name = PreviewNameSchema.safeParse(c.req.param("name"));
       if (!name.success) throw new ApiError("validation.invalid", "Invalid preview name.");
+      deps.provider.require("previews");
       const id = c.req.param("id");
       const body = await c.req.text();
       let input: unknown = {};

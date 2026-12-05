@@ -6,6 +6,7 @@ import {
   ResolvedSourceSchema,
   SourceDescriptorSchema,
 } from "../persistence/persistence";
+import { TemplateProviderSchema } from "../templates/provider-operations";
 
 // Workspace lifecycle. A workspace is one isolated coding-agent session
 // created from a template snapshot. Terminal states never reopen.
@@ -207,6 +208,7 @@ export const TemplateListItemSchema = z.object({
   digest: z.string(),
   description: z.string().optional(),
   status: z.enum(["active", "available", "retired"]),
+  provider: TemplateProviderSchema,
 });
 
 export type TemplateListItem = z.infer<typeof TemplateListItemSchema>;

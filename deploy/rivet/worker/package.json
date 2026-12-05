@@ -1,0 +1,10 @@
+{
+  "name": "@pstdio/pocketcoder-rivet-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@rivet-dev/agentos-core": "0.4.9",
+    "rivetkit": "3.1.2"
+  }
+}

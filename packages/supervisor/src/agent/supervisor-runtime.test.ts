@@ -27,6 +27,8 @@ test.each(["complete", "truncated"])(
       ran = resolveRunning;
     });
     const phases: string[] = [];
+    // The supervisor's own log lines name why an installation failed (CI saw one rare failure).
+    const logs: string[] = [];
     let grant: RestoreTransferSpec;
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -100,6 +102,7 @@ test.each(["complete", "truncated"])(
                 outputs: {},
               },
             });
+          if (frame.type === "log_chunk") logs.push(Buffer.from(frame.payload.content_b64, "base64").toString());
           if (frame.type === "checkpoint_installed") phases.push(frame.payload.phase);
           if (frame.type === "restore_status" && frame.payload.phase === "ready") phases.push("ready");
           if (frame.type === "process_state" && frame.payload.phase === "exited") {
@@ -158,7 +161,7 @@ test.each(["complete", "truncated"])(
       release();
       await running;
       if (mode === "complete") {
-        expect(phases).toEqual(["installed", "running", "ready"]);
+        expect(phases, logs.join("")).toEqual(["installed", "running", "ready"]);
         expect(await readFile(setupMarker)).toEqual(f.bytes);
         worker.kill("SIGTERM");
         expect(await worker.exited).toBe(0);

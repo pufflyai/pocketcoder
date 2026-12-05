@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { executionPublicationPolicy, type WorkloadTemplate } from "@pstdio/pocketcoder-contracts";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { SessionProducer } from "./producer";
 
 test("native terminal observations fit the relay with escaped final text and many UTF-8 filenames", async () => {
@@ -24,7 +25,7 @@ test("native terminal observations fit the relay with escaped final text and man
   await writeFile(full, Buffer.alloc(policy.bytes, 42));
   await writeFile(empty, "");
   const finalResponse = "\0".repeat(240 * 1024);
-  const producer = new SessionProducer(join(root, "journal"), async (run) => {
+  const producer = new SessionProducer(fileJournal(join(root, "journal")), async (run) => {
     const publish = run.publishFile;
     if (!publish) throw new Error("Missing publication capability");
     publish({ path: full, name: "😀".repeat(120), mediaType: "application/octet-stream" });

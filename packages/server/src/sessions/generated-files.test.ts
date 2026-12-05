@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256Hex } from "@pstdio/pocketcoder-contracts";
-import { SessionProducer, sessionResponse } from "@pstdio/pocketcoder-supervisor/testing";
+import { fileJournal, SessionProducer, sessionResponse } from "@pstdio/pocketcoder-supervisor/testing";
 import { eq } from "drizzle-orm";
 import { managedFixture } from "./managed-fixture.test";
 import { sdkClient } from "./sdk-fixture.test";
@@ -19,7 +19,7 @@ test.each([
     const path = join(directory, "report.csv");
     await writeFile(path, bytes);
     let runs = 0;
-    const producer = new SessionProducer(join(directory, "journal"), async (run) => {
+    const producer = new SessionProducer(fileJournal(join(directory, "journal")), async (run) => {
       runs++;
       if (!run.publishFile) throw new Error("Missing publication capability");
       run.publishFile({ path, name: "Årsrapport.csv", mediaType: "text/csv" });
