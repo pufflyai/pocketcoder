@@ -17,6 +17,7 @@ export interface CliRecipeCheck {
   keyFile: string;
   otherKeyFile: string;
   template: string;
+  gitRecipes?: boolean;
   // The deterministic model answers these prompts.
   prompts: { write: string; recall: string; hold: string; whoami: string; version: string };
   sessions?: { chats: string[]; old: string; markers: Record<string, string> };
@@ -166,6 +167,21 @@ async function start() {
   const digests = await catalog();
   const five = await fiveChats();
   const old = await olderRevision();
+  let recipeArtifacts: Record<string, string> | undefined;
+  if (check.gitRecipes) {
+    const { items } = await api.workspaces.list({ state: "ready" });
+    const versions = [...new Set(items.map((item) => item.template.version))].sort();
+    assert.deepEqual(versions, ["1.0.0", "2.0.0"]);
+    for (const workspace of items) {
+      const { template, provider_artifact } = workspace;
+      assert.ok(template.recipe?.provider.kind === "rivet");
+      assert.deepEqual(provider_artifact, template.recipe.provider.artifact);
+      assert.equal(provider_artifact?.build, digests[template.version]);
+    }
+    recipeArtifacts = Object.fromEntries(
+      items.map((item) => [item.template.version, item.provider_artifact?.build ?? ""]),
+    );
+  }
   // Rivet keeps no attachments yet, so an upload is refused with a clear error.
   const file = { inputId: randomUUID(), name: "brief.txt", mediaType: "text/plain", bytes: Buffer.from("brief") };
   const upload = await outcome(() => api.sessions.upload(five.chats[0] ?? "", file));
@@ -174,6 +190,7 @@ async function start() {
   const cancel = await cancelOne(five.chats[4] ?? "", five.chats[0] ?? "", five.markers);
   return {
     digests,
+    recipeArtifacts,
     sessions: { chats: five.chats, old: old.session, markers: five.markers },
     cli: five.cli,
     old,
