@@ -1,0 +1,254 @@
+# Control node: Embed's StatefulSet (embed/kubernetes/statefulset.yaml at
+# 3c96ba984) without the orchestrator and its host preparation, plus an
+# S3-compatible store (SeaweedFS; MinIO is archived and no longer
+# distributed). Changes from upstream are marked "PocketCoder".
+apiVersion: v1
+kind: Service
+metadata:
+  name: e2b-control
+spec:
+  clusterIP: None
+  selector:
+    app: e2b-control
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: e2b-control
+spec:
+  serviceName: e2b-control
+  replicas: 1
+  selector:
+    matchLabels:
+      app: e2b-control
+  template:
+    metadata:
+      labels:
+        app: e2b-control
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 120
+      # PocketCoder: the api lists orchestrator pods through this account.
+      serviceAccountName: e2b-api
+      nodeSelector:
+        e2b.dev/role: control
+      initContainers:
+        - name: postgres
+          image: postgres:18.6-alpine
+          restartPolicy: Always
+          args: ["-c", "listen_addresses=127.0.0.1"]
+          env:
+            - { name: POSTGRES_USER, value: postgres }
+            - { name: POSTGRES_PASSWORD, value: postgres }
+            - { name: POSTGRES_DB, value: postgres }
+            - { name: PGDATA, value: /var/lib/postgresql/18/docker }
+          volumeMounts:
+            - { name: postgres, mountPath: /var/lib/postgresql }
+          startupProbe:
+            exec: { command: ["pg_isready", "-U", "postgres", "-d", "postgres"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+        # PocketCoder: reachable by the workers' orchestrators, so it binds all
+        # interfaces. No password: the pinned orchestrator refuses a Redis
+        # password without TLS. Only cluster nodes may reach it (firewall), and
+        # sandboxes are denied 10.0.0.0/8 by the orchestrator.
+        - name: redis
+          image: redis:7.4.6
+          restartPolicy: Always
+          args: ["--bind", "0.0.0.0"]
+          startupProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+        # PocketCoder: listens on all interfaces (config/clickhouse-config.xml) for the workers.
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:25.8.30.16
+          restartPolicy: Always
+          env:
+            - { name: CLICKHOUSE_USER, value: clickhouse }
+            - { name: CLICKHOUSE_PASSWORD, value: clickhouse }
+            - { name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1" }
+          volumeMounts:
+            - { name: clickhouse, mountPath: /var/lib/clickhouse }
+            - { name: clickhouse-config, mountPath: /etc/clickhouse-server/config.d/config.xml, subPath: config.xml }
+            - { name: clickhouse-config, mountPath: /etc/clickhouse-server/config.d/docker_related_config.xml, subPath: docker_related_config.xml }
+          startupProbe:
+            exec: { command: ["clickhouse-client", "--user", "clickhouse", "--password", "clickhouse", "--query", "SELECT 1"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+        # PocketCoder: the http source listens on all interfaces (config/vector.toml) for the workers.
+        - name: vector
+          image: timberio/vector:0.51.1-alpine
+          restartPolicy: Always
+          env:
+            - { name: VECTOR_CONFIG, value: /etc/vector/vector.toml }
+            - { name: VECTOR_LOG, value: warn }
+          volumeMounts:
+            - { name: vector-config, mountPath: /etc/vector/vector.toml, subPath: vector.toml }
+          startupProbe:
+            httpGet: { host: 127.0.0.1, port: 44313, path: /health }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 12
+        # PocketCoder: shared snapshot and template storage. The master, volume and
+        # filer bind loopback; only the S3 gateway below, which checks
+        # credentials, listens on the network.
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:4.56
+          restartPolicy: Always
+          command: ["weed", "server", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-filer", "-master.volumeSizeLimitMB=1024", "-volume.max=0"]
+          volumeMounts:
+            - { name: seaweedfs, mountPath: /data }
+          startupProbe:
+            tcpSocket: { host: 127.0.0.1, port: 8888 }
+            periodSeconds: 5
+            failureThreshold: 30
+        - name: s3
+          image: chrislusf/seaweedfs:4.56
+          restartPolicy: Always
+          command: ["weed", "s3", "-filer=127.0.0.1:8888", "-ip.bind=0.0.0.0", "-port=9100", "-config=/etc/seaweedfs/s3.json"]
+          volumeMounts:
+            - { name: storage-config, mountPath: /etc/seaweedfs, readOnly: true }
+          startupProbe:
+            tcpSocket: { host: 127.0.0.1, port: 9100 }
+            periodSeconds: 5
+            failureThreshold: 30
+        - name: buckets
+          image: chrislusf/seaweedfs:4.56
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              have="$(echo 's3.bucket.list' | weed shell -master=127.0.0.1:9333 2>/dev/null)"
+              for b in e2b-templates e2b-build-cache; do
+                echo "$have" | grep -q "$b" || echo "s3.bucket.create -name $b" | weed shell -master=127.0.0.1:9333
+              done
+              echo 's3.bucket.list' | weed shell -master=127.0.0.1:9333
+        - name: db-migrator
+          image: E2B_DB_MIGRATOR_IMAGE
+          env:
+            - { name: POSTGRES_CONNECTION_STRING, value: "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" }
+        - name: clickhouse-migrator
+          image: E2B_CLICKHOUSE_MIGRATOR_IMAGE
+          env:
+            - { name: GOOSE_DBSTRING, value: "clickhouse://clickhouse:clickhouse@127.0.0.1:9000/default" }
+        - name: seed
+          image: E2B_SEED_IMAGE
+          env:
+            - { name: POSTGRES_CONNECTION_STRING, value: "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" }
+            - { name: OIDC_ISSUER, value: "http://localhost:4444/" }
+            - { name: OIDC_SUBJECT, value: local-dev-user }
+            - { name: SEED_TEAM_API_KEY, value: random }
+            - { name: SEED_TEAM_API_KEY_FILE, value: /run/e2b/team-api-key }
+          volumeMounts:
+            - { name: seed-state, mountPath: /run/e2b }
+        - name: api
+          image: E2B_API_IMAGE
+          restartPolicy: Always
+          args: ["--port", "3000"]
+          env:
+            - { name: ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: e2b-api, key: ADMIN_TOKEN } } }
+            - { name: SANDBOX_ACCESS_TOKEN_HASH_SEED, valueFrom: { secretKeyRef: { name: e2b-api, key: SANDBOX_ACCESS_TOKEN_HASH_SEED } } }
+            - { name: NODE_ID, value: api }
+            - { name: ENVIRONMENT, value: local }
+            # PocketCoder: upstream Kubernetes discovery instead of one local address.
+            # The orchestrator pods run both services, so both planes list them.
+            - { name: SERVICE_DISCOVERY_PROVIDER, value: kubernetes }
+            - { name: K8S_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - { name: K8S_ORCHESTRATOR_POD_LABEL_SELECTOR, value: "app.kubernetes.io/name=orchestrator" }
+            - { name: K8S_TEMPLATE_MANAGER_POD_LABEL_SELECTOR, value: "app.kubernetes.io/name=orchestrator" }
+            - { name: POSTGRES_CONNECTION_STRING, value: "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" }
+            - { name: REDIS_URL, value: 127.0.0.1:6379 }
+            - { name: CLICKHOUSE_CONNECTION_STRING, value: "clickhouse://clickhouse:clickhouse@127.0.0.1:9000/default" }
+            - { name: LOGS_READ_CONFIG, value: "true" }
+            - { name: PAUSE_REFUSAL_RESTORE, value: "true" }
+            - { name: LOGS_COLLECTOR_ADDRESS, value: "http://127.0.0.1:20006" }
+            - { name: API_INTERNAL_GRPC_PORT, value: "5009" }
+            - { name: API_EDGE_GRPC_PORT, value: "5109" }
+            - { name: PPROF_PORT, value: "6060" }
+            - { name: VOLUME_TOKEN_ENABLED, value: "false" }
+            - { name: AUTH_PROVIDER_CONFIG, value: '{"jwt":[]}' }
+            - { name: DEFAULT_KERNEL_VERSION, valueFrom: { configMapKeyRef: { name: e2b-versions, key: E2B_KERNEL_VERSION } } }
+            - { name: DEFAULT_FIRECRACKER_VERSION, valueFrom: { configMapKeyRef: { name: e2b-versions, key: E2B_FIRECRACKER_VERSION } } }
+          startupProbe:
+            httpGet: { host: 127.0.0.1, port: 3000, path: /health }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 30
+        - name: client-proxy
+          image: E2B_CLIENT_PROXY_IMAGE
+          restartPolicy: Always
+          env:
+            - { name: NODE_ID, value: client-proxy }
+            - { name: ENVIRONMENT, value: local }
+            - { name: REDIS_URL, value: 127.0.0.1:6379 }
+            - { name: API_INTERNAL_GRPC_ADDRESS, value: 127.0.0.1:5009 }
+            - { name: PROXY_PORT, value: "3002" }
+            - { name: HEALTH_PORT, value: "3003" }
+          startupProbe:
+            httpGet: { host: 127.0.0.1, port: 3003, path: / }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+        - name: base-template
+          image: E2B_NODE_E2B_IMAGE
+          env:
+            - { name: E2B_API_URL, value: "http://127.0.0.1:3000" }
+            - { name: FORCE_REBUILD, value: "0" }
+          volumeMounts:
+            - { name: seed-state, mountPath: /run/e2b }
+          command:
+            - /bin/sh
+            - -c
+            - |
+              test -s /run/e2b/team-api-key || { echo "build-base-template: the seed left no /run/e2b/team-api-key" >&2; exit 2; }
+              E2B_API_KEY="$(cat /run/e2b/team-api-key)" exec node /app/build-base-template.mjs
+      containers:
+        # PocketCoder: writes the SDK variables for the control node's internal IP
+        # to sdk.env, mode 0600, and never prints the key.
+        - name: ready
+          image: E2B_TOOLS_IMAGE
+          env:
+            - { name: NODE_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+          volumeMounts:
+            - { name: seed-state, mountPath: /run/e2b }
+          readinessProbe:
+            exec: { command: ["test", "-s", "/run/e2b/sdk.env"] }
+            periodSeconds: 5
+          command:
+            - /bin/sh
+            - -c
+            - |
+              umask 077
+              chmod 600 /run/e2b/team-api-key
+              last=""
+              while :; do
+                key="$(cat /run/e2b/team-api-key 2>/dev/null)"
+                if [ -n "$key" ] && [ "$key" != "$last" ]; then
+                  printf 'export E2B_API_KEY=%s\nexport E2B_API_URL=http://%s:3000\nexport E2B_SANDBOX_URL=http://%s:3002\n' "$key" "$NODE_IP" "$NODE_IP" > /run/e2b/sdk.env.tmp
+                  mv /run/e2b/sdk.env.tmp /run/e2b/sdk.env
+                  echo "E2B stack is up: api http://$NODE_IP:3000, client-proxy http://$NODE_IP:3002; the key is in sdk.env on the node (mode 0600)"
+                  last="$key"
+                fi
+                sleep 5
+              done
+      volumes:
+        - name: clickhouse-config
+          configMap: { name: clickhouse-config }
+        - name: vector-config
+          configMap: { name: vector-config }
+        - name: storage-config
+          secret: { secretName: e2b-storage, items: [{ key: s3.json, path: s3.json }] }
+        - name: postgres
+          hostPath: { path: /var/lib/e2b/data/postgres, type: DirectoryOrCreate }
+        - name: clickhouse
+          hostPath: { path: /var/lib/e2b/data/clickhouse, type: DirectoryOrCreate }
+        - name: seaweedfs
+          hostPath: { path: /var/lib/e2b/data/seaweedfs, type: DirectoryOrCreate }
+        - name: seed-state
+          hostPath: { path: /var/lib/e2b/data/seed-state, type: Directory }
