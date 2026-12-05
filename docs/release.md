@@ -10,10 +10,10 @@ need a fresh controller, new principals or new keys to take a release.
    earlier release was edited or removed. Shipped migrations are listed with their
    hashes in `packages/db/shipped-migrations.json`. Change the schema with a new
    migration (`bun run db:generate`), never by editing an old one.
-2. **The upgrade test passes.** With a disposable PostgreSQL server:
+2. **The upgrade tests pass.** With a disposable PostgreSQL server:
 
    ```sh
-   POCKETCODER_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/postgres bun run test:postgres
+   POCKETCODER_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/postgres bun run test:upgrade
    ```
 
    `scripts/upgrade/upgrade.test.ts` checks out the previous releases from their
@@ -21,13 +21,23 @@ need a fresh controller, new principals or new keys to take a release.
    keys, templates, workspaces, checkpoints, conversation history), then upgrades
    it with the candidate. The test passes only when keys still authenticate,
    admission works, history reads back and old checkpoints end with their
-   documented result. CI runs the same test in the `stores` job.
+   documented result. PostgreSQL starts from the last 0.8.x release (and a
+   database first written by 0.7.1).
 
-   - PostgreSQL starts from the last 0.8.x release (and a database first written
-     by 0.7.1).
-   - PGlite has shipped since 0.9 but has no upgrade case yet. Add one before the
-     next release.
-3. **Release notes name every manual step.** The default is none. If a release
+   `scripts/upgrade/rollback.test.ts` does the same from the release of the
+   pinned consumer deployment (0.15.4) on PostgreSQL and on PGlite, and then
+   falls back to it. See
+   [upgrade from 0.15.4 and fall back](migration.md#upgrade-from-0154-and-fall-back).
+   CI runs both tests in the `upgrade` job.
+3. **The fallback release can still start.** While a deployment may fall back
+   to an older release, check what the candidate writes that it cannot read:
+   - A new migration ends the in-place fallback. The older release's migrator
+     stops on a migration it does not know, so the deployment must restore its
+     cutover backup instead. Say this in the release notes.
+   - A new deletion journal record kind or format ends every fallback. The
+     older release reads the whole journal when it starts and stops on a record
+     it does not know.
+4. **Release notes name every manual step.** The default is none. If a release
    needs one, the notes say what it is and which databases it applies to.
 
 ## After tagging
