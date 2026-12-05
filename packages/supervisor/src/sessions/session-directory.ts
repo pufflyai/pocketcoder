@@ -3,6 +3,7 @@ import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { SessionRun } from "./producer";
 import { installRecoveryPoint } from "./recovery-point";
+import { SessionRunError } from "./run-error";
 
 interface SessionDirectoryState {
   generation: number;
@@ -36,7 +37,12 @@ export async function prepareSessionDirectory(
     if (local?.pointId === restore.pointId) return restorePriorMessages;
   }
   // The replacement is visible only after verification, so interrupted restores can retry.
-  await installRecoveryPoint(directory, restore, signal, exists);
-  await recordSessionDirectory(statePath, restore.generation, restore.pointId);
+  try {
+    await installRecoveryPoint(directory, restore, signal, exists);
+    await recordSessionDirectory(statePath, restore.generation, restore.pointId);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new SessionRunError("restore_failed", `Could not restore the session's files: ${String(error)}`);
+  }
   return restorePriorMessages;
 }

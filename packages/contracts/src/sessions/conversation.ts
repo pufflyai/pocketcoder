@@ -13,8 +13,14 @@ export const SessionMessageSchema = z.object({
   occurredAt: z.iso.datetime(),
 });
 export type SessionMessage = z.infer<typeof SessionMessageSchema>;
+// The completed turn whose saved files a session restores from on new compute.
+export const SessionRecoveryPointSchema = z.object({
+  turnId: z.uuid(),
+  committedAt: z.iso.datetime(),
+});
 export const SessionConversationSchema = z.object({
   session: SessionSchema.pick({ state: true, reasonCode: true }),
+  recoveryPoint: SessionRecoveryPointSchema.nullable(),
   requests: z.array(RequestSchema),
   messages: z.array(SessionMessageSchema),
   cursor: z.string(),

@@ -85,6 +85,22 @@ available. The controller keeps the two newest points of each session. It delete
 older points, points whose turn never completed once their grant expires, and
 every point of a closed session.
 
+### Recovery states
+
+The session state and the conversation's `recoveryPoint` show where recovery
+stands. `recoveryPoint` names the completed turn whose files new compute starts
+from, or is `null` before the first saved turn.
+
+| What happened | What clients see |
+|---------------|------------------|
+| No compute; the session waits for work | `suspended` |
+| New compute is starting | `provisioning`; the next request restores `recoveryPoint` |
+| The session can run requests | `ready` |
+| New compute could not start | `failed` with `placement_failed`; `POST /v1/sessions/{sessionId}/resume` tries again |
+| The files could not be restored | that request ends `failed` with `restore_failed`; the next request tries the restore again |
+
+History and the recovery point stay readable in every state.
+
 Each credential slot has a separate session lease and install acknowledgement.
 A session dispatches credentialed work only while ready. Every delivery is a
 fresh mint. Rotation reads the current issuer token file, so session age and
