@@ -19,10 +19,10 @@ if (target === "unit" || target === "typecheck") {
   ];
   if (target === "unit") {
     const shard = process.env.CI_SHARD;
-    if (!shard) throw new Error("Unit tests require an explicit shard");
+    if (!shard) throw new Error("Unit tests require a shard in number/total format");
     args.push(
       "--",
-      `--shard=${shard}/5`,
+      `--shard=${shard}`,
       "--pass-with-no-tests",
       "--path-ignore-patterns=**/*conformance.test.ts",
       "--path-ignore-patterns=**/*.benchmark.test.ts",

@@ -138,7 +138,8 @@ export class SchedulerAdmission {
     const registrationDigest = secrets.digest(secret);
     const registrationExpiresAt = new Date(now.getTime() + this.context.timeoutMs(row, "start"));
     const input = launchInput(row, this.context.deps.workspaceServerUrl, secret);
-    const warm = await this.tryWarmLease(row, input, registrationDigest, registrationExpiresAt);
+    const provider = row.templateSnapshot.spec.recipe?.provider;
+    const warm = provider ? undefined : await this.tryWarmLease(row, input, registrationDigest, registrationExpiresAt);
     if (warm !== undefined) return warm;
     const claimed = await store.claimWorkspaceAdmission({
       workspaceId: row.id,
@@ -150,6 +151,8 @@ export class SchedulerAdmission {
     if (!claimed) return false;
     let providerCreationStarted = false;
     try {
+      if (provider && provider.kind !== driver.kind)
+        throw new Error(`The pinned recipe requires the ${provider.kind} workspace provider.`);
       const mounts = await this.prepareStorage(claimed);
       const runtimeSecrets = await this.resolveRuntimeSecrets(claimed);
       await store.managed.capacity.claimLaunch(claimed.id, claimed.launchAttempts, this.context.now());
