@@ -321,6 +321,12 @@ GET  /v1/workspaces/{id}/network-events scope network:read      query: cursor (o
 GET  /v1/workspaces/{id}/terminal-sessions scope terminal:read  query: cursor (opaque), limit
 ```
 
+`provider_artifact` names the exact provider build a workspace started from, such
+as `{"kind": "e2b-template", "id": "<template ID>", "build": "<build ID>"}` on E2B.
+The template name and version pick the recipe; this field records what it
+resolved to at launch. It is `null` until the launch commits, and for providers
+that do not record one.
+
 States: `queued → provisioning → connected → ready`, followed by
 `terminating → succeeded | failed | canceled | expired` or
 `preserving → preserved`. Terminal states never reopen;
