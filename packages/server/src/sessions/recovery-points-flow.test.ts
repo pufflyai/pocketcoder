@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeProducer, managedFixture } from "./managed-fixture.test";
@@ -47,6 +47,9 @@ test("a saved turn restores on replacement compute with history through that tur
     await m.settle();
     const [b] = producer.sent("run B");
     expect(b?.restore).toBeUndefined();
+    if (!b?.recovery) throw new Error("Missing upload grant");
+    const invalid = await upload(archives, b.recovery, { "notes.txt": "not a session archive" }, "other");
+    expect(invalid.status).toBe(422);
     producer.complete(b?.requestId ?? "", "done B");
     await m.settle();
 
@@ -66,6 +69,12 @@ test("a saved turn restores on replacement compute with history through that tur
     expect(c?.priorMessages).toEqual([
       { role: "user", content: "run A" },
       { role: "assistant", content: "done A" },
+      { role: "user", content: "run B" },
+      { role: "assistant", content: "done B" },
+    ]);
+    expect(c?.restorePriorMessages).toEqual([
+      { role: "user", content: "run A" },
+      { role: "assistant", content: "done A" },
     ]);
     const restore = c?.restore;
     if (!restore) throw new Error("Missing restore grant");
@@ -76,6 +85,7 @@ test("a saved turn restores on replacement compute with history through that tur
       ) as Promise<Response>;
     const bytes = new Uint8Array(await (await read(restore.token)).arrayBuffer());
     expect(`sha256:${createHash("sha256").update(bytes).digest("hex")}`).toBe(archiveDigest);
+    expect((await read(restore.token)).status).toBe(401);
     expect((await read("wrong-token")).status).toBe(401);
 
     // Without A's archive, as after restoring a data folder from an older backup, the next
@@ -101,6 +111,12 @@ test("a saved turn restores on replacement compute with history through that tur
       "run C",
       "done C",
     ]);
+    if (!d?.recovery) throw new Error("Missing replacement upload grant");
+    await mkdir(join(directory, "recovery-points"), { recursive: true, mode: 0o700 });
+    const replacementRuntime = (await m.f.store.getWorkspace(replacement.id))?.runtimeRegistration;
+    if (!replacementRuntime) throw new Error("Missing replacement runtime");
+    await m.f.store.endWorkspaceRuntime(replacement.id, replacementRuntime.incarnationId, new Date());
+    expect((await upload(archives, d.recovery, { "notes.txt": "from an ended runtime" })).status).toBe(401);
 
     // B's grant never produced a point; once it expires the sweep forgets it. A stays.
     const later = recoveryArchives({

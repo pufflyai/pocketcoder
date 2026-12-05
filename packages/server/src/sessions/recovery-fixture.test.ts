@@ -15,11 +15,16 @@ import type { RecoveryArchives } from "./recovery-archives";
 
 const MiB = 1024 * 1024;
 // The archive a producer uploads: the session directory in PocketCoder's checkpoint format.
-export async function upload(archives: RecoveryArchives, grant: RecoveryUploadGrant, files: Record<string, string>) {
+export async function upload(
+  archives: RecoveryArchives,
+  grant: RecoveryUploadGrant,
+  files: Record<string, string>,
+  mountName = "session",
+) {
   const root = await mkdtemp(join(tmpdir(), "pc-recovery-root-"));
   const scratch = await mkdtemp(join(tmpdir(), "pc-recovery-scratch-"));
   for (const [name, content] of Object.entries(files)) await writeFile(join(root, name), content);
-  const policy = { name: "session", target: root, maxBytes: MiB, maxFiles: 100 };
+  const policy = { name: mountName, target: root, maxBytes: MiB, maxFiles: 100 };
   const capture = await createCheckpointCapture([{ root, policy }], {
     directory: scratch,
     maxIndexBytes: MiB,

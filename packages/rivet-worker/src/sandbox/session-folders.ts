@@ -53,16 +53,21 @@ export function installSessionFolder(vm: VmFiles, folder: string, grant: Recover
   return withCopy(async (copy) => {
     await installRecoveryPoint(copy, grant, signal);
     const entries = await readdir(copy, { recursive: true, withFileTypes: true });
+    signal?.throwIfAborted();
     await vm.mkdir(folder, { recursive: true });
-    for (const entry of entries)
-      if (entry.isDirectory())
-        await vm.mkdir(join(folder, relative(copy, join(entry.parentPath, entry.name))), { recursive: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      signal?.throwIfAborted();
+      await vm.mkdir(join(folder, relative(copy, join(entry.parentPath, entry.name))), { recursive: true });
+    }
     const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
     for (let start = 0; start < files.length; start += BATCH) {
+      signal?.throwIfAborted();
       const batch = files.slice(start, start + BATCH);
       const contents = await Promise.all(
         batch.map(async (path) => ({ path: join(folder, relative(copy, path)), content: await readFile(path) })),
       );
+      signal?.throwIfAborted();
       const written = await vm.writeFiles(contents);
       const failed = written.find((result) => !result.success);
       if (failed) throw new Error(`Could not write ${failed.path}: ${failed.error}`);
