@@ -61,7 +61,7 @@ export async function drainIdleCapacity(context: DatabaseContext, at: Date) {
   if (profiles.length === 0) return;
   const rows = await db.select().from(tables.managedCapacity);
   for (const { workspaceId, record } of rows) {
-    if (record.drainingAt || !pastWarmPeriod(record, profiles, at)) continue;
+    if (record.state === "released" || record.drainingAt || !pastWarmPeriod(record, profiles, at)) continue;
     await drainWorkspace(context, workspaceId, at, "workspace_idle", profiles);
   }
 }
@@ -82,7 +82,8 @@ async function drainWorkspace(
   await context.db.transaction(async (tx) => {
     await lockStorageCapacity(context, tx);
     const record = await lockCapacityOwner(context, tx, workspaceId);
-    if (!record || record.drainingAt || (idleProfiles && !pastWarmPeriod(record, idleProfiles, at))) return;
+    if (!record || record.state === "released" || record.drainingAt) return;
+    if (idleProfiles && !pastWarmPeriod(record, idleProfiles, at)) return;
     if (await workspaceIsBusy(context, tx, workspaceId)) return;
     await drain(context, tx, workspaceId, record, at, reason);
   });
