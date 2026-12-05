@@ -73,3 +73,17 @@ version and publish from Git. Existing versions keep their inline behavior.
 An alpha template needs to move its harness into a canonical image and service
 declaration first. See [canonical templates](templates.md) and
 [the E2B setup guide](e2b-rivet.md).
+
+## Check two revisions on E2B
+
+Run the live check from a host that can reach E2B and the published images.
+Use the E2B settings in the [setup guide](e2b-rivet.md).
+
+```sh
+bun run example:e2e:e2b-git-recipes --image "$PI_IMAGE_AT_DIGEST" \
+  --custom-image "$CUSTOM_IMAGE_AT_DIGEST"
+```
+
+The check compares the HTTP, SDK and CLI catalogs, then starts the older
+revision after publishing the newer one. It verifies both provider builds,
+the VM sizes, the container limits and the installed commands.

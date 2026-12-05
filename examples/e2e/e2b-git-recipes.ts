@@ -101,7 +101,14 @@ try {
       ok(vm, "E2B did not report the launched VM");
       deepStrictEqual(vm.templateId, recipe.provider.artifact.id);
       deepStrictEqual(vm.metadata["pocketcoder-template-build"], recipe.provider.artifact.build);
-      deepStrictEqual({ cpu_count: vm.cpuCount, memory_mib: vm.memoryMB, disk_mib: vm.diskSizeMB }, recipe.provider.vm);
+      const { data: details } = await e2b.api.GET("/sandboxes/{sandboxID}", {
+        params: { path: { sandboxID: vm.sandboxId } },
+      });
+      ok(details, "E2B did not report the VM limits");
+      deepStrictEqual(
+        { cpu_count: details.cpuCount, memory_mib: details.memoryMB, disk_mib: details.diskSizeMB },
+        recipe.provider.vm,
+      );
       const sandbox = await Sandbox.connect(vm.sandboxId, { ...live.connection, timeoutMs: 1 });
       const inspect = await sandbox.commands.run(
         "docker inspect --format '{{.Config.Image}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' pocketcoder-workspace",

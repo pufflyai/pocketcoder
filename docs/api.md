@@ -228,7 +228,8 @@ that binds a credential issuer also requires `secrets:write`.
 
 `POST /v1/templates/validate` accepts the Git form and returns the resolved
 revision without publishing it. A missing commit, invalid recipe, or missing
-E2B build returns 400. A recipe that needs an unsupported provider feature
+E2B build for a new publication returns 400. Once published, validation returns
+the stored provider build. A recipe that needs an unsupported provider feature
 returns 409.
 
 The list, named catalog, publication response and workspace `template` field
