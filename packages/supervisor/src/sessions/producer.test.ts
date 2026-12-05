@@ -183,6 +183,7 @@ test("a runner's saved recovery point is reported with the completed outcome, an
       pointId: crypto.randomUUID(),
       workspaceId: crypto.randomUUID(),
       templateDigest: digestOf("template"),
+      generation: 1,
     };
     const seen: unknown[] = [];
     const producer = new SessionProducer(directory, async (run) => {
