@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { command } from "./local-process";
 
-export async function startPrivateGit(directory: string, accepts: (authorization: string | null) => boolean) {
+export async function startPrivateGit(directory: string, accepts: Accepts) {
   const work = join(directory, "work");
   const bare = join(directory, "repo.git");
   await mkdir(work, { recursive: true });
@@ -23,6 +23,26 @@ export async function startPrivateGit(directory: string, accepts: (authorization
   await git("commit", "-q", "-am", "Failing tests");
   const failing = await git("rev-parse", "HEAD");
   await git("clone", "-q", "--bare", work, bare);
+  return {
+    ...(await serveGit(bare, accepts)),
+    passing,
+    failing,
+    refs: ["refs/heads/main", "refs/heads/release", "refs/tags/v1"],
+  };
+}
+
+// Serves an existing bare repository the same way, such as one fetched from a Git bundle.
+export async function serveBundle(directory: string, bundle: string, accepts: Accepts) {
+  const bare = join(directory, "repo.git");
+  await mkdir(directory, { recursive: true });
+  await command(["git", "init", "-q", "--bare", bare], { quiet: true });
+  await command(["git", "-C", bare, "fetch", "-q", bundle, "+refs/*:refs/*"], { quiet: true });
+  return serveGit(bare, accepts);
+}
+
+type Accepts = (authorization: string | null) => boolean;
+
+async function serveGit(bare: string, accepts: Accepts) {
   await command(["git", "update-server-info"], { cwd: bare, quiet: true });
 
   // Which credentials fetched, and how many requests were refused.
@@ -47,9 +67,6 @@ export async function startPrivateGit(directory: string, accepts: (authorization
   return {
     // The URL a VM uses: the test host's address, which the E2B orchestrators allow.
     url: (host: string) => `http://${host}:${server.port}/repo.git`,
-    passing,
-    failing,
-    refs: ["refs/heads/main", "refs/heads/release", "refs/tags/v1"],
     credentialsUsed: () => used.size,
     refused: () => refused,
     close: () => server.stop(true),
