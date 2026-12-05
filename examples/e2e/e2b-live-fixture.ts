@@ -113,6 +113,13 @@ export async function e2bLiveFixture() {
     return { baseUrl, ownerKey };
   }
 
+  async function ownedVms() {
+    const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
+    const found = [];
+    while (pager.hasNext) found.push(...(await pager.nextItems()));
+    return found.filter((vm) => vm.metadata["pocketcoder-installation"] === namespace);
+  }
+
   return {
     connection,
     runId,
@@ -122,10 +129,10 @@ export async function e2bLiveFixture() {
     startController,
     // Running VMs of this check's controller only; other workloads on the E2B team are untouched.
     async vms() {
-      const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
-      const found = [];
-      while (pager.hasNext) found.push(...(await pager.nextItems()));
-      return found.filter((vm) => vm.state === "running");
+      return (await ownedVms()).filter((vm) => vm.state === "running");
+    },
+    async destroyOwnedVms() {
+      await Promise.all((await ownedVms()).map((vm) => Sandbox.kill(vm.sandboxId, connection)));
     },
     async gone(sandboxId: string) {
       try {
