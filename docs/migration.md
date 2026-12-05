@@ -163,13 +163,13 @@ introduces no database migration, production cutover or deployment qualification
 
 PocketCoder is moving its runtime to self-hosted E2B VMs and Rivet agents
 (PC-198). The HTTP API, SDK and CLI stay the shared interface. The new runtime is
-a driver inside the same controller: `POCKETCODER_DRIVER=e2b` (PC-212, draft PR
-#187). This section lists every shipped user operation, what it must keep doing,
-and which ticket carries it to the new driver. PC-211 checks each row against the
-release candidate before any consumer moves.
+a driver inside the same controller: `POCKETCODER_DRIVER=e2b` (PC-212, PR #187).
+This section lists the shipped user operations, what they must keep doing, and
+which ticket carries them to the new driver. PC-211 checks each relevant row with
+fresh data on the release candidate in Google Cloud before any consumer moves.
 
 **Baseline.** Released v0.15.4 at `0fd83c5b`: CLI `@pstdio/pocketcoder-cli`
-0.15.4, SDK `@pstdio/pocketcoder-sdk` 0.11.1. Current main is v0.15.5 at
+0.15.4, SDK `@pstdio/pocketcoder-sdk` 0.11.1. The inventory's main baseline is v0.15.5 at
 `9859e068`: CLI 0.15.5, SDK 0.11.1. Both have the same routes, OpenAPI document,
 CLI commands, SDK methods, templates, extension commands, image roles, workflow
 jobs and root test commands. The four commits between them change behavior, not
@@ -403,31 +403,17 @@ Deployment targets (`deploy/compose`, `deploy/helm`, `deploy/kubernetes`,
 `deploy/digitalocean`, `deploy/monitoring`, `deploy/recovery`, `deploy/image`)
 belong to PC-207 for installation and PC-216 for qualification.
 
-### Old data
+### Fresh deployment
 
-Supported old data must read back on the e2b controller without conversion,
-because the store and its migrations do not change with the driver. PC-215 proves
-each item with fixtures written by v0.15.4 itself, on PostgreSQL and PGlite.
+The E2B and Rivet deployment starts with empty data stores. Create fresh
+principals, credentials, templates, workspaces, and sessions on the candidate.
+Records, credentials, active workspaces, and saved checkpoints stay in the
+legacy deployment. This cutover does not transfer or delete them. The legacy
+retirement owner and date still need approval.
 
-| Supported old data | Expectation on the candidate |
-|---|---|
-| Principals, machine keys and owner keys (same pepper) | Keys authenticate with the same scopes and expiry. |
-| Template records, including alpha records without a native harness | Readable without rewriting their digest; a new run needs a supported runtime. |
-| Workspace records and their conversation documents | Readable; history and receipts keep their IDs. |
-| Managed sessions, accepted requests, receipts, inputs and retained exports | Readable and downloadable; open sessions place new compute on resume. |
-| Finite-result manifests and retained bytes | Readable until their expiry. |
-| Encrypted controller secrets and issuer configuration | Usable with the same controller secret key. |
-| Admission state, queued workspaces and the deletion journal | Applied before new work is served. |
-| Deletion evidence and purge operations | Readable; finished purges stay finished. |
-
-**Archive-only cases.** None is approved. These are proposals only; each keeps
-cutover open until product approval is recorded here.
-
-| Proposed archive-only case | Affected callers | Replacement or export | Approval |
-|---|---|---|---|
-| Docker and Kubernetes checkpoints restored onto an e2b controller | `pcd workspaces resume`, Lab resume, session resume | Restore on the old driver during the rollback window, or a verified export (PC-215) | Not approved |
-| Active Docker or Kubernetes runtimes at cutover | All open workspaces and sessions | Drain, or resume sessions on fresh compute from the history seed | Not approved |
-| Alpha `desktop`, `browser` and `controller-probe` templates on e2b | Display, screenshot and browser users | Keep on the old driver, or a v1 replacement template (PC-201) | Not approved |
+The inventory still includes recovery, restore, export, and purge. Qualify those
+operations with records created on the candidate. Keep the existing product
+upgrade and rollback tests for the releases and drivers they cover.
 
 ### Open items before cutover
 
