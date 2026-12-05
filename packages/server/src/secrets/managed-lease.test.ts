@@ -87,16 +87,18 @@ test("renewal expiry preserves the new credential and close retries its generati
       incarnationId: p.incarnationId,
       generation: 1,
     });
-    f.issuer.controls.leaseLifetimeMs = 150;
+    f.issuer.controls.leaseLifetimeMs = 10_000;
     const first = await f.service.issueManaged(id, f.workspace.id, 1, "runtime");
     f.issuer.controls.leaseLifetimeMs = 30000;
     const next = await f.service.renew(f.workspace.id, first.lease.id);
     await f.service.completeRenewal(f.workspace.id, first.lease.id, next.lease.id);
-    await Bun.sleep(160);
-    await reconcileSetupLeases(f.store, f.service, {} as never);
+    f.advanceToExpiry(first.lease.issuerExpiresAt);
+    await reconcileSetupLeases(f.store, f.service, {} as never, false, f.now);
+    expect((await f.store.getWorkspaceLease(first.lease.id))?.state).toBe("expired");
+    expect(await f.issuer.resource(first.credential, id.sessionId)).toBe(401);
     expect(await f.issuer.resource(next.credential, id.sessionId)).toBe(200);
     expect(f.issuer.controls.revokeCalls).toBe(0);
-    await f.store.managed.sessions.close(f.key.id, id.sessionId, new Date());
+    await f.store.managed.sessions.close(f.key.id, id.sessionId, f.now());
     f.issuer.controls.reply = "outage";
     await expect(f.service.revokeSession(f.workspace.id, id.sessionId)).rejects.toThrow();
     expect((await f.store.listPendingWorkspaceLeases(f.workspace.id)).length).toBe(1);

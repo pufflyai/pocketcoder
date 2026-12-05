@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ProviderNotSubmittedError } from "@pstdio/pocketcoder-runtime-core";
 import { readExportFiles } from "../filesystem/export-files";
 import { E2bDriver } from "./e2b";
-import { egressImage, fakeE2bApi, finiteProcess, inputs, rivetLaunch } from "./e2b-fixture.test";
+import { buildId, egressImage, fakeE2bApi, finiteProcess, inputs, rivetLaunch } from "./e2b-fixture.test";
 
 test.each(["missing", "failed"] as const)(
   "E2B refuses a launch whose VM recipe build is %s, before it creates a sandbox",
@@ -50,8 +50,13 @@ test("E2B keeps a restricted workspace private and limits its VM egress to the c
     await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
     expect(api.creates).toHaveLength(1);
     expect(api.creates[0]).toMatchObject({
-      templateID: expect.stringMatching(/^pocketcoder-[0-9a-f]{20}$/),
-      metadata: { "pocketcoder-installation": "controller", "pocketcoder-workspace-id": launch.workspace.id },
+      // E2B can move the default tag before the create request reaches it.
+      templateID: `template:${buildId}`,
+      metadata: {
+        "pocketcoder-installation": "controller",
+        "pocketcoder-workspace-id": launch.workspace.id,
+        "pocketcoder-template-build": buildId,
+      },
       network: {
         allowPublicTraffic: false,
         denyOut: ["0.0.0.0/0"],
