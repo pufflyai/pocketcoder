@@ -22,14 +22,19 @@ const CAPABILITIES = [
 ];
 const GIT = "RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*";
 
-// `bun` is the image Bun uses for its own jobs. `playwright` is the image browser test suites
-// use in their own CI, with Chromium and its system libraries, plus the same Bun.
+// `bun` is the image Bun uses for its own jobs. `chromium` adds Playwright's Chromium and its
+// system libraries for browser test suites. Playwright's own image also has Firefox and WebKit,
+// and at 3.6 GB its pull stalls the E2B template build VM.
 export const CI_BASES = {
   bun: { from: BUN, entrypoint: ["/usr/local/bin/docker-entrypoint.sh"], setup: [GIT] },
-  playwright: {
-    from: "mcr.microsoft.com/playwright:v1.60.0-noble@sha256:83192064c7510f7ee73dd63dc5f22a5e01a92c81a2e6a9c715d9e3fe55471fd9",
-    entrypoint: [],
-    setup: [GIT, `COPY --from=${BUN} /usr/local/bin/bun /usr/local/bin/bun`, "RUN ln -s bun /usr/local/bin/bunx"],
+  chromium: {
+    from: BUN,
+    entrypoint: ["/usr/local/bin/docker-entrypoint.sh"],
+    setup: [
+      GIT,
+      "ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright",
+      "RUN bunx playwright@1.60.0 install --with-deps chromium && rm -rf /var/lib/apt/lists/* /root/.bun/install/cache",
+    ],
   },
 };
 

@@ -139,3 +139,24 @@ workspace with the revision to test. The supervisor checks it out before the job
 can start, and the Git credential is revoked first, so the job's own code never
 sees it. See [private source setup](private-source.md#versioned-v1-templates).
 Tested live with `bun run example:e2e:e2b-source`.
+
+### Run tests from Prompt Studio
+
+The [Remote Testing extension](../.pstdio/extensions/remote-testing/README.md) runs a
+repository's tests this way from Prompt Studio or an agent:
+
+```sh
+pst pocketcoder.remote-testing run --path "$(git rev-parse --show-toplevel)"
+```
+
+Each run creates one workspace from the `remote-tests` template
+([`examples/e2e/remote-tests-template.ts`](../examples/e2e/remote-tests-template.ts)) at the
+pushed commit. The job sees `origin/main` at the same commit as the caller's clone. It keeps
+its full log, a small report and the named artifacts as exports, and reports `passed`,
+`failed`, `timed_out` or `canceled`. A client can collect the same result again after the
+VM is gone.
+
+`bun run example:e2e:e2b-remote-testing --image <Rivet image@sha256:...> --registry <registry>
+--key-file <file>` serves the template on a live installation for a client to use. It writes
+an expiring client key, limited to this template, to the key file. On exit it checks that no
+VM is left and that no checkout credential still works.
