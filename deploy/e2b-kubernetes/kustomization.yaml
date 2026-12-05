@@ -51,6 +51,19 @@ configMapGenerator:
       - ALLOW_SANDBOX_INTERNAL_CIDRS=10.43.200.81/32
       - TEMPLATE_STORAGE_URL=s3://e2b-templates?endpoint=http://REPLACE_CONTROL_IP:9100&s3ForcePathStyle=true&region=us-east-1
       - BUILD_CACHE_STORAGE_URL=s3://e2b-build-cache?endpoint=http://REPLACE_CONTROL_IP:9100&s3ForcePathStyle=true&region=us-east-1
+  # PocketCoder: the team's sandbox limits, applied by the control pod at each start. A VM's
+  # memory is its workload's limit plus 1 GiB (plus a CI job's engine), and it must fit the
+  # workers' hugepage pool (orchestrator.yaml). A VM disk is fixed when its template is built:
+  # the image plus the free disk the template asks for, at most MAX_DISK_SIZE_MB in total.
+  # MAX_LENGTH_HOURS must cover the longest template maxAge.
+  - name: e2b-limits
+    literals:
+      - MAX_RAM_MB=16384
+      - MAX_VCPU=8
+      - MAX_LENGTH_HOURS=24
+      - DISK_MB=10240
+      - MAX_DISK_SIZE_MB=51200
+      - MAX_FREE_DISK_SIZE_MB=40960
   - name: clickhouse-config
     files:
       - config.xml=config/clickhouse-config.xml

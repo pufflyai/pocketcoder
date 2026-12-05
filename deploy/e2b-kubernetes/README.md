@@ -46,8 +46,9 @@ and 100 GB `pd-balanced` disks:
 Each worker needs:
 
 - x86_64 with `/dev/kvm` and `/dev/net/tun`, cgroup v2 and the `nbd` module.
-- `vm.nr_hugepages=2048` (4 GiB of 2 MiB pages), about 12 GiB of RAM in
+- `vm.nr_hugepages=8192` (16 GiB of 2 MiB pages), about 24 GiB of RAM in
   total and 20 GiB of free disk. The orchestrator's `preflight` step checks these.
+  The pool holds the memory of every VM on the worker; see [VM size](#vm-size).
 - The same CPU family on every worker. A snapshot made on one CPU model may not
   resume on another.
 
@@ -62,11 +63,12 @@ cannot reach these stores.
 1. Create the VMs on one private network with a firewall that allows traffic
    only between them. Do not give them public addresses.
 
-2. On each worker, reserve hugepages:
+2. On each worker, reserve hugepages before k3s starts, so the node reports them:
 
    ```sh
-   echo vm.nr_hugepages=2048 | sudo tee /etc/sysctl.d/90-e2b.conf
+   echo vm.nr_hugepages=8192 | sudo tee /etc/sysctl.d/90-e2b.conf
    sudo sysctl -p /etc/sysctl.d/90-e2b.conf
+   grep HugePages_Total /proc/meminfo   # must say 8192
    ```
 
 3. Install the k3s server on the control node. Replace the IP with its private IP:
@@ -134,6 +136,48 @@ after the create call.
 The DaemonSet uses `OnDelete` updates. After changing `orchestrator.yaml`,
 delete the orchestrator pods yourself. If the control pod is not Ready, a
 changed StatefulSet does not replace it; delete `e2b-control-0` as well.
+
+## VM size
+
+Three settings limit the size of a VM. Change them together.
+
+| Setting | Where | Default here |
+| --- | --- | --- |
+| Hugepage pool per worker | `vm.nr_hugepages` on the worker, `HUGEPAGES` and `hugepages-2Mi` in `orchestrator.yaml` | 8192 pages (16 GiB) |
+| Largest VM memory and vCPUs | `MAX_RAM_MB`, `MAX_VCPU` in the `e2b-limits` ConfigMap (`kustomization.yaml`) | 16384 MiB, 8 |
+| VM disk | `DISK_MB`, `MAX_DISK_SIZE_MB`, `MAX_FREE_DISK_SIZE_MB` in `e2b-limits` | 10 GiB at least, 50 GiB at most |
+
+- **Memory.** A PocketCoder VM gets its workload's memory limit plus 1 GiB, plus
+  its engine's memory for a [CI job with a container engine](../../docs/e2b-rivet.md#a-container-engine-for-ci-jobs).
+  All VMs on a worker share its pool, and the orchestrator cannot map more than
+  its `hugepages-2Mi` limit. A VM that does not fit fails with `cannot map ...
+  MiB of guest memory: its memory pool is too small`. Leave about 8 GiB of the
+  worker's RAM outside the pool for the host, k3s and the orchestrator.
+- **Disk.** E2B fixes a VM's disk when it builds the VM image. PocketCoder's
+  `template:e2b` build asks for free disk for every folder the template may fill
+  (its persistence mounts and job outputs) and for its engine's `diskBytes`. The
+  disk is the image plus that free space, and at least `DISK_MB`. A build that
+  needs more than `MAX_FREE_DISK_SIZE_MB` free or `MAX_DISK_SIZE_MB` in total fails.
+- **Team limits.** E2B keeps them in three tables: `tiers`, `default_limits`
+  and `project_limits`. The team's own row in `project_limits` wins. The control
+  pod's `limits` step sets all three from `e2b-limits` on every start.
+
+To change the pool on a running cluster, do one worker at a time while no VM
+runs on it:
+
+```sh
+sudo sed -i 's/^vm.nr_hugepages=.*/vm.nr_hugepages=8192/' /etc/sysctl.d/90-e2b.conf
+sync; echo 3 | sudo tee /proc/sys/vm/drop_caches; echo 1 | sudo tee /proc/sys/vm/compact_memory
+sudo sysctl -w vm.nr_hugepages=8192
+sudo systemctl restart k3s-agent          # the node now reports hugepages-2Mi: 16Gi
+```
+
+Then apply `orchestrator.yaml` and delete the worker's orchestrator pod. Change
+the pool and the manifest together: the orchestrator's `host-setup` step writes
+`HUGEPAGES` back to the worker's sysctl file.
+
+On 2026-12-05, the GCE workers (`n2-standard-8`, 32 GiB) ran with a 16 GiB pool.
+With the old 4 GiB pool, an 8 GiB VM failed with `memory pool is too small`.
 
 ## Cross-worker proof
 
@@ -309,5 +353,5 @@ Worker B joined again with a new pod CIDR (`10.42.5.0/24` became
   worker joins again or a new worker is added.
 - DigitalOcean worker sizes were not checked: no DigitalOcean access was
   available. DigitalOcean does not document nested virtualization for Droplets,
-  and the current pilot's largest node (`s-4vcpu-8gb`) is below the 12 GiB a
+  and the current pilot's largest node (`s-4vcpu-8gb`) is below the 24 GiB a
   worker needs.
