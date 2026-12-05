@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { chmod, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { localInputEnvironment } from "../local/input-environment";
 import { issueExampleAccess } from "./administration";
 import { buildCiImage, CI_BASES } from "./e2b-ci-image";
 import { e2bLiveFixture } from "./e2b-live-fixture";
@@ -26,6 +27,29 @@ const base = (flag("--base") ?? "bun") as keyof typeof CI_BASES;
 const keyFile = flag("--key-file");
 const engineMemory = flag("--engine-memory");
 if (!keyFile || !(base in CI_BASES)) throw new Error("Pass --key-file <file> and --base bun|chromium.");
+
+// Kept job outputs count against the controller's input storage capacity: one job's outputs
+// against the workspace limit (stagedInputBytes, inputFiles), and all of a client's outputs
+// kept for exportRetentionSeconds against the principal and instance limits. A job whose
+// outputs do not fit loses all of them (storage_capacity_exhausted).
+function jobOutputStorage(root: string) {
+  const limits = {
+    deadlineSeconds: 7200,
+    finalizationSeconds: 30,
+    inputFileBytes: 16 * 1024 ** 2,
+    stagedInputBytes: 512 * 1024 ** 2,
+    inputFiles: 2000,
+    inFlightTransfers: 2,
+    exportBytes: 512 * 1024 ** 2,
+    exportFiles: 2000,
+    unreferencedInputRetentionSeconds: 3600,
+    exportRetentionSeconds: 86400,
+  };
+  const environment = localInputEnvironment(root, limits);
+  const kept = { bytes: 16 * 1024 ** 3, files: 100_000 };
+  const storage = { ...JSON.parse(environment.POCKETCODER_INPUT_STORAGE), principal: kept, instance: kept };
+  return { ...environment, POCKETCODER_INPUT_STORAGE: JSON.stringify(storage) };
+}
 
 const live = await e2bLiveFixture();
 const bundle = flag("--bundle");
@@ -52,18 +76,7 @@ try {
     POCKETCODER_STORAGE_BACKEND: "filesystem",
     POCKETCODER_WORKSPACE_DATA_DIR: resolve(live.tempDir, "workspaces"),
     POCKETCODER_CHECKPOINT_DIR: resolve(live.tempDir, "checkpoints"),
-    POCKETCODER_WORKLOAD_LIMITS: JSON.stringify({
-      deadlineSeconds: 7200,
-      finalizationSeconds: 30,
-      inputFileBytes: 16 * 1024 ** 2,
-      stagedInputBytes: 64 * 1024 ** 2,
-      inputFiles: 100,
-      inFlightTransfers: 2,
-      exportBytes: 512 * 1024 ** 2,
-      exportFiles: 2000,
-      unreferencedInputRetentionSeconds: 3600,
-      exportRetentionSeconds: 86400,
-    }),
+    ...jobOutputStorage(live.tempDir),
   });
   // Only the controller holds the issuer. Each workspace's checkout lease ends before its job starts.
   await fetch(`${controller.baseUrl}/v1/secrets/${SETUP_POLICY}`, {
