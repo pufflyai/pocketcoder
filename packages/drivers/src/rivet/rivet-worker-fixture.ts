@@ -200,6 +200,10 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
       await child.exited;
       child = spawn();
     },
+    // A worker cut off from the network: its connections go quiet but its actors keep their state.
+    // Resuming it brings back a stale writer from an older workspace generation.
+    pause: () => child.kill("SIGSTOP"),
+    resume: () => child.kill("SIGCONT"),
     async close() {
       // The Engine goes away with the test, so the worker need not drain its actors.
       child.kill("SIGKILL");
