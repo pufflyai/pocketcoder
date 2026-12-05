@@ -84,7 +84,7 @@ export async function loadConfiguredTemplates(store: Store, templateDir: string 
 export async function requireEgressImageForRestrictedTemplates(store: Store, config: ServerConfig) {
   const restricted = (await store.listTemplates(null)).some((template) => {
     const provider = template.spec.recipe?.provider;
-    if (provider?.kind === "rivet" && config.driverKind === "rivet") return false;
+    if (provider && (provider.kind === "rivet" || provider.kind !== config.driverKind)) return false;
     const pinnedEgress = provider?.kind === "e2b" && provider.egress_image;
     return template.status === "active" && template.spec.network.mode === "restricted" && !pinnedEgress;
   });

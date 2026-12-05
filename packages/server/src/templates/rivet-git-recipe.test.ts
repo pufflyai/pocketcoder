@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { parseWorkloadTemplate, TemplateListItemSchema, TemplatePageSchema } from "@pstdio/pocketcoder-contracts";
+import { loadConfig } from "../config/config";
+import { requireEgressImageForRestrictedTemplates } from "../lifecycle/lifecycle-resources";
 import { privateGitFixture } from "../testing/private-git-fixture";
 import { templateMutationFixture } from "./template-mutation-fixture.test";
 
@@ -16,7 +18,7 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
         spec: {
           ...manifest.spec,
           version,
-          network: { mode: "unrestricted" },
+          network: { mode: "restricted", allow: [] },
           resources: { cpu: "1", memory },
           packages: {
             cli: {
@@ -77,6 +79,7 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
       resources: { cpu: "1", memory: "512Mi" },
       packages: [{ version: "2.0.0", digest: newDigest, commands: ["another-tool"] }],
     });
+    await expect(requireEgressImageForRestrictedTemplates(f.store, loadConfig({}))).resolves.toBeUndefined();
     const disabled = await templateMutationFixture(["templates:write"], ["*"], ["*"], undefined, {
       repositories: [git.url],
     });
