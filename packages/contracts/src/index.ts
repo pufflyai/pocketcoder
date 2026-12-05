@@ -301,6 +301,7 @@ export * from "./workspaces/finite-process";
 export * from "./workspaces/lifetime";
 export * from "./workspaces/native-publication";
 export * from "./workspaces/producer-observation";
+export { type ProviderArtifact, ProviderArtifactSchema, providerArtifact } from "./workspaces/provider-artifact";
 export * from "./workspaces/service-control";
 export * from "./workspaces/workload-operation";
 export {

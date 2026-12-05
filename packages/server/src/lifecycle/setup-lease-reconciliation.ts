@@ -6,6 +6,7 @@ export async function reconcileSetupLeases(
   leases: ReturnType<typeof createWorkspaceLeaseService> | undefined,
   scheduler: Scheduler,
   startup = false,
+  now = () => new Date(),
 ) {
   if (!leases) return 0;
   const pending = await store.listPendingWorkspaceLeases();
@@ -13,8 +14,7 @@ export async function reconcileSetupLeases(
   // runtime credential stays valid across the restart and the reconnecting workspace keeps it.
   const interrupted = (row: (typeof pending)[number]) => startup && row.purpose === "setup-issuer";
   const cleanup = pending.filter(
-    (row) =>
-      interrupted(row) || row.state === "revoking" || (row.issuerExpiresAt ?? row.requestExpiresAt) <= new Date(),
+    (row) => interrupted(row) || row.state === "revoking" || (row.issuerExpiresAt ?? row.requestExpiresAt) <= now(),
   );
   for (const id of new Set(cleanup.map((row) => row.workspaceId))) {
     const workspace = await store.getWorkspace(id);
@@ -23,12 +23,7 @@ export async function reconcileSetupLeases(
       // The preserve operation owns capture and removal of its source bytes.
       const setup = cleanup.some((row) => row.workspaceId === id && interrupted(row));
       if (workspace.state !== "preserving" && (setup || (await store.hasWorkspaceLeaseFence(id)))) {
-        await scheduler.finalize(
-          workspace,
-          workspace.terminalIntent ?? "failed",
-          "secret_resolution_failed",
-          new Date(),
-        );
+        await scheduler.finalize(workspace, workspace.terminalIntent ?? "failed", "secret_resolution_failed", now());
       } else {
         for (const row of cleanup.filter((row) => row.workspaceId === id)) {
           if (row.state === "revoking") await leases.revoke(row.id);
