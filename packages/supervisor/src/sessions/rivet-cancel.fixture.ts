@@ -1,3 +1,5 @@
+import { appendFile } from "node:fs/promises";
+
 interface AcpRequest {
   id?: number | string;
   method: string;
@@ -26,6 +28,7 @@ const server = Bun.serve({
       case "initialize":
         return reply({ protocolVersion: 1 });
       case "session/new":
+        await appendFile(`${process.env.RIVET_WORKSPACE}/fixture-sessions`, "started\n");
         return reply({ sessionId: crypto.randomUUID() });
       case "session/prompt":
         if (params?.prompt?.[0]?.text === "Hold this prompt") {
