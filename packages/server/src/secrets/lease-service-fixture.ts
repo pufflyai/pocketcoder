@@ -17,7 +17,9 @@ export async function leaseServiceFixture(
 ) {
   const db = await createPGliteFixture("issuer-service", mode);
   try {
-    const issuer = await createTestIssuer({ sourceUrl, resourceHost });
+    let testTime: Date | undefined;
+    const now = () => testTime ?? new Date();
+    const issuer = await createTestIssuer({ sourceUrl, resourceHost, now });
     try {
       const principal = await db.store.createPrincipal("operator", ["secrets:write"], []);
       const pepper = randomBytes(32).toString("base64url");
@@ -83,6 +85,7 @@ export async function leaseServiceFixture(
         store: db.store,
         vault,
         issuer: createIssuerClient({ ca: issuer.ca }),
+        now,
       });
       return {
         ...db,
@@ -94,6 +97,11 @@ export async function leaseServiceFixture(
         pepper,
         workspace,
         service,
+        now,
+        advanceToExpiry(expiry?: Date | null) {
+          if (!expiry) throw new Error("Expected an issued lease expiry");
+          testTime = expiry;
+        },
         encryptionKey,
         async close() {
           try {
