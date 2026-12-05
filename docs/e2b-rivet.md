@@ -77,18 +77,18 @@ names this command. The VM gets:
   only 1 or an even number of vCPUs;
 - 1 GiB more memory than the workload limit (plus the engine's memory for a
   [job with a container engine](#a-container-engine-for-ci-jobs));
-- a disk with free space for every folder the template may fill: its persistence
-  mounts and job outputs (`maxBytes`, `exportBytes`), plus the engine's
-  `diskBytes`. E2B fixes the disk when it builds the VM image.
+- the E2B team's disk size (`disk_mb`) plus the image. E2B fixes the disk when it
+  builds the VM image, and the pinned release ignores a build's own free-disk
+  request, so every template of the team gets the same disk.
 
 A fresh E2B Embed install allows 512 MiB disks and 1-hour sandboxes, which is
 too small for PocketCoder. The [multi-worker install](../deploy/e2b-kubernetes/README.md#vm-size)
 sets the team's limits from its `e2b-limits` ConfigMap. On another install,
 raise them in E2B's `tiers`, `default_limits` and `project_limits` tables:
 
-- `disk_mb`, `max_disk_size_mb` and `max_free_disk_size_mb` must fit the images
-  plus the free disk above. Otherwise the build fails, for example with `no
-  space left on device`.
+- `disk_mb` must hold the largest checkout, its outputs and any container
+  engine's images; `max_disk_size_mb` must fit `disk_mb` plus the images.
+  Otherwise the build or the job fails, for example with `no space left on device`.
 - `max_ram_mb` must cover the largest VM, and the workers' hugepage pool must
   hold it. Otherwise the launch fails with `memory pool is too small`.
 - `max_length_hours` must cover the longest `maxAge` in your templates, plus
@@ -267,7 +267,7 @@ with unrestricted networking, and use an image that ships the Docker CLI and
 Compose plugin and declares the `docker-client` runtime capability:
 
 ```json
-"containerEngine": { "memory": "4Gi", "diskBytes": 17179869184 }
+"containerEngine": { "memory": "4Gi" }
 ```
 
 At launch, before the job starts, the driver starts the engine in the job's VM:
@@ -293,8 +293,8 @@ Limits:
 - Only the job's mounted folders are shared with the engine. Files in the image
   or in memory-backed paths (such as `/tmp`) are not visible to nested
   containers at the same path. Point `TMPDIR` at the checkout.
-- `diskBytes` sizes the VM disk. It is not a quota: the engine and the job share
-  the disk.
+- The engine and the job share the VM disk. There is no separate quota; the
+  team's `disk_mb` sets the size.
 - Nested containers pull their images from public registries over the VM's
   network when the job runs. There are no registry credentials.
 - Docker and Kubernetes refuse a template with `containerEngine`.

@@ -155,11 +155,11 @@ networking can ask for its own Docker engine, for CI jobs whose tests start
 containers:
 
 ```json
-"containerEngine": { "memory": "4Gi", "diskBytes": 17179869184 }
+"containerEngine": { "memory": "4Gi" }
 ```
 
-`memory` is the engine's limit, beside `resources.memory`. `diskBytes` is free
-disk kept for its images, containers and volumes. The image must declare the
+`memory` is the engine's limit, beside `resources.memory`. The engine shares
+the VM disk with the job; the deployment sets its size. The image must declare the
 `docker-client` runtime capability: it ships the Docker CLI and Compose plugin.
 Only the E2B driver runs the engine; Docker and Kubernetes refuse the launch. See
 [a container engine for CI jobs](e2b-rivet.md#a-container-engine-for-ci-jobs)

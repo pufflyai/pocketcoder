@@ -6,12 +6,7 @@ import { e2bTemplate, e2bTemplateAlias, e2bVmResources } from "./template-recipe
 
 const workload = `registry.example/workspace@sha256:${"a".repeat(64)}`;
 const egress = `registry.example/egress@sha256:${"b".repeat(64)}`;
-const vm = { cpuCount: 3, memoryMB: 3072, minFreeDiskMb: 0 };
-const MiB = 1024 ** 2;
-
-function sized(resources: { cpu: string; memory: string }, mounts: number[] = []) {
-  return { resources, persistence: { mounts: mounts.map((maxBytes) => ({ maxBytes })) } };
-}
+const vm = { cpuCount: 3, memoryMB: 3072 };
 
 test("names one E2B build per set of digest-pinned workload images and VM size", () => {
   const alias = e2bTemplateAlias([workload, egress], vm);
@@ -20,8 +15,6 @@ test("names one E2B build per set of digest-pinned workload images and VM size",
   expect(e2bTemplateAlias([workload], vm)).not.toBe(alias);
   expect(e2bTemplateAlias([workload, `registry.example/egress@sha256:${"c".repeat(64)}`], vm)).not.toBe(alias);
   expect(e2bTemplateAlias([workload, egress], { ...vm, memoryMB: 4096 })).not.toBe(alias);
-  // E2B fixes the disk size when it builds the VM image, so a larger disk needs a new build.
-  expect(e2bTemplateAlias([workload, egress], { ...vm, minFreeDiskMb: 1024 })).not.toBe(alias);
 });
 
 test("refuses images that a later build could resolve differently", () => {
@@ -30,16 +23,11 @@ test("refuses images that a later build could resolve differently", () => {
 });
 
 test("sizes the VM in whole even CPUs, as E2B requires, with memory beside the workload limit", () => {
-  expect(e2bVmResources(sized({ cpu: "2", memory: "2Gi" }))).toEqual({ cpuCount: 2, memoryMB: 3072, minFreeDiskMb: 0 });
-  expect(e2bVmResources(sized({ cpu: "3", memory: "512Mi" }))).toMatchObject({ cpuCount: 4, memoryMB: 1536 });
-  expect(e2bVmResources(sized({ cpu: "500m", memory: "513Mi" }))).toMatchObject({ cpuCount: 2, memoryMB: 1538 });
-});
-
-test("keeps free VM disk for the template's folders and its container engine", () => {
-  const spec = sized({ cpu: "4", memory: "6Gi" }, [16 * 1024 * MiB, 512 * MiB + 1]);
-  expect(e2bVmResources(spec)).toEqual({ cpuCount: 4, memoryMB: 7168, minFreeDiskMb: 16_897 });
-  const engine = { memory: "3Gi", diskBytes: 8 * 1024 * MiB };
-  expect(e2bVmResources(spec, engine)).toEqual({ cpuCount: 4, memoryMB: 10_240, minFreeDiskMb: 25_089 });
+  expect(e2bVmResources({ cpu: "2", memory: "2Gi" })).toEqual({ cpuCount: 2, memoryMB: 3072 });
+  expect(e2bVmResources({ cpu: "3", memory: "512Mi" })).toEqual({ cpuCount: 4, memoryMB: 1536 });
+  expect(e2bVmResources({ cpu: "500m", memory: "513Mi" })).toEqual({ cpuCount: 2, memoryMB: 1538 });
+  // A job's container engine gets its own memory beside the job's.
+  expect(e2bVmResources({ cpu: "4", memory: "6Gi" }, { memory: "3Gi" })).toEqual({ cpuCount: 4, memoryMB: 10_240 });
 });
 
 test("a job with a container engine gets the engine image in its VM", async () => {
@@ -47,7 +35,7 @@ test("a job with a container engine gets the engine image in its VM", async () =
   finiteProcess(source);
   source.spec.network = { mode: "unrestricted" };
   const plain = runtimeTemplateDefinition(structuredClone(source));
-  source.spec.containerEngine = { memory: "2Gi", diskBytes: 4 * 1024 ** 3 };
+  source.spec.containerEngine = { memory: "2Gi" };
   const engine = runtimeTemplateDefinition(source);
   expect(e2bTemplate({ spec: plain.policy, manifest: plain.workload }).images).toEqual([source.spec.image]);
   const built = e2bTemplate({ spec: engine.policy, manifest: engine.workload });

@@ -145,7 +145,7 @@ Three settings limit the size of a VM. Change them together.
 | --- | --- | --- |
 | Hugepage pool per worker | `vm.nr_hugepages` on the worker, `HUGEPAGES` and `hugepages-2Mi` in `orchestrator.yaml` | 8192 pages (16 GiB) |
 | Largest VM memory and vCPUs | `MAX_RAM_MB`, `MAX_VCPU` in the `e2b-limits` ConfigMap (`kustomization.yaml`) | 16384 MiB, 8 |
-| VM disk | `DISK_MB`, `MAX_DISK_SIZE_MB`, `MAX_FREE_DISK_SIZE_MB` in `e2b-limits` | 10 GiB at least, 50 GiB at most |
+| VM disk | `DISK_MB`, `MAX_DISK_SIZE_MB` in `e2b-limits` | 40 GiB plus the image, 50 GiB at most |
 
 - **Memory.** A PocketCoder VM gets its workload's memory limit plus 1 GiB, plus
   its engine's memory for a [CI job with a container engine](../../docs/e2b-rivet.md#a-container-engine-for-ci-jobs).
@@ -153,14 +153,17 @@ Three settings limit the size of a VM. Change them together.
   its `hugepages-2Mi` limit. A VM that does not fit fails with `cannot map ...
   MiB of guest memory: its memory pool is too small`. Leave about 8 GiB of the
   worker's RAM outside the pool for the host, k3s and the orchestrator.
-- **Disk.** E2B fixes a VM's disk when it builds the VM image. PocketCoder's
-  `template:e2b` build asks for free disk for every folder the template may fill
-  (its persistence mounts and job outputs) and for its engine's `diskBytes`. The
-  disk is the image plus that free space, and at least `DISK_MB`. A build that
-  needs more than `MAX_FREE_DISK_SIZE_MB` free or `MAX_DISK_SIZE_MB` in total fails.
+- **Disk.** E2B fixes a VM's disk when it builds the VM image: `DISK_MB` plus
+  the image. Every VM of the team gets that size, so `DISK_MB` must hold the
+  largest checkout, its job outputs and, for a CI job with a container engine,
+  the images and volumes its tests create. A build larger than
+  `MAX_DISK_SIZE_MB` fails. The pinned E2B release ignores a build's own
+  free-disk request, so a template cannot ask for more. Rebuild templates
+  (`template:e2b`) after a change; existing builds keep their old disk.
 - **Team limits.** E2B keeps them in three tables: `tiers`, `default_limits`
-  and `project_limits`. The team's own row in `project_limits` wins. The control
-  pod's `limits` step sets all three from `e2b-limits` on every start.
+  and `project_limits`. A team's own row in `project_limits` wins; a team without
+  one uses `default_limits`. The control pod's `limits` step sets all three from
+  `e2b-limits` on every start.
 
 To change the pool on a running cluster, do one worker at a time while no VM
 runs on it:
@@ -176,8 +179,9 @@ Then apply `orchestrator.yaml` and delete the worker's orchestrator pod. Change
 the pool and the manifest together: the orchestrator's `host-setup` step writes
 `HUGEPAGES` back to the worker's sysctl file.
 
-On 2026-12-05, the GCE workers (`n2-standard-8`, 32 GiB) ran with a 16 GiB pool.
-With the old 4 GiB pool, an 8 GiB VM failed with `memory pool is too small`.
+On 2026-12-05, the GCE workers (`n2-standard-8`, 32 GiB) ran with a 16 GiB pool
+and a 40 GiB `DISK_MB`: a 12 GiB VM booted with a 43 GiB disk. With the old 4 GiB
+pool, an 8 GiB VM failed with `memory pool is too small`.
 
 ## Cross-worker proof
 

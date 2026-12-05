@@ -12,7 +12,7 @@ function engineLaunch() {
   return rivetLaunch((source) => {
     finiteProcess(source);
     source.spec.network = { mode: "unrestricted" };
-    source.spec.containerEngine = { memory: "2Gi", diskBytes: 4 * 1024 ** 3 };
+    source.spec.containerEngine = { memory: "2Gi" };
   });
 }
 

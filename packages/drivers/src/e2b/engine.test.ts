@@ -21,7 +21,7 @@ async function jobLaunch(engine: boolean) {
   const launch = await rivetLaunch((source) => {
     finiteProcess(source);
     source.spec.network = { mode: "unrestricted" };
-    if (engine) source.spec.containerEngine = { memory: "2Gi", diskBytes: 4 * 1024 ** 3 };
+    if (engine) source.spec.containerEngine = { memory: "2Gi" };
   });
   launch.mounts = [
     { name: "finite-output-0", target: "/workspace/artifacts", source: { kind: "host-path", path: "/controller/out" } },

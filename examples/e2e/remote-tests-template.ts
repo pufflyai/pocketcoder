@@ -57,7 +57,7 @@ export interface RemoteTestsOptions {
   exportBytes: number;
   exportFiles: number;
   // A Docker engine of the job's own, for suites that start containers (E2B only).
-  containerEngine?: { memory: string; diskBytes: number };
+  containerEngine?: { memory: string };
 }
 
 export function remoteTestsTemplate(options: RemoteTestsOptions) {

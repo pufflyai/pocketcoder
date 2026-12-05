@@ -6,7 +6,7 @@
 // registry it needs.
 //   bun run example:e2e:e2b-remote-testing --image <Rivet image@sha256> --registry <registry/path> \
 //     --key-file <file> [--bundle <repo.bundle>] [--base bun|chromium] [--cpu 2] [--memory 3Gi] [--minutes 60] \
-//     [--engine-memory 4Gi --engine-disk-gib 16]
+//     [--engine-memory 4Gi]
 // --bundle serves that repository instead of the two-commit fixture. --engine-memory gives each job
 // its own Docker engine in its VM (needs --base chromium, which has the Docker client). The client key, scoped to
 // running jobs of this one template, is written to --key-file and never printed.
@@ -44,9 +44,7 @@ try {
     checkoutBytes: 16 * 1024 ** 3,
     exportBytes: 512 * 1024 ** 2,
     exportFiles: 2000,
-    ...(engineMemory
-      ? { containerEngine: { memory: engineMemory, diskBytes: Number(flag("--engine-disk-gib") ?? 16) * 1024 ** 3 } }
-      : {}),
+    ...(engineMemory ? { containerEngine: { memory: engineMemory } } : {}),
   });
   const { directory } = await live.e2bTemplate(manifest);
   // Each job's outputs wait in controller storage until it publishes them.

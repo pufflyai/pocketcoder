@@ -17,34 +17,23 @@ const DOCKER_READY = "for i in $(seq 1 60); do docker info >/dev/null 2>&1 && ex
 export interface E2bVmResources {
   cpuCount: number;
   memoryMB: number;
-  minFreeDiskMb: number;
 }
 
 const even = (value: number) => 2 * Math.ceil(value / 2);
 const mebibytes = (memory: string) =>
   memory.endsWith("Gi") ? Number(memory.slice(0, -2)) * 1024 : Number(memory.slice(0, -2));
 
-// E2B accepts 1 or an even number of vCPUs. Docker's `--cpus` still caps the workload,
-// and the extra 1 GiB holds Docker and the egress companion beside its memory limit.
-// E2B fixes the VM disk when it builds the VM image, so the build keeps free disk for every
-// folder the template may fill and for its container engine.
+// E2B accepts 1 or an even number of vCPUs. Docker's `--cpus` still caps the workload, and the
+// extra 1 GiB holds Docker and the egress companion beside its memory limit. A job's container
+// engine gets its own memory on top. The VM disk is the E2B team's disk size (DISK_MB).
 export function e2bVmResources(
-  {
-    resources,
-    persistence,
-  }: {
-    resources: Pick<RuntimeTemplatePolicy["resources"], "cpu" | "memory">;
-    persistence: { mounts: { maxBytes: number }[] };
-  },
+  { cpu, memory }: Pick<RuntimeTemplatePolicy["resources"], "cpu" | "memory">,
   engine?: WorkloadContainerEngine,
 ) {
-  const { cpu, memory } = resources;
   const cores = cpu.endsWith("m") ? Number(cpu.slice(0, -1)) / 1000 : Number(cpu);
-  const diskBytes = persistence.mounts.reduce((sum, mount) => sum + mount.maxBytes, engine?.diskBytes ?? 0);
   return {
     cpuCount: even(cores),
     memoryMB: even(mebibytes(memory) + (engine ? mebibytes(engine.memory) : 0) + 1024),
-    minFreeDiskMb: Math.ceil(diskBytes / 1024 ** 2),
   } satisfies E2bVmResources;
 }
 
@@ -65,7 +54,7 @@ export function e2bTemplate(
   const images = [spec.image];
   if (spec.network.mode === "restricted") images.push(egressImage as string);
   if (engine) images.push(ENGINE_IMAGE);
-  const resources = e2bVmResources(spec, engine);
+  const resources = e2bVmResources(spec.resources, engine);
   return { images, resources, alias: e2bTemplateAlias(images, resources) };
 }
 

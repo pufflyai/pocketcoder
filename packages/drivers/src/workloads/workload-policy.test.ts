@@ -121,7 +121,7 @@ test("a source template needs an image whose supervisor can check out sources", 
 
 test("a template with a container engine needs an image with a Docker client", () => {
   const { spec, descriptor } = fixture();
-  spec.containerEngine = { memory: "1Gi", diskBytes: 1024 ** 3 };
+  spec.containerEngine = { memory: "1Gi" };
   expect(() => qualifyAdapters(spec, descriptor, [])).toThrow("docker-client");
   descriptor.runtime.capabilities = ["docker-client"];
   expect(qualifyAdapters(spec, descriptor, []).main).toBeDefined();

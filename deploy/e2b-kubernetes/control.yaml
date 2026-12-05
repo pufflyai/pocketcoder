@@ -158,14 +158,14 @@ spec:
             - -c
             - |
               set -eu
-              for v in "$MAX_RAM_MB" "$MAX_VCPU" "$MAX_LENGTH_HOURS" "$DISK_MB" "$MAX_DISK_SIZE_MB" "$MAX_FREE_DISK_SIZE_MB"; do
+              for v in "$MAX_RAM_MB" "$MAX_VCPU" "$MAX_LENGTH_HOURS" "$DISK_MB" "$MAX_DISK_SIZE_MB"; do
                 case "$v" in ''|*[!0-9]*) echo "e2b-limits: $v is not a whole number" >&2; exit 2 ;; esac
               done
               limits="max_ram_mb=$MAX_RAM_MB, max_vcpu=$MAX_VCPU, max_length_hours=$MAX_LENGTH_HOURS, disk_mb=$DISK_MB, max_disk_size_mb=$MAX_DISK_SIZE_MB"
               psql "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" -v ON_ERROR_STOP=1 \
-                -c "update tiers set $limits, max_free_disk_size_mb=$MAX_FREE_DISK_SIZE_MB" \
+                -c "update tiers set $limits" \
                 -c "update default_limits set $limits" \
-                -c "update project_limits set $limits, max_free_disk_size_mb=$MAX_FREE_DISK_SIZE_MB"
+                -c "update project_limits set $limits"
         - name: api
           image: E2B_API_IMAGE
           restartPolicy: Always
