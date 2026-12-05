@@ -38,48 +38,50 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
   const git = await privateGitFixture("127.0.0.1", { "recipe.json": file("1.0.0", oldDigest, "256Mi") });
   git.authorize(() => true);
   try {
-    await using f = await templateMutationFixture(
-      ["templates:read", "templates:write", "secrets:write"],
-      ["*"],
-      ["*"],
-      undefined,
-      {
-        repositories: [git.url],
-        allowRivet: true,
-      },
-    );
     const source = { url: git.url, revision: git.commit, path: "recipe.json" };
-    const send = (path: string, revision = source.revision) =>
-      f.request(path, { method: "POST", body: JSON.stringify({ git: { ...source, revision } }) });
-    const validated = await send("/v1/templates/validate");
-    expect(validated.status).toBe(200);
-    expect(await f.store.listTemplates(null)).toEqual([]);
-    const published = await send("/v1/templates");
-    expect(published.status).toBe(201);
-    const first = TemplateListItemSchema.parse(await published.json());
-    expect(first.recipe).toMatchObject({
-      source,
-      provider: { kind: "rivet", artifact: { kind: "rivet-recipe", id: first.name, build: first.digest } },
-      image: manifest.spec.image,
-      resources: { cpu: "1", memory: "256Mi" },
-      packages: [{ name: "fixture-cli", version: "1.0.0", digest: oldDigest, commands: ["fixture-tool"] }],
-    });
+    {
+      await using f = await templateMutationFixture(
+        ["templates:read", "templates:write", "secrets:write"],
+        ["*"],
+        ["*"],
+        undefined,
+        {
+          repositories: [git.url],
+          allowRivet: true,
+        },
+      );
+      const send = (path: string, revision = source.revision) =>
+        f.request(path, { method: "POST", body: JSON.stringify({ git: { ...source, revision } }) });
+      const validated = await send("/v1/templates/validate");
+      expect(validated.status).toBe(200);
+      expect(await f.store.listTemplates(null)).toEqual([]);
+      const published = await send("/v1/templates");
+      expect(published.status).toBe(201);
+      const first = TemplateListItemSchema.parse(await published.json());
+      expect(first.recipe).toMatchObject({
+        source,
+        provider: { kind: "rivet", artifact: { kind: "rivet-recipe", id: first.name, build: first.digest } },
+        image: manifest.spec.image,
+        resources: { cpu: "1", memory: "256Mi" },
+        packages: [{ name: "fixture-cli", version: "1.0.0", digest: oldDigest, commands: ["fixture-tool"] }],
+      });
 
-    const newer = await git.revise({ "recipe.json": file("2.0.0", newDigest, "512Mi", ["another-tool"]) });
-    expect((await send("/v1/templates", newer)).status).toBe(201);
-    const republished = await send("/v1/templates");
-    expect(republished.status).toBe(200);
-    expect(TemplateListItemSchema.parse(await republished.json()).recipe).toEqual(first.recipe);
-    const catalog = TemplatePageSchema.parse(await (await f.request("/v1/templates")).json());
-    expect(catalog.items.map((row) => row.recipe?.provider.artifact.build)).toEqual(
-      catalog.items.map((row) => row.digest),
-    );
-    expect(catalog.items[0]?.recipe).toEqual(first.recipe);
-    expect(catalog.items[1]?.recipe).toMatchObject({
-      resources: { cpu: "1", memory: "512Mi" },
-      packages: [{ version: "2.0.0", digest: newDigest, commands: ["another-tool"] }],
-    });
-    await expect(requireEgressImageForRestrictedTemplates(f.store, loadConfig({}))).resolves.toBeUndefined();
+      const newer = await git.revise({ "recipe.json": file("2.0.0", newDigest, "512Mi", ["another-tool"]) });
+      expect((await send("/v1/templates", newer)).status).toBe(201);
+      const republished = await send("/v1/templates");
+      expect(republished.status).toBe(200);
+      expect(TemplateListItemSchema.parse(await republished.json()).recipe).toEqual(first.recipe);
+      const catalog = TemplatePageSchema.parse(await (await f.request("/v1/templates")).json());
+      expect(catalog.items.map((row) => row.recipe?.provider.artifact.build)).toEqual(
+        catalog.items.map((row) => row.digest),
+      );
+      expect(catalog.items[0]?.recipe).toEqual(first.recipe);
+      expect(catalog.items[1]?.recipe).toMatchObject({
+        resources: { cpu: "1", memory: "512Mi" },
+        packages: [{ version: "2.0.0", digest: newDigest, commands: ["another-tool"] }],
+      });
+      await expect(requireEgressImageForRestrictedTemplates(f.store, loadConfig({}))).resolves.toBeUndefined();
+    }
     await using disabled = await templateMutationFixture(["templates:write"], ["*"], ["*"], undefined, {
       repositories: [git.url],
     });
