@@ -8,6 +8,7 @@ import { ProviderNotSubmittedError, type WorkspaceLaunch } from "@pstdio/pocketc
 import { FilesystemInputStorage } from "../filesystem/filesystem-inputs";
 import { E2bDriver } from "./e2b";
 
+const buildId = "8fda75cd-f265-499d-bc3a-f5f89fc8acf1";
 const egressImage = `registry.example/egress@sha256:${"e".repeat(64)}`;
 
 function inputs(root: string) {
@@ -52,7 +53,7 @@ async function rivetLaunch(): Promise<WorkspaceLaunch> {
 }
 
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
-// A failed build leaves its alias behind without the "default" tag that a finished build gets.
+// A failed build can keep its alias and its default tag.
 function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
   const creates: Record<string, unknown>[] = [];
   const server = Bun.serve({
@@ -67,11 +68,11 @@ function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
       }
       // E2B tags a build when it is requested, so a failed build still has the "default" tag.
       if (path === "/templates/template/tags") {
-        return Response.json([{ tag: "default", buildID: "build", createdAt: new Date().toISOString() }]);
+        return Response.json([{ tag: "default", buildID: buildId, createdAt: new Date().toISOString() }]);
       }
-      if (path === "/templates/template/builds/build/status") {
+      if (path === `/templates/template/builds/${buildId}/status`) {
         const status = build === "built" ? "ready" : "error";
-        return Response.json({ templateID: "template", buildID: "build", status, logs: [], logEntries: [] });
+        return Response.json({ templateID: "template", buildID: buildId, status, logs: [], logEntries: [] });
       }
       if (request.method === "POST" && path === "/v2/sandboxes") {
         creates.push((await request.json()) as Record<string, unknown>);
@@ -126,8 +127,13 @@ test("E2B keeps a restricted workspace private and limits its VM egress to the c
     await expect(driver.create(launch)).rejects.toThrow("Test provider refused");
     expect(api.creates).toHaveLength(1);
     expect(api.creates[0]).toMatchObject({
-      templateID: expect.stringMatching(/^pocketcoder-[0-9a-f]{20}$/),
-      metadata: { "pocketcoder-installation": "controller", "pocketcoder-workspace-id": launch.workspace.id },
+      // E2B can move the default tag before the create request reaches it.
+      templateID: `template:${buildId}`,
+      metadata: {
+        "pocketcoder-installation": "controller",
+        "pocketcoder-workspace-id": launch.workspace.id,
+        "pocketcoder-template-build": buildId,
+      },
       network: {
         allowPublicTraffic: false,
         denyOut: ["0.0.0.0/0"],

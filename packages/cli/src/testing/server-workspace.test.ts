@@ -81,6 +81,7 @@ describe("pcd workspace workflows", () => {
       agent_state: state === "ready" ? "stable" : "unknown",
       change_cursor: changeCursor,
       provider_kind: null,
+      provider_artifact: null,
       provisioning_mode: null,
       network: { state: state === "ready" ? "ready" : "starting" },
       health: {},
