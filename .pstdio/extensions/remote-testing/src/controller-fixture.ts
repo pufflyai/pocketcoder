@@ -63,6 +63,9 @@ export async function startRemoteTestsController() {
     const clean = ["docker", "run", "--rm", "--user", "0", "--entrypoint", "rm", "-v", `${root}:/data`];
     await run([...clean, tag, "-rf", "/data/workspaces"], repo, process.env).catch(() => {});
     await rm(root, { recursive: true, force: true });
+    // Stopping the controller leaves its workload containers running.
+    const left = await run(["docker", "ps", "-aq", "--filter", `ancestor=${tag}`], repo, process.env).catch(() => "");
+    if (left) await run(["docker", "rm", "-f", ...left.split("\n")], repo, process.env).catch(() => {});
     await run(["docker", "image", "rm", "-f", tag], repo, process.env).catch(() => {});
   };
   try {
