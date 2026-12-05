@@ -9,6 +9,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { clearConversations } from "../conversations/retention";
 import { deleteExportBytes } from "../outputs/retained-export-capacity";
+import { lockStorageCapacity } from "../persistence/reservation-capacity";
 import { sessionInputNamespace } from "./files";
 import { sessionWriter } from "./observations";
 import { removeRequestContent } from "./request-content";
@@ -119,6 +120,8 @@ export function managedPurges(context: DatabaseContext): ManagedPurgeStore {
 
     async finish(id, at) {
       return db.transaction(async (tx) => {
+        // Close uses the same storage lock and may run again while the purge is finishing.
+        await lockStorageCapacity(context, tx);
         const purge = (await writer.read(tx, id)).purge as ManagedPurgeRecord;
         if (purge.completedAt) return true;
         // Closed sessions' saved files are swept with their archives; wait until they are gone.
@@ -142,6 +145,7 @@ export function managedPurges(context: DatabaseContext): ManagedPurgeStore {
 export async function replaySessionPurge(context: DatabaseContext, id: ManagedSessionIdentity, at: Date) {
   const writer = sessionWriter(context);
   await context.db.transaction(async (tx) => {
+    await lockStorageCapacity(context, tx);
     const [row] = await tx.select().from(context.tables.managedSessions).where(writer.where(id)).for("update");
     if (!row) return;
     const stamp = at.toISOString();
