@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { type CommandContext, defineCommand, type ExtensionContextBase, params } from "@pstdio/sdk/extensions";
 import { type RunSummary, type SaveFile, waitForResult } from "./collect";
@@ -6,7 +7,7 @@ import { cancelRun, createRun, type RunRecord, startJob } from "./jobs";
 import { list, readSettings } from "./settings";
 import { resolveSource } from "./source";
 
-type StoredRun = RunRecord & { summary?: RunSummary; error?: string };
+type StoredRun = RunRecord & { summary?: RunSummary | Pick<RunSummary, "status">; error?: string };
 const key = (runId: string) => `run:${runId}`;
 // The host ends a CLI command after about six minutes, so a command returns a run that is still
 // going before then. `runs show` picks it up again.
@@ -37,9 +38,11 @@ function saver(ctx: ExtensionContextBase): SaveFile {
 
 async function readRun(ctx: CommandContext, runId?: string) {
   if (!runId) throw new Error("Pass --run-id <id>. List runs with: pst pocketcoder.remote-testing runs list");
-  const record = await ctx.storage.get<StoredRun>(key(runId));
-  if (!record) throw new Error(`Unknown run ${runId}. List runs with: pst pocketcoder.remote-testing runs list`);
-  return record;
+  const records = ctx.storage.records;
+  const entry = await records.read(records.id(key(runId)));
+  if (!entry.exists || entry.deleted)
+    throw new Error(`Unknown run ${runId}. List runs with: pst pocketcoder.remote-testing runs list`);
+  return { record: entry.value as unknown as StoredRun, asset: entry.asset };
 }
 
 async function collect(ctx: CommandContext, record: StoredRun) {
@@ -49,7 +52,19 @@ async function collect(ctx: CommandContext, record: StoredRun) {
     signal: ctx.signal,
     waitMs: WAIT_MS,
   });
-  if (result.status !== "running") await ctx.storage.set(key(record.runId), { ...record, summary: result });
+  if (result.status !== "running") {
+    // An artifact list can exceed the host's record size limit.
+    const operationId = randomUUID();
+    const source = new Blob([JSON.stringify(result)], { type: "application/json" });
+    const asset = await ctx.storage.assets.stage({ operationId, source });
+    const records = ctx.storage.records;
+    const saved = await records.commit({
+      operationId,
+      edits: [{ recordId: records.id(key(record.runId)), set: { "/summary": { status: result.status } }, asset }],
+    });
+    if (saved.state === "refused" || saved.state === "needs-attention")
+      throw new Error(`Could not save result for run ${record.runId}. ${saved.reason ?? saved.state}`);
+  }
   return result;
 }
 
@@ -132,8 +147,11 @@ export const showRun = defineCommand({
     refresh: params.boolean({ label: "Collect again from the controller", default: false }),
   },
   async run(ctx, input) {
-    const record = await readRun(ctx, input.runId);
-    if (record.summary && !input.refresh) return record.summary;
+    const { record, asset } = await readRun(ctx, input.runId);
+    if (!input.refresh) {
+      if (asset) return (await new Response(await ctx.storage.assets.read(asset)).json()) as RunSummary;
+      if (record.summary && "artifacts" in record.summary) return record.summary;
+    }
     return collect(ctx, record);
   },
 });
@@ -167,7 +185,7 @@ export const cancel = defineCommand({
   mutating: true,
   params: { runId: params.text({ label: "Run ID" }) },
   async run(ctx, input) {
-    const record = await readRun(ctx, input.runId);
+    const { record } = await readRun(ctx, input.runId);
     await cancelRun(configured(ctx, await ctx.settings.all()).api, record);
     return { runId: record.runId, canceled: true };
   },
