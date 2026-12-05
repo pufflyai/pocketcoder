@@ -82,12 +82,12 @@ export async function loadConfiguredTemplates(store: Store, templateDir: string 
 }
 
 export async function requireEgressImageForRestrictedTemplates(store: Store, config: ServerConfig) {
-  const restricted = (await store.listTemplates(null)).some(
-    (template) =>
-      template.status === "active" &&
-      template.spec.network.mode === "restricted" &&
-      !template.spec.recipe?.provider.egress_image,
-  );
+  const restricted = (await store.listTemplates(null)).some((template) => {
+    const provider = template.spec.recipe?.provider;
+    if (provider?.kind === "rivet" && config.driverKind === "rivet") return false;
+    const pinnedEgress = provider?.kind === "e2b" && provider.egress_image;
+    return template.status === "active" && template.spec.network.mode === "restricted" && !pinnedEgress;
+  });
   if (restricted && !config.egressImage) {
     throw new Error("POCKETCODER_EGRESS_IMAGE is required when an active template uses restricted networking");
   }
@@ -300,11 +300,13 @@ export function configuredIssuer(config: ServerConfig) {
 export function configuredGitRecipes({
   e2b,
   egressImage,
+  rivet,
   templateGitRepositories,
 }: ServerConfig): GitRecipeOptions | undefined {
   if (!templateGitRepositories) return undefined;
   return {
     repositories: templateGitRepositories,
     resolveE2b: e2b ? (manifest) => resolveE2bRecipeProvider(manifest, e2b, egressImage) : undefined,
+    allowRivet: Boolean(rivet),
   };
 }

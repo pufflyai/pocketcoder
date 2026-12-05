@@ -230,6 +230,7 @@ export class E2bDriver implements WorkspaceDriver {
   private async builtTemplate({ workspace }: WorkspaceLaunch) {
     const spec = workspace.templateSnapshot.spec;
     const provider = spec.recipe?.provider;
+    if (provider?.kind === "rivet") throw new Error("This Git recipe requires Rivet.");
     if (provider) {
       const { id: templateId, build: buildId } = provider.artifact;
       const selector = await selectE2bBuild(provider, this.connection());

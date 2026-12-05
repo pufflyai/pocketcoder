@@ -10,6 +10,7 @@ import {
 } from "@pstdio/pocketcoder-runtime-core";
 import { workloadReference } from "../workloads/workload-reference";
 import { type EngineActor, EngineError, engineApi, type RivetEngineOptions } from "./engine-api";
+import { requireRivetTemplate } from "./rivet-template";
 import { installedWorkload } from "./rivet-workload";
 
 export type RivetDriverOptions = RivetEngineOptions;
@@ -23,14 +24,12 @@ const STOP_MS = 30_000;
 // A lightweight workspace has no host storage, mounted secrets, source checkout or restore yet.
 function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
   const { manifest, spec } = workspace.templateSnapshot;
-  if (manifest?.spec.profile !== "service" || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
+  if (spec.recipe?.provider.kind === "e2b") throw new Error("This Git recipe requires E2B.");
+  if (workspace.sourceDescriptor || input.restore)
     throw new Error("Rivet requires a service template with fresh workspace storage.");
   if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
-  // The agentOS sandbox enforces the allowlist, but it never lets the agent reach private addresses.
-  if (spec.network.mode === "restricted" && spec.network.allow.some((rule) => rule.allowPrivate))
-    throw new Error("Rivet workspaces cannot allow private network addresses.");
   if (workspace.deadlineAt <= new Date()) throw new Error("Workspace deadline has passed.");
-  return manifest;
+  return requireRivetTemplate(manifest, spec);
 }
 
 // Workspace IDs and digests never contain "/", so the key needs no escaping.
@@ -70,7 +69,14 @@ export class RivetDriver implements WorkspaceDriver {
         throw error;
       });
     await this.waitRunning(actor.actor_id, timeoutMs(workspace.templateSnapshot, "start"));
-    return { kind: this.kind, id: actor.actor_id, ...workloadReference(workspace), workspaceId: workspace.id };
+    const artifact = workspace.templateSnapshot.spec.recipe?.provider.artifact;
+    return {
+      kind: this.kind,
+      id: actor.actor_id,
+      ...workloadReference(workspace),
+      workspaceId: workspace.id,
+      ...(artifact ? { artifact } : {}),
+    };
   }
 
   async createWarm(): Promise<ProviderRef> {

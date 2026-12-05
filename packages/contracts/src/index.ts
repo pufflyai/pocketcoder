@@ -249,10 +249,12 @@ export {
 } from "./sessions/recovery-point";
 export * from "./templates/finite-outputs";
 export {
+  type E2bRecipeProvider,
   type GitTemplateRecipe,
   type GitTemplateSource,
   GitTemplateSourceSchema,
   type RecipeProvider,
+  type RivetRecipeProvider,
 } from "./templates/git-recipe";
 export * from "./templates/provider-operations";
 export * from "./templates/runtime-credentials";
