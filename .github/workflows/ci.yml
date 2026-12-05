@@ -107,18 +107,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard:
-          - 1
-          - 2
-          - 3
-          - 4
-          - 5
+        shard: ${{ fromJSON(needs.plan.outputs.mode == 'full' && '[1,2,3,4,5,6]' || '[1,2,3,4,5]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         id: setup
         with:
-          cache: unit-${{ matrix.shard }}
+          cache: unit-${{ matrix.shard }}-of-${{ strategy.job-total }}
       - name: Prepare runner storage before embedded database tests
         run: |
           time sync
@@ -138,12 +133,12 @@ jobs:
       - name: Run affected unit and route tests
         env:
           CI_PROJECTS: ${{ needs.plan.outputs.projects }}
-          CI_SHARD: ${{ matrix.shard }}
+          CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bun --no-env-file scripts/ci/run.ts unit
       - uses: ./.github/actions/save-cache
         with:
           bun-version: ${{ steps.setup.outputs.bun-version }}
-          cache: unit-${{ matrix.shard }}
+          cache: unit-${{ matrix.shard }}-of-${{ strategy.job-total }}
           nx-hit: ${{ steps.setup.outputs.nx-hit }}
           bun-hit: ${{ steps.setup.outputs.bun-hit }}
   stores:
