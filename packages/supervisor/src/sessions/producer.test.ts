@@ -6,6 +6,7 @@ import { digestOf, ProducerObservationSchema } from "@pstdio/pocketcoder-contrac
 import { echoRunner } from "./echo";
 import { envelope } from "./fixture.test";
 import { SessionProducer } from "./producer";
+import { SessionRunError } from "./run-error";
 
 test("native sessions keep canonical revisions through completion, replay and restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-session-"));
@@ -203,6 +204,25 @@ test("a runner's saved recovery point is reported with the completed outcome, an
     });
     const journal = await Array.fromAsync(new Bun.Glob("*.json").scan(directory));
     for (const file of journal) expect(await Bun.file(join(directory, file)).text()).not.toContain(recovery.token);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a runner failure that names its reason reports it with the failed outcome", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-session-"));
+  try {
+    const producer = new SessionProducer(directory, async () => {
+      throw new SessionRunError("restore_failed", "Recovery point download failed with HTTP 401.");
+    });
+    const input = envelope();
+    await producer.accept(input);
+    let snapshot = await producer.lookup(input.acceptance.execution);
+    while (snapshot.phase !== "terminal") {
+      await Bun.sleep(5);
+      snapshot = await producer.lookup(input.acceptance.execution);
+    }
+    expect(snapshot).toMatchObject({ outcome: { status: "failed", reasonCode: "restore_failed" } });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
