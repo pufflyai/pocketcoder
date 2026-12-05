@@ -239,6 +239,13 @@ export * from "./secrets/credential-slot";
 export * from "./secrets/secret";
 export * as managed from "./sessions";
 export { type PriorMessage, PriorMessageSchema } from "./sessions/history-seed";
+export {
+  RECOVERY_POINT_LIMITS,
+  type RecoveryRestoreGrant,
+  RecoveryRestoreGrantSchema,
+  type RecoveryUploadGrant,
+  RecoveryUploadGrantSchema,
+} from "./sessions/recovery-point";
 export * from "./templates/finite-outputs";
 export {
   type GitTemplateRecipe,

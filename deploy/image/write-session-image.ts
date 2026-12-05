@@ -59,6 +59,8 @@ const descriptor = {
         "immutable-inputs",
         ...(mode === "pi" || mode === "rivet" ? ["history-seed"] : []),
         ...(mode === "pi" || mode === "rivet" ? ["explicit-publication"] : []),
+        // Rivet works in one directory per conversation, which it can save after each turn.
+        ...(mode === "rivet" ? ["recovery-points"] : []),
       ],
       environment: [
         "POCKETCODER_SESSION_DIRECTORY",

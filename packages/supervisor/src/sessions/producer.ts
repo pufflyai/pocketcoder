@@ -15,25 +15,34 @@ import {
   type PriorMessage,
   PriorMessageSchema,
   ProducerObservationSchema,
+  type RecoveryRestoreGrant,
+  RecoveryRestoreGrantSchema,
+  type RecoveryUploadGrant,
+  RecoveryUploadGrantSchema,
   type WorkloadAcceptance,
-  WorkloadAcceptanceSchema,
   type WorkloadExecutionReference,
   WorkloadExecutionReferenceSchema,
 } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
 import { type PublicationSelection, selectPublication } from "./publication";
+import { parseSessionRequest } from "./session-request";
 
 export interface SessionRun {
   acceptance: WorkloadAcceptance;
   identity: ConversationRequestIdentity;
   inputDirectory?: string;
   priorMessages?: PriorMessage[];
+  restorePriorMessages?: PriorMessage[];
   signal: AbortSignal;
   publicationPolicy?: NativePublicationPolicy;
   publishFile?: (selection: PublicationSelection) => ReturnType<typeof selectPublication>;
+  // Held in memory only: these one-use capabilities never reach the journal.
+  recovery?: RecoveryUploadGrant;
+  restore?: RecoveryRestoreGrant;
   emit(key: string, role: ConversationMessageInput["role"], parts: ConversationPart[], fact?: ConversationFact): void;
 }
-export type SessionRunner = (run: SessionRun) => Promise<"canceled" | void>;
+export type RecoveryPointReceipt = { id: string; archiveDigest: string };
+export type SessionRunner = (run: SessionRun) => Promise<"canceled" | void | { recoveryPoint: RecoveryPointReceipt }>;
 type Snapshot = Exclude<ReturnType<typeof ProducerObservationSchema.parse>, { phase: "absent" }>;
 interface Entry {
   snapshot: Snapshot;
@@ -61,25 +70,13 @@ export class SessionProducer {
     conversationIdentity: unknown;
     inputDirectory?: string;
     priorMessages?: PriorMessage[];
+    restorePriorMessages?: PriorMessage[];
     requestInputIds?: string[];
     publicationPolicy?: unknown;
+    recovery?: unknown;
+    restore?: unknown;
   }) {
-    const acceptance = WorkloadAcceptanceSchema.parse(raw.acceptance);
-    const identity = ConversationRequestIdentitySchema.parse(raw.conversationIdentity);
-    const requestInputs = raw.requestInputIds ?? acceptance.inputs.objects.map((file) => file.fileId);
-    if (
-      new Set(requestInputs).size !== requestInputs.length ||
-      requestInputs.some((id) => !acceptance.inputs.objects.some((file) => file.fileId === id))
-    )
-      throw new Error("Invalid request input IDs");
-    const execution = acceptance.execution;
-    if (
-      execution.owner !== "conversation-request" ||
-      execution.requestId !== identity.turn_id ||
-      acceptance.operation !== "message" ||
-      typeof acceptance.input.message !== "string"
-    )
-      throw new Error("Invalid session request");
+    const { acceptance, identity, execution, requestInputs, message } = parseSessionRequest(raw);
     const key = this.key(execution);
     const existing = this.load(execution);
     if (existing) {
@@ -108,8 +105,13 @@ export class SessionProducer {
       identity,
       inputDirectory: raw.inputDirectory,
       priorMessages: raw.priorMessages ? z.array(PriorMessageSchema).parse(raw.priorMessages) : undefined,
+      restorePriorMessages: raw.restorePriorMessages
+        ? z.array(PriorMessageSchema).parse(raw.restorePriorMessages)
+        : undefined,
       signal: abort.signal,
       publicationPolicy: policy,
+      ...(raw.recovery ? { recovery: RecoveryUploadGrantSchema.parse(raw.recovery) } : {}),
+      ...(raw.restore ? { restore: RecoveryRestoreGrantSchema.parse(raw.restore) } : {}),
       ...(policy && publication
         ? {
             publishFile: (selection: PublicationSelection) => {
@@ -124,7 +126,7 @@ export class SessionProducer {
       emit: (id, role, parts, fact) => this.emit(entry, id, role, parts, fact),
     };
     this.emit(entry, "user", "user", [
-      { type: "text", text: acceptance.input.message },
+      { type: "text", text: message },
       ...requestInputs
         .flatMap((id) => acceptance.inputs.objects.filter((file) => file.fileId === id))
         .map((file) => ({
@@ -141,7 +143,8 @@ export class SessionProducer {
       this.save(entry);
       try {
         const result = await this.runner(run);
-        this.finish(entry, abort.signal.aborted || result === "canceled" ? "canceled" : "completed");
+        if (abort.signal.aborted || result === "canceled") this.finish(entry, "canceled");
+        else this.finish(entry, "completed", result?.recoveryPoint);
       } catch (error) {
         if (!abort.signal.aborted)
           this.emit(entry, "error", "assistant", [
@@ -298,7 +301,11 @@ export class SessionProducer {
     this.save(entry);
     this.onMessage?.(message);
   }
-  private finish(entry: Entry, status: "completed" | "failed" | "canceled" | "lost") {
+  private finish(
+    entry: Entry,
+    status: "completed" | "failed" | "canceled" | "lost",
+    recoveryPoint?: RecoveryPointReceipt,
+  ) {
     for (const [index, message] of (entry.snapshot.messages ?? []).entries()) {
       if (!message.parts?.some((part) => part.type === "tool" && ["running", "pending"].includes(part.status)))
         continue;
@@ -315,7 +322,11 @@ export class SessionProducer {
     }
     const response = entry.snapshot.messages?.findLast((message) => message.identity?.fact?.type === "final_response");
     entry.snapshot.phase = status === "canceled" ? "canceled" : "terminal";
-    entry.snapshot.outcome = { status, finalResponse: response?.content ?? null };
+    entry.snapshot.outcome = {
+      status,
+      finalResponse: response?.content ?? null,
+      ...(recoveryPoint ? { recoveryPoint } : {}),
+    };
     if (entry.snapshot.publication) entry.snapshot.publication.complete = status === "completed";
     this.emit(entry, "terminal", "system", [], { type: "turn_terminal", outcome: status });
   }

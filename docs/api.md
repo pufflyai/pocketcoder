@@ -376,6 +376,26 @@ several conversations per workspace. See
 for records, live tails, retention, deletion, v2 identity receipts, and
 compatibility.
 
+## Session and request identity across restarts
+
+A managed session keeps its `sessionId` for its whole life, across controller
+restarts and compute replacement. Each request has a client-chosen `requestId`:
+
+- Submitting the same `requestId` and body again returns the request that was
+  already accepted. Nothing runs twice. Use this after a lost response.
+- The same `requestId` with a different body fails with `409
+  idempotency.conflict`.
+- A request that is running when the controller restarts keeps running on its
+  compute. After the restart, the controller reads its outcome from the
+  producer and settles it once. Until then it keeps its last known state, or
+  reports `checking_outcome` while the controller confirms it.
+- A request ends as `completed`, `failed`, `canceled`, `interrupted` or `lost`.
+  `lost` means the controller could not confirm what happened. It is never
+  run again on its own.
+
+The session history keeps every turn. Only completed turns become model
+context when an agent starts fresh. See [managed sessions](managed-runtime.md#memory-and-credentials).
+
 ## Structured workspace requests
 
 Use `POST /v1/workspaces/{id}/requests` with `requestId`, `conversationId`, `message`, and `files`. Reuse the exact IDs and body after a lost response. Read or list requests at the same resource. Cancel a request through its execution's targeted cancel endpoint.

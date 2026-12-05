@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
-import type { WorkloadAcceptance, WorkloadCapability } from "@pstdio/pocketcoder-contracts";
+import type {
+  PriorMessage,
+  RecoveryRestoreGrant,
+  RecoveryUploadGrant,
+  WorkloadAcceptance,
+  WorkloadCapability,
+} from "@pstdio/pocketcoder-contracts";
 import { serviceExecutionTemplate } from "@pstdio/pocketcoder-db/testing";
+import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import { processDispatchFixture } from "../control-channel/process-dispatch-fixture.test";
+import type { RecoveryArchives } from "./recovery-archives";
 import { sessionStorageCapacity } from "./storage-fixture.test";
 
 type Execution = WorkloadAcceptance["execution"];
@@ -11,7 +19,15 @@ type Fact = { execution: Execution; fingerprint: string; phase: string; outcome?
 // prove what reached the producer and what never did.
 export function fakeProducer() {
   const facts = new Map<string, Fact>();
-  const journal: { action: string; message?: string; requestId: string }[] = [];
+  const journal: {
+    action: string;
+    message?: string;
+    requestId: string;
+    priorMessages?: PriorMessage[];
+    restorePriorMessages?: PriorMessage[];
+    recovery?: RecoveryUploadGrant;
+    restore?: RecoveryRestoreGrant;
+  }[] = [];
   const messages = new Map<string, string>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -19,14 +35,22 @@ export function fakeProducer() {
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (path === "/status") return Response.json({ status: "stable" });
-      const body = (await request.json()) as { acceptance?: WorkloadAcceptance; execution?: Execution };
+      const body = (await request.json()) as {
+        acceptance?: WorkloadAcceptance;
+        execution?: Execution;
+        priorMessages?: PriorMessage[];
+        restorePriorMessages?: PriorMessage[];
+        recovery?: RecoveryUploadGrant;
+        restore?: RecoveryRestoreGrant;
+      };
       const execution = body.acceptance?.execution ?? body.execution;
       const requestId = execution?.requestId ?? "";
       const action = path.split("/").at(-1) ?? "";
       if (action === "accept" && body.acceptance) {
         const message = String(body.acceptance.input.message);
         messages.set(requestId, message);
-        journal.push({ action, message, requestId });
+        const { priorMessages, restorePriorMessages, recovery, restore } = body;
+        journal.push({ action, message, requestId, priorMessages, restorePriorMessages, recovery, restore });
         const base = { execution: body.acceptance.execution, fingerprint: body.acceptance.fingerprint };
         const startedAt = new Date().toISOString();
         const fact: Fact = message.startsWith("complete")
@@ -59,9 +83,14 @@ export function fakeProducer() {
     server,
     journal,
     // Lets a running request finish as the producer would on its own.
-    complete(requestId: string, finalResponse: string) {
+    complete(requestId: string, finalResponse: string, extra: Record<string, unknown> = {}) {
       const known = facts.get(requestId);
-      if (known) facts.set(requestId, { ...known, phase: "terminal", outcome: { status: "completed", finalResponse } });
+      if (known)
+        facts.set(requestId, {
+          ...known,
+          phase: "terminal",
+          outcome: { status: "completed", finalResponse, ...extra },
+        });
     },
     sent: (message: string) => journal.filter((entry) => entry.action === "accept" && entry.message === message),
   };
@@ -76,13 +105,20 @@ const CAPABILITIES: WorkloadCapability[] = [
   "stop-before-export",
   "unknown-outcome",
   "parallel-conversations",
+  "history-seed",
 ];
 
 // One shared workspace and a credential-free profile.
-export async function managedFixture(port: number | undefined, options: { outputRoots?: string[] } = {}) {
-  const capabilities: WorkloadCapability[] = options.outputRoots
-    ? [...CAPABILITIES, "explicit-publication"]
-    : CAPABILITIES;
+export async function managedFixture(
+  port: number | undefined,
+  options: { outputRoots?: string[]; recovery?: (store: Store) => RecoveryArchives } = {},
+) {
+  const capabilities: WorkloadCapability[] = [
+    ...CAPABILITIES,
+    ...(options.outputRoots ? ["explicit-publication" as const] : []),
+    ...(options.recovery ? ["recovery-points" as const] : []),
+  ];
+  const recovery = options.recovery;
   const readCapacity = options.outputRoots ? async () => sessionStorageCapacity() : undefined;
   const configure = (source: import("@pstdio/pocketcoder-contracts").WorkloadTemplate) => {
     serviceExecutionTemplate(source, Number(port));
@@ -105,10 +141,10 @@ export async function managedFixture(port: number | undefined, options: { output
         for (const route of service.routes) route.maxResponseBytes = 8 * 1024 * 1024;
     }
   };
-  const f = await processDispatchFixture(configure, undefined, { capabilities, readCapacity });
+  const f = await processDispatchFixture(configure, undefined, { capabilities, readCapacity, recovery });
   // Another launched workspace of the same template, sharing the store and connection hub.
   const launch = (workspaceId?: string) =>
-    processDispatchFixture(configure, f, { capabilities, readCapacity, workspaceId });
+    processDispatchFixture(configure, f, { capabilities, readCapacity, workspaceId, recovery });
   const keyId = randomUUID();
   const profileId = randomUUID();
   await f.store.insertMachineKey({

@@ -294,6 +294,13 @@ installation. See [self-hosted E2B with Rivet](e2b-rivet.md) for setup.
 | Pi | `@earendil-works/pi-coding-agent` 0.83.0 |
 | E2B settings PocketCoder needs | `disk_mb` and `max_length_hours` raised in the team tables, and `ALLOW_SANDBOX_INTERNAL_CIDRS` set to the agent listener's address on each orchestrator |
 
+Sessions, requests, history and files live in the controller's store, not in a
+VM. Keep the store (PostgreSQL, or the PGlite data folder in `POCKETCODER_DIR`)
+and `POCKETCODER_SECRET_KEY` across restarts. Keep the agent listener at the
+same address (`POCKETCODER_WORKSPACE_SERVER_URL`). A restarted controller then
+finds its running VMs by their E2B metadata, and their supervisors reconnect.
+VMs it has no record of are left alone.
+
 ## Rivet Engine
 
 Lightweight workspaces run as actors on a standalone Rivet Engine and its worker
@@ -548,6 +555,12 @@ disk and publishes it atomically. Startup checks the embedded migration history
 and applies pending migrations in one transaction. Unknown histories, gaps and
 checksum drift stop startup. Schema changes require `bun run db:generate`;
 `bun run db:seed` rebuilds the seed and embedded SQL registry.
+
+`recovery/` holds managed sessions' saved files: one archive per recovery point,
+at most 512 MiB and 100,000 files each, two kept per open session. Size the volume for
+your active sessions. `pcd backup` does not include these archives. After a
+restore, a session without its archive continues from its history alone until
+its next completed turn saves a new point.
 
 Local principal, key and template database commands take the same folder lock.
 Run them while the server is stopped. Keep the auth pepper stable across restarts.

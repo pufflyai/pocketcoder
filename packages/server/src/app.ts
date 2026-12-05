@@ -35,7 +35,7 @@ import { LiveTurns } from "./conversations/live-turns";
 import { composeDisplays } from "./displays/displays";
 import { registerScreenshotRoutes } from "./displays/screenshot-routes";
 import { createScreenshots, type ScreenshotOptions, type Screenshots } from "./displays/screenshots";
-import { composeExecutionDispatcher } from "./execution-runtime";
+import { composeExecutionDispatcher, composeRecoveryArchives } from "./execution-runtime";
 import { journalGate } from "./http/journal-gate";
 import { type AppEnv, errorHandler, machineAuth, requestId, requestLogging, requireScope } from "./http/middleware";
 import { accountPurgeGate } from "./maintenance/account-purge";
@@ -60,6 +60,7 @@ import type { createWorkspaceLeaseService } from "./secrets/lease-service";
 import { registerSecretRoutes } from "./secrets/secret-routes";
 import { controllerVault } from "./secrets/secret-vault";
 import { composeSessionRecovery, type ManagedSessionDeps, registerManagedSessionRoutes } from "./sessions/compose";
+import type { RecoveryArchives } from "./sessions/recovery-archives";
 import { registerCatalogRoutes } from "./templates/catalog-routes";
 import type { GitRecipeOptions } from "./templates/git-recipe";
 import { terminalCallbacks } from "./terminals/terminal-audit";
@@ -91,6 +92,8 @@ export interface BuildDeps extends ManagedSessionDeps {
   limits: AdmissionLimits;
   workloadLimits?: SchedulerDeps["workloadLimits"];
   workspaceServerUrl: string;
+  // Where managed sessions' recovery archives are kept.
+  recoveryDir?: string;
   instanceId?: string;
   logger?: StructuredLogger;
   metrics?: MetricSink;
@@ -115,6 +118,7 @@ export interface BuiltServer {
   service: WorkspaceService;
   persistence: PersistenceService;
   checkpointTransfers?: ReturnType<typeof composeCheckpointRuntime>["checkpointTransfers"];
+  recovery?: RecoveryArchives;
   warmPool?: WarmPoolManager;
   metrics: MetricSink;
 }
@@ -203,10 +207,10 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   });
   const screenshots = composeScreenshots(deps, hub, service);
   const inputs = composeInputs(deps);
-  const readiness = deps.readiness;
   const producerStore = controlStore(store, deps.assertAccountAllowed);
   const liveTurns = new LiveTurns(producerStore);
-  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns);
+  const recovery = composeRecoveryArchives(deps);
+  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery);
   const persistence = new PersistenceService({
     drainExecutions: (id) => executionDispatcher.drain(id),
     purgeInputs: async (id) => {
@@ -255,7 +259,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   app.use("*", requestId);
   app.use("*", requestLogging(logger));
 
-  registerHealthRoutes(app, { ...deps, readiness });
+  registerHealthRoutes(app, deps);
 
   // Agent supervisor connection; authenticated by registration/reconnect
   // credentials, not machine keys, so it is registered before machineAuth.
@@ -281,6 +285,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     screenshots,
     poolHub,
     ...(checkpointTransfers ? { checkpointTransfers } : {}),
+    recovery,
     warmPool,
     eventSigningKey: deps.eventSigningKey ?? pepper,
     logger,
@@ -353,6 +358,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     persistence,
     metrics,
     ...(checkpointTransfers ? { checkpointTransfers } : {}),
+    recovery,
     ...(warmPool ? { warmPool } : {}),
   };
 }

@@ -1,11 +1,13 @@
 // Shared setup for live checks against a self-hosted E2B installation. Run them on a
 // Linux host that reaches the E2B API and sandbox proxy, and whose address the E2B VMs can reach.
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { type managed, PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { NotFoundError, Sandbox } from "e2b";
-import { startFakePiGateway } from "../harnesses/pi/fake-gateway";
+import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
+import { type ChatRequest, startFakePiGateway } from "../harnesses/pi/fake-gateway";
 import { localInputEnvironment } from "../local/input-environment";
 import { startLeaseGateway } from "../local/lease-gateway";
 import { imageSessionTemplate } from "../local/session-template";
@@ -14,6 +16,31 @@ import { command, flag, freePort, waitFor } from "./local-process";
 
 const ROOT = resolve(import.meta.dir, "../..");
 export const GATEWAY_POLICY = "pi-gateway";
+
+// A consumer client plus helpers that wait for a request to settle.
+async function managedClient(baseUrl: string, keyFile: string) {
+  const api = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
+  const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
+  async function settled(sessionId: string, requestId: string, label: string) {
+    let current: managed.Request | undefined;
+    await waitFor(
+      async () => {
+        current = await api.requests.get(sessionId, requestId);
+        return current.state === "terminal" && current.collection.state === "settled";
+      },
+      300_000,
+      label,
+    );
+    return current as managed.Request;
+  }
+  async function completed(sessionId: string, message: string, label: string, requestId?: string) {
+    const accepted = await consumer.ask("user", sessionId, message, { requestId });
+    const done = await settled(sessionId, accepted.requestId, label);
+    if (done.outcome !== "completed") throw new Error(`${label}: ${JSON.stringify(done)}`);
+    return done;
+  }
+  return { api, consumer, settled, completed };
+}
 
 export async function e2bLiveFixture() {
   const image = flag("--image");
@@ -31,8 +58,11 @@ export async function e2bLiveFixture() {
   const runId = randomBytes(4).toString("hex");
   const namespace = `live-check-${runId}`;
   const tempDir = await mkdtemp(resolve(tmpdir(), "pocketcoder-e2b-"));
+  const dataDir = resolve(tempDir, "pc_data");
   const hostBearer = randomBytes(24).toString("base64url");
-  const model = startFakePiGateway(hostBearer);
+  // Every model request, so a check can count how often the agent was asked to act.
+  const modelRequests: ChatRequest[] = [];
+  const model = startFakePiGateway(hostBearer, (body) => modelRequests.push(body));
   const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer: hostBearer });
   let server: ReturnType<typeof Bun.spawn> | undefined;
 
@@ -77,45 +107,93 @@ export async function e2bLiveFixture() {
     return { directory, alias: build.stdout.split("\n").at(-1), name: template.metadata.name };
   }
 
+  // One consumer principal whose "chat" profile shares one VM per owner between two sessions.
+  async function consumerPrincipals(templateName: string) {
+    const keyFile = resolve(tempDir, "consumer.token");
+    const tokenFile = resolve(tempDir, "issuer.token");
+    const principalsFile = resolve(tempDir, "principals.json");
+    await writeFile(tokenFile, lease.config.authorization.replace(/^Bearer /, ""));
+    const principal = {
+      name: "consumer",
+      scopes: ["sessions:read", "sessions:write"],
+      templates: [templateName],
+      key: { target: { kind: "file", path: keyFile } },
+      issuers: {
+        [GATEWAY_POLICY]: { url: lease.config.url, tokenFile, policy: lease.config.policy, revoke: false },
+      },
+      profiles: {
+        chat: {
+          template: templateName,
+          issuer: GATEWAY_POLICY,
+          placement: "shared",
+          limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 2 },
+        },
+      },
+    };
+    await writeFile(principalsFile, JSON.stringify({ principals: [principal] }));
+    return { keyFile, principalsFile };
+  }
+
+  // A restart reuses the data directory, keys and ports, as an operator restarting the process would.
   async function startController(templateDir: string, env: Record<string, string> = {}) {
     const pepper = randomBytes(32).toString("base64url");
-    const dataDir = resolve(tempDir, "pc_data");
     const ownerKey = await bootstrapExampleOwner(dataDir, pepper, new Date(Date.now() + 2 * 60 * 60_000));
     const issuerCa = resolve(tempDir, "issuer-ca.pem");
     await writeFile(issuerCa, lease.ca);
     const port = freePort();
     const agentPort = freePort();
-    server = Bun.spawn(["bun", "--no-env-file", "packages/server/src/index.ts"], {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        ...localInputEnvironment(tempDir),
-        POCKETCODER_DIR: dataDir,
-        POCKETCODER_AUTH_PEPPER: pepper,
-        POCKETCODER_SECRET_KEY: randomBytes(32).toString("base64url"),
-        POCKETCODER_ISSUER_CA_FILE: issuerCa,
-        POCKETCODER_HOST: "127.0.0.1",
-        POCKETCODER_PORT: String(port),
-        POCKETCODER_AGENT_HTTP: `0.0.0.0:${agentPort}`,
-        POCKETCODER_TEMPLATE_DIR: templateDir,
-        POCKETCODER_WORKSPACE_SERVER_URL: `http://${hostIp}:${agentPort}`,
-        POCKETCODER_DRIVER: "e2b",
-        POCKETCODER_E2B_NAMESPACE: namespace,
-        ...env,
-      },
-      stdout: "inherit",
-      stderr: "inherit",
-    });
+    const controllerEnv = {
+      ...process.env,
+      ...localInputEnvironment(tempDir),
+      POCKETCODER_DIR: dataDir,
+      POCKETCODER_AUTH_PEPPER: pepper,
+      POCKETCODER_SECRET_KEY: randomBytes(32).toString("base64url"),
+      POCKETCODER_ISSUER_CA_FILE: issuerCa,
+      POCKETCODER_HOST: "127.0.0.1",
+      POCKETCODER_PORT: String(port),
+      POCKETCODER_AGENT_HTTP: `0.0.0.0:${agentPort}`,
+      POCKETCODER_TEMPLATE_DIR: templateDir,
+      POCKETCODER_WORKSPACE_SERVER_URL: `http://${hostIp}:${agentPort}`,
+      POCKETCODER_DRIVER: "e2b",
+      POCKETCODER_E2B_NAMESPACE: namespace,
+      ...env,
+    };
     const baseUrl = `http://127.0.0.1:${port}`;
-    await waitFor(
-      () =>
-        fetch(`${baseUrl}/v1/openapi.json`)
-          .then((response) => response.ok)
-          .catch(() => false),
-      30_000,
-      "PocketCoder controller",
-    );
-    return { baseUrl, ownerKey };
+    async function spawn() {
+      server = Bun.spawn(["bun", "--no-env-file", "packages/server/src/index.ts"], {
+        cwd: ROOT,
+        env: controllerEnv,
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+      await waitFor(
+        () =>
+          fetch(`${baseUrl}/v1/openapi.json`)
+            .then((response) => response.ok)
+            .catch(() => false),
+        30_000,
+        "PocketCoder controller",
+      );
+    }
+    await spawn();
+    return {
+      baseUrl,
+      ownerKey,
+      async restart() {
+        server?.kill("SIGTERM");
+        await server?.exited;
+        await spawn();
+      },
+    };
+  }
+
+  // Runs a shell script in the workspace container that the driver runs inside a VM.
+  async function exec(sandboxId: string, script: string) {
+    const vm = await Sandbox.connect(sandboxId, connection);
+    const result = await vm.commands.run(`docker exec pocketcoder-workspace sh -c ${JSON.stringify(script)}`, {
+      user: "root",
+    });
+    return result.stdout;
   }
 
   async function ownedVms() {
@@ -131,8 +209,24 @@ export async function e2bLiveFixture() {
     tempDir,
     lease,
     rivetManifest,
+    modelRequests,
+    consumerPrincipals,
     rivetTemplate,
     startController,
+    managedClient,
+    exec,
+    readFile: (sandboxId: string, path: string) => exec(sandboxId, `cat ${path}`),
+    async kill(sandboxId: string) {
+      await Sandbox.kill(sandboxId, connection);
+    },
+    // The session recovery archives the controller keeps on its own disk.
+    async recoveryArchives() {
+      const folder = resolve(dataDir, "recovery", "recovery-points");
+      const names = await readdir(folder).catch(() => []);
+      return Promise.all(names.map((name) => readFile(resolve(folder, name))));
+    },
+    // Every model credential this check handed out, including the host's upstream bearer.
+    secrets: () => [hostBearer, ...lease.credentials()],
     // Running VMs of this check's controller only; other workloads on the E2B team are untouched.
     async vms() {
       return (await ownedVms()).filter((vm) => vm.state === "running");
@@ -155,9 +249,15 @@ export async function e2bLiveFixture() {
     async close() {
       server?.kill("SIGTERM");
       await Promise.race([server?.exited, Bun.sleep(5000)]);
-      await lease.close();
-      model.stop(true);
-      await rm(tempDir, { recursive: true, force: true });
+      // A failed check leaves its VMs behind; remove this check's VMs only.
+      try {
+        const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
+        while (pager.hasNext)
+          for (const vm of await pager.nextItems()) await Sandbox.kill(vm.sandboxId, connection).catch(() => {});
+      } finally {
+        model.stop(true);
+        await Promise.all([lease.close(), rm(tempDir, { recursive: true, force: true })]);
+      }
     },
   };
 }

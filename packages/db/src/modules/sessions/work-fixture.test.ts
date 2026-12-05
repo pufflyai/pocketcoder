@@ -6,6 +6,7 @@ export async function sessionWorkFixture(
   mode: "memory" | "disk" = "memory",
   outputs = false,
   configure?: (source: import("@pstdio/pocketcoder-contracts").WorkloadTemplate) => void,
+  extraCapabilities: import("@pstdio/pocketcoder-contracts").WorkloadCapability[] = [],
 ) {
   const f = await managedFixture(mode);
   const execution = await executionFixture(
@@ -38,6 +39,7 @@ export async function sessionWorkFixture(
         "parallel-conversations",
         "immutable-inputs",
         "explicit-publication",
+        ...extraCapabilities,
       ],
     },
   );

@@ -173,3 +173,37 @@ test("the terminal journal is durable before its canonical fact is published", a
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("a runner's saved recovery point is reported with the completed outcome, and grants are not journaled", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-session-"));
+  try {
+    const recovery = {
+      url: "http://controller.test/v1/agent/recovery-points/p/archive",
+      token: "secret-upload-token-0123456789-abcdef",
+      pointId: crypto.randomUUID(),
+      workspaceId: crypto.randomUUID(),
+      templateDigest: digestOf("template"),
+      generation: 1,
+    };
+    const seen: unknown[] = [];
+    const producer = new SessionProducer(directory, async (run) => {
+      seen.push(run.recovery);
+      return { recoveryPoint: { id: run.recovery?.pointId ?? "", archiveDigest: digestOf("archive") } };
+    });
+    const input = envelope();
+    await producer.accept({ ...input, recovery });
+    let snapshot = await producer.lookup(input.acceptance.execution);
+    while (snapshot.phase !== "terminal") {
+      await Bun.sleep(5);
+      snapshot = await producer.lookup(input.acceptance.execution);
+    }
+    expect(seen).toEqual([recovery]);
+    expect(snapshot).toMatchObject({
+      outcome: { status: "completed", recoveryPoint: { id: recovery.pointId, archiveDigest: digestOf("archive") } },
+    });
+    const journal = await Array.fromAsync(new Bun.Glob("*.json").scan(directory));
+    for (const file of journal) expect(await Bun.file(join(directory, file)).text()).not.toContain(recovery.token);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

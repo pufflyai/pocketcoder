@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { commitManagedHistory } from "./history-record";
 import { sessionWriter } from "./observations";
+import { commitRecoveryPoint } from "./recovery-points";
 import { withoutRequestContent } from "./request-content";
 import { requestObservation } from "./request-observation";
 
@@ -90,5 +91,6 @@ export async function syncManagedExecution(
 ) {
   if (!row.managed) return;
   const request = requestObservation(row.managed.request, record);
+  await commitRecoveryPoint(context, tx, request, record, row.principalId, new Date());
   await writeManagedRequest(context, tx, row, { ...row.managed, request }, record.finalizedAt !== null);
 }

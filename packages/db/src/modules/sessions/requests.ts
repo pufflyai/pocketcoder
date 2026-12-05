@@ -4,6 +4,7 @@ import type { ManagedRequestStore } from "@pstdio/pocketcoder-runtime-contracts"
 import { and, eq } from "drizzle-orm";
 import type { DatabaseContext } from "../../database/context";
 import { lockStorageCapacity } from "../persistence/reservation-capacity";
+import { managedHistorySeed } from "./history-seed";
 import { sessionWriter } from "./observations";
 import { managedStops } from "./request-cancel";
 import { completeManagedCleanup } from "./request-cleanup";
@@ -176,5 +177,7 @@ export function createManagedRequests(context: DatabaseContext): ManagedRequestS
       await stops.sweep(at);
       await prepareManagedRequests(context, at, seedBytes);
     },
+    historySeed: (record, workspace, maxBytes, throughTurnId) =>
+      managedHistorySeed(context, record, workspace, maxBytes, throughTurnId),
   };
 }

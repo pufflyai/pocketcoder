@@ -6,6 +6,8 @@
     "e2b-git-recipes.ts",
     "e2b-live-fixture.ts",
     "e2b-managed-sessions.ts",
+    "e2b-controller-restart.ts",
+    "e2b-recovery-points.ts",
     "local-echo.ts",
     "private-image.ts",
     "contract*.ts",
