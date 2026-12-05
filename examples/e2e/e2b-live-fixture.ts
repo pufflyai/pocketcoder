@@ -17,6 +17,31 @@ import { command, flag, freePort, waitFor } from "./local-process";
 const ROOT = resolve(import.meta.dir, "../..");
 export const GATEWAY_POLICY = "pi-gateway";
 
+// A consumer client plus helpers that wait for a request to settle.
+async function managedClient(baseUrl: string, keyFile: string) {
+  const api = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
+  const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
+  async function settled(sessionId: string, requestId: string, label: string) {
+    let current: managed.Request | undefined;
+    await waitFor(
+      async () => {
+        current = await api.requests.get(sessionId, requestId);
+        return current.state === "terminal" && current.collection.state === "settled";
+      },
+      300_000,
+      label,
+    );
+    return current as managed.Request;
+  }
+  async function completed(sessionId: string, message: string, label: string, requestId?: string) {
+    const accepted = await consumer.ask("user", sessionId, message, { requestId });
+    const done = await settled(sessionId, accepted.requestId, label);
+    if (done.outcome !== "completed") throw new Error(`${label}: ${JSON.stringify(done)}`);
+    return done;
+  }
+  return { api, consumer, settled, completed };
+}
+
 export async function e2bLiveFixture() {
   const image = flag("--image");
   const {
@@ -130,31 +155,6 @@ export async function e2bLiveFixture() {
     };
   }
 
-  // A consumer client plus helpers that wait for a request to settle.
-  async function managedClient(baseUrl: string, keyFile: string) {
-    const api = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
-    const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
-    async function settled(sessionId: string, requestId: string, label: string) {
-      let current: managed.Request | undefined;
-      await waitFor(
-        async () => {
-          current = await api.requests.get(sessionId, requestId);
-          return current.state === "terminal" && current.collection.state === "settled";
-        },
-        300_000,
-        label,
-      );
-      return current as managed.Request;
-    }
-    async function completed(sessionId: string, message: string, label: string, requestId?: string) {
-      const accepted = await consumer.ask("user", sessionId, message, { requestId });
-      const done = await settled(sessionId, accepted.requestId, label);
-      if (done.outcome !== "completed") throw new Error(`${label}: ${JSON.stringify(done)}`);
-      return done;
-    }
-    return { api, consumer, settled, completed };
-  }
-
   // Runs a shell script in the workspace container that the driver runs inside a VM.
   async function exec(sandboxId: string, script: string) {
     const vm = await Sandbox.connect(sandboxId, connection);
@@ -162,6 +162,13 @@ export async function e2bLiveFixture() {
       user: "root",
     });
     return result.stdout;
+  }
+
+  async function ownedVms() {
+    const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
+    const found = [];
+    while (pager.hasNext) found.push(...(await pager.nextItems()));
+    return found.filter((vm) => vm.metadata["pocketcoder-installation"] === namespace);
   }
 
   return {
@@ -196,10 +203,10 @@ export async function e2bLiveFixture() {
     secrets: () => [hostBearer, ...lease.credentials()],
     // Running VMs of this check's controller only; other workloads on the E2B team are untouched.
     async vms() {
-      const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
-      const found = [];
-      while (pager.hasNext) found.push(...(await pager.nextItems()));
-      return found.filter((vm) => vm.state === "running");
+      return (await ownedVms()).filter((vm) => vm.state === "running");
+    },
+    async destroyOwnedVms() {
+      await Promise.all((await ownedVms()).map((vm) => Sandbox.kill(vm.sandboxId, connection)));
     },
     async gone(sandboxId: string) {
       try {

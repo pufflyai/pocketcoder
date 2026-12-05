@@ -1,0 +1,28 @@
+# Workers run on the worker pool, at most one per node by default.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rivet-worker
+spec:
+  replicas: 2
+  template:
+    spec:
+      nodeSelector:
+        pocketcoder.dev/rivet-pool: worker
+      tolerations:
+        - { key: pocketcoder.dev/rivet-pool, operator: Equal, value: worker, effect: NoSchedule }
+      # matchLabelKeys spreads each rollout on its own. Without it, the pods of the old
+      # revision count during a surge and a token rotation can put both workers on one node.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: rivet-worker
+          matchLabelKeys: ["pod-template-hash"]
+      containers:
+        - name: worker
+          resources:
+            requests: { cpu: "1", memory: 2Gi }
+            limits: { memory: 3Gi }

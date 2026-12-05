@@ -1,0 +1,24 @@
+{
+  "storage": {
+    "auto_provision_partitions": 8,
+    "log_directory": "/data/log",
+    "cold_store": {
+      "block_cache_bytes": 268435456,
+      "meta_cache_bytes": 67108864,
+      "unflushed_budget_bytes": 536870912
+    },
+    "log_shard": { "max_loaded_volume_bytes": 536870912 },
+    "filesystem": { "max_process_cache_bytes": 268435456, "max_rollback_bytes": 134217728 }
+  },
+  "object_storage": {
+    "primary": {
+      "s3": {
+        "bucket": "pocketcoder-rivet",
+        "prefix": "replace-with-cluster-name",
+        "region": "replace-with-region",
+        "endpoint": "https://replace-with-s3-endpoint"
+      }
+    }
+  },
+  "telemetry": { "enabled": false }
+}
