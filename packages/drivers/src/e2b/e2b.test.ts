@@ -55,7 +55,7 @@ async function rivetLaunch(): Promise<WorkspaceLaunch> {
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
 // A failed build can keep its alias and its default tag.
 function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
-  const tags = { default: "build" } as Record<string, string>;
+  const tags = { default: buildId } as Record<string, string>;
   let aliasLookups = 0;
   const creates: Record<string, unknown>[] = [];
   const server = Bun.serve({
