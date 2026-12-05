@@ -57,11 +57,10 @@ class Supervisor {
   );
   private shuttingDown = false;
   private quiescing = false;
-  private readonly done: Promise<number>;
-  private finish!: (code: number) => void;
+  private readonly done = Promise.withResolvers<number>();
   private timers: Array<ReturnType<typeof setInterval>> = [];
-  private execReady!: () => void;
-  private readonly execReadyPromise: Promise<void>;
+  private readonly execReady = Promise.withResolvers<void>();
+  private readonly stopRequest = Promise.withResolvers<void>();
 
   constructor(private readonly input: ProviderInput) {
     this.connection = new AgentConnection(input, {
@@ -69,6 +68,7 @@ class Supervisor {
       onMessage: (raw) => void this.handleMessage(raw),
       onRegistrationFailure: () => this.exitWith(EXIT_REGISTRATION_FAILED),
       onDisconnect: () => {
+        this.stopRequest.resolve();
         void this.proxy.closeAll();
         void this.screenshots.cancel();
         void this.transfers.cancel().catch((error) => this.logs.log(String(error)));
@@ -126,12 +126,6 @@ class Supervisor {
       send: this.sendFrame.bind(this),
       log: this.logs.log.bind(this.logs),
     });
-    this.done = new Promise((resolve) => {
-      this.finish = resolve;
-    });
-    this.execReadyPromise = new Promise((resolve) => {
-      this.execReady = resolve;
-    });
   }
 
   async run(): Promise<number> {
@@ -153,7 +147,7 @@ class Supervisor {
   private async runWorkspace(): Promise<number> {
     this.connection.connect();
     // Setup waits for registration; a failed registration must still finish the supervisor.
-    const raced = await Promise.race([this.execReadyPromise.then(() => null), this.done]);
+    const raced = await Promise.race([this.execReady.promise.then(() => null), this.done.promise]);
     if (raced !== null) return raced;
     const exec = this.exec;
     if (!exec) return EXIT_PROTOCOL_ERROR;
@@ -165,7 +159,12 @@ class Supervisor {
     this.timers.push(this.healthMonitor.startHeartbeat());
     const failed = await prepareWorkspace(exec, this.transfers, this.setupCompletion, {
       send: this.sendFrame.bind(this),
-      close: this.flushAndClose.bind(this),
+      // A v1 controller fails a workspace whose runtime is gone as lost. After a setup failure
+      // report, stay until it has recorded the cause and sends `shutdown`, then exit.
+      close: async () => {
+        if (exec.workload) await this.stopRequest.promise;
+        await this.flushAndClose();
+      },
       logs: this.logs,
       abort: this.setupAbort,
       setSetupPhase: () => {
@@ -185,7 +184,7 @@ class Supervisor {
       this.exitWith(code);
     });
     if (networkMonitor) this.timers.push(networkMonitor);
-    return await this.done;
+    return await this.done.promise;
   }
 
   private sendFrame(type: Parameters<AgentConnection["send"]>[0], payload: unknown) {
@@ -267,7 +266,7 @@ class Supervisor {
     if (this.runtimePrepared) this.waiting?.reconnect();
     if (!this.exec) {
       this.exec = frame.payload.exec;
-      this.execReady();
+      this.execReady.resolve();
     }
   }
 
@@ -288,6 +287,7 @@ class Supervisor {
   }
 
   private forwardSignal(signal: "SIGTERM" | "SIGKILL"): void {
+    this.stopRequest.resolve();
     this.setupAbort.abort();
     this.setupCompletion.cancel();
     this.harness.phase = "terminating";
@@ -349,6 +349,6 @@ class Supervisor {
 
   private exitWith(code: number): void {
     for (const timer of this.timers) clearInterval(timer);
-    this.finish(code);
+    this.done.resolve(code);
   }
 }
