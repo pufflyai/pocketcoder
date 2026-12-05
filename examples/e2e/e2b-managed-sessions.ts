@@ -14,14 +14,37 @@ const token = () => `pocketcoder-doctor-${randomUUID()}`;
 const ask = (value: string) => `Reply with exactly this diagnostic token: ${value}`;
 const sha256 = (bytes: string | Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
-let client: PocketCoderClient | undefined;
+let finishSessions: (() => Promise<void>) | undefined;
+let cleanupFailed = false;
 try {
   const template = await live.rivetTemplate();
   const { keyFile, principalsFile } = await live.consumerPrincipals(template.name);
   const { baseUrl } = await live.startController(template.directory, { POCKETCODER_PRINCIPALS_FILE: principalsFile });
-  client = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
-  const api = client;
+  const api = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
   const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
+  const sessions = new Set<string>();
+  async function startSession(owner: string, group: string) {
+    const session = await consumer.startSession("chat", owner, randomUUID(), group);
+    sessions.add(session.sessionId);
+    return session;
+  }
+  async function closeSession(sessionId: string) {
+    await consumer.close("user", sessionId);
+    sessions.delete(sessionId);
+  }
+  async function stopSessions() {
+    finishSessions = undefined;
+    try {
+      const results = await Promise.allSettled([...sessions].map(closeSession));
+      const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+      if (errors.length) throw new AggregateError(errors, "Could not close the managed sessions");
+      await waitFor(async () => (await live.vms()).length === 0, 180_000, "managed VM cleanup");
+    } catch (error) {
+      cleanupFailed = true;
+      throw error;
+    }
+  }
+  finishSessions = stopSessions;
   const request = (sessionId: string, requestId: string) => api.requests.get(sessionId, requestId);
   async function settled(sessionId: string, requestId: string, label: string) {
     let current: managed.Request | undefined;
@@ -44,7 +67,7 @@ try {
   const vmOf = async () => (await live.vms()).map((vm) => vm.sandboxId).sort();
 
   // Queue before placement, then replay the acceptance as a client that lost the reply.
-  const a = await consumer.startSession("chat", "alice", randomUUID(), "team-1");
+  const a = await startSession("alice", "team-1");
   const oldCursor = (await api.sessions.conversation(a.sessionId)).cursor;
   const brief = new TextEncoder().encode("Brief for session A");
   const upload = await consumer.attach("user", a.sessionId, {
@@ -74,9 +97,9 @@ try {
   evidence.oldCursor = { reset: resumed.reset, requests: resumed.requests.length };
 
   // A sibling shares the owner's VM; another owner gets its own.
-  const b = await consumer.startSession("chat", "alice", randomUUID(), "team-1");
+  const b = await startSession("alice", "team-1");
   await completed(b.sessionId, "Write b.txt containing: sibling B", "sibling turn");
-  const c = await consumer.startSession("chat", "carol", randomUUID(), "team-x");
+  const c = await startSession("carol", "team-x");
   await completed(c.sessionId, ask(token()), "other owner turn");
   // Carol's agent publishes a generated file; the controller retains an immutable copy.
   const report = `Report for carol ${randomUUID()}`;
@@ -98,15 +121,18 @@ try {
     120_000,
     "busy siblings",
   );
-  const d = await consumer.startSession("chat", "alice", randomUUID(), "team-1");
+  const d = await startSession("alice", "team-1");
   const waiting = await consumer.ask("user", d.sessionId, ask(token()));
   await Bun.sleep(20_000);
   const held = await request(d.sessionId, waiting.requestId);
-  assert.notEqual(held.state, "terminal", "the third sibling waits for capacity");
+  assert.ok(
+    held.state === "accepted" || held.state === "waiting",
+    `the third sibling waits for capacity (was ${held.state})`,
+  );
   evidence.atCapacity = held.state;
   await api.requests.cancel(a.sessionId, busyA.requestId);
   assert.equal((await settled(a.sessionId, busyA.requestId, "busy A canceled")).outcome, "canceled");
-  await consumer.close("user", b.sessionId);
+  await closeSession(b.sessionId);
   assert.equal((await settled(d.sessionId, waiting.requestId, "waiting sibling")).outcome, "completed");
   const latestA = token();
   await completed(a.sessionId, ask(latestA), "A after B closed");
@@ -119,7 +145,7 @@ try {
 
   // Another group of the same owner replaces the shared VM. A's history and file survive it.
   const before = await vmOf();
-  const e = await consumer.startSession("chat", "alice", randomUUID(), "team-2");
+  const e = await startSession("alice", "team-2");
   await completed(e.sessionId, ask(token()), "replacement group turn");
   const after = await vmOf();
   assert.equal(after.length, 2);
@@ -130,12 +156,19 @@ try {
   assert.equal(kept.reference.sha256, sha256(brief), "the attachment keeps its digest across compute");
   evidence.replacement = { before, after, repeated: repeat.finalResponse, attachment: kept.reference.sha256 };
 
-  await Promise.all([a, c, d, e].map((s) => consumer.close("user", s.sessionId)));
-  await waitFor(async () => (await live.vms()).length === 0, 180_000, "managed VM cleanup");
+  await stopSessions();
   const retained = new TextDecoder().decode(await api.files.content(c.sessionId, generated.exportId));
   assert.equal(retained, report, "the generated file is still readable after its VM is gone");
   evidence.generatedFile = { name: generated.name, sha256: generated.sha256, readAfterStop: true };
   console.log(JSON.stringify({ revision: await live.revision(), template: template.alias, ...evidence }, null, 2));
 } finally {
-  await live.close();
+  try {
+    await finishSessions?.();
+  } finally {
+    try {
+      await live.close();
+    } finally {
+      if (cleanupFailed) await live.destroyOwnedVms();
+    }
+  }
 }
