@@ -202,7 +202,8 @@ export class E2bDriver implements WorkspaceDriver {
       throw new Error(
         `E2B template ${alias} is not built. Run \`bun run --cwd packages/drivers template:e2b <template.json>\` first.`,
       );
-    return { selector: alias, ...build, egressImage, buildTag: undefined };
+    // Use the build ID to create the sandbox because the default tag can move after this lookup.
+    return { selector: `${build.templateId}:${build.buildId}`, ...build, egressImage, buildTag: undefined };
   }
 
   private async info(ref: ProviderRef) {
