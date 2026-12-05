@@ -1,0 +1,15 @@
+{
+  "storage": {
+    "auto_provision_partitions": 4,
+    "log_directory": "/data/log",
+    "cold_store": {
+      "block_cache_bytes": 67108864,
+      "meta_cache_bytes": 16777216,
+      "unflushed_budget_bytes": 268435456
+    },
+    "log_shard": { "max_loaded_volume_bytes": 201326592 },
+    "filesystem": { "max_process_cache_bytes": 134217728, "max_rollback_bytes": 67108864 }
+  },
+  "object_storage": { "primary": { "file_system": { "path": "/data/objects" } } },
+  "telemetry": { "enabled": false }
+}
