@@ -118,3 +118,21 @@ test("a source template needs an image whose supervisor can check out sources", 
   descriptor.runtime.capabilities = ["source-checkout"];
   expect(qualifyAdapters(spec, descriptor, []).main).toBeDefined();
 });
+
+// Docker and E2B images cannot add software to a running agent's shell, so their templates must not ask.
+test("a template with packages needs a runtime that installs them into the agent's sandbox", () => {
+  const { spec, descriptor } = fixture();
+  spec.packages = {
+    cli: {
+      name: "stand-in-cli",
+      version: "1.0.0",
+      url: "https://packages.example.test/stand-in.aospkg",
+      digest: `sha256:${"c".repeat(64)}`,
+      commands: ["stand-in"],
+      env: {},
+    },
+  };
+  expect(() => qualifyAdapters(spec, descriptor, [])).toThrow("software-packages");
+  descriptor.runtime.capabilities = ["software-packages"];
+  expect(qualifyAdapters(spec, descriptor, []).main).toBeDefined();
+});

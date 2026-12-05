@@ -179,6 +179,7 @@
       },
       "devDependencies": {
         "@pstdio/pocketcoder-testkit": "workspace:*",
+        "@rivet-dev/agentos-toolchain": "0.4.9",
       },
     },
     "packages/runtime-contracts": {
@@ -772,6 +773,8 @@
     "@rivet-dev/agentos-runtime-sidecar-linux-arm64-gnu": ["@rivet-dev/agentos-runtime-sidecar-linux-arm64-gnu@0.4.9", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-PcWTzd5YK50W/XzWslmu8C9dMt8N/PGzOOmzubCNWZbCBicenVx7+WiiY+2rl83KSIIzPuieodiSMt7qRktVWg=="],
 
     "@rivet-dev/agentos-runtime-sidecar-linux-x64-gnu": ["@rivet-dev/agentos-runtime-sidecar-linux-x64-gnu@0.4.9", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-jCgzK6y2cycyBYmNgjFq6QmNIhWlyHXLtYWWZbAGoBK4ZimImibXt9S/vsiNYr7jo5IF1i98o7uvq8YnD2JZSA=="],
+
+    "@rivet-dev/agentos-toolchain": ["@rivet-dev/agentos-toolchain@0.4.9", "", { "dependencies": { "@bare-ts/lib": "^0.4.1" }, "bin": { "agentos-toolchain": "bin/agentos-toolchain.mjs" } }, "sha512-9lQXeJtwdwlAqArvY7GAkJWUw80aSnsYesyYFE6ouw9sOHM4h08lrCMGudT9cABdKG802+cMkQCdm+MORK+v2A=="],
 
     "@rivet-dev/sandbox-adapter": ["@rivet-dev/sandbox-adapter@0.5.8", "", { "peerDependencies": { "@daytonaio/sdk": "^0.216.0", "@earendil-works/chord": "~1.6.1", "@earendil-works/pi-durable": "~1.6.1", "e2b": "^2.51.0", "freestyle": "^0.2.16" }, "optionalPeers": ["@daytonaio/sdk", "@earendil-works/chord", "@earendil-works/pi-durable", "e2b", "freestyle"] }, "sha512-82G/85WqQIqA12PHaF/qfGHL6ZvMYn9Y4RpN5CzXqGaxO78VodSKB1Dc9FEPBkAozbRziwbfKdYHQp17B4lKYQ=="],
 
