@@ -17,9 +17,32 @@ import { command, flag, freePort, waitFor } from "./local-process";
 const ROOT = resolve(import.meta.dir, "../..");
 export const GATEWAY_POLICY = "pi-gateway";
 
-// issuerOnHost serves the model lease issuer on the host address, for a controller that runs
-// elsewhere, such as in the cluster.
-export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
+// A consumer client plus helpers that wait for a request to settle.
+async function managedClient(baseUrl: string, keyFile: string) {
+  const api = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
+  const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
+  async function settled(sessionId: string, requestId: string, label: string) {
+    let current: managed.Request | undefined;
+    await waitFor(
+      async () => {
+        current = await api.requests.get(sessionId, requestId);
+        return current.state === "terminal" && current.collection.state === "settled";
+      },
+      300_000,
+      label,
+    );
+    return current as managed.Request;
+  }
+  async function completed(sessionId: string, message: string, label: string, requestId?: string) {
+    const accepted = await consumer.ask("user", sessionId, message, { requestId });
+    const done = await settled(sessionId, accepted.requestId, label);
+    if (done.outcome !== "completed") throw new Error(`${label}: ${JSON.stringify(done)}`);
+    return done;
+  }
+  return { api, consumer, settled, completed };
+}
+
+async function readE2bConfig() {
   const image = flag("--image");
   const {
     POCKETCODER_E2B_API_URL: apiUrl,
@@ -32,6 +55,13 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       "Set POCKETCODER_E2B_API_URL, POCKETCODER_E2B_SANDBOX_URL, POCKETCODER_E2B_API_KEY_FILE and POCKETCODER_E2B_HOST_IP, and pass --image <published Rivet image@sha256:...>.",
     );
   const connection = { apiUrl, sandboxUrl, apiKey: (await Bun.file(keyFile).text()).trim() };
+  return { image, apiUrl, keyFile, hostIp, connection };
+}
+
+// issuerOnHost serves the model lease issuer on the host address, for a controller that runs
+// elsewhere, such as in the cluster.
+export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
+  const { image, apiUrl, keyFile, hostIp, connection } = await readE2bConfig();
   const runId = randomBytes(4).toString("hex");
   const namespace = `live-check-${runId}`;
   const tempDir = await mkdtemp(resolve(tmpdir(), "pocketcoder-e2b-"));
@@ -50,8 +80,8 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
   // Renders the published Rivet image as a service template whose model access is an expiring lease.
   // customize changes the template before it is built, such as adding a preview.
   async function rivetTemplate(customize?: (template: SessionTemplate) => void) {
-    await command(["docker", "pull", "--quiet", image as string], { quiet: true });
-    const template = await imageSessionTemplate(image as string, "rivet-pi");
+    await command(["docker", "pull", "--quiet", image], { quiet: true });
+    const template = await imageSessionTemplate(image, "rivet-pi");
     template.spec.security.writableMemoryPaths = ["/tmp", "/workspace", "/home/agent"];
     const session = template.spec.services.session?.process;
     const message = template.spec.operations.message;
@@ -143,31 +173,6 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
     };
   }
 
-  // A consumer client plus helpers that wait for a request to settle.
-  async function managedClient(baseUrl: string, keyFile: string) {
-    const api = new PocketCoderClient({ baseUrl, apiKey: (await Bun.file(keyFile).text()).trim() });
-    const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
-    async function settled(sessionId: string, requestId: string, label: string) {
-      let current: managed.Request | undefined;
-      await waitFor(
-        async () => {
-          current = await api.requests.get(sessionId, requestId);
-          return current.state === "terminal" && current.collection.state === "settled";
-        },
-        300_000,
-        label,
-      );
-      return current as managed.Request;
-    }
-    async function completed(sessionId: string, message: string, label: string, requestId?: string) {
-      const accepted = await consumer.ask("user", sessionId, message, { requestId });
-      const done = await settled(sessionId, accepted.requestId, label);
-      if (done.outcome !== "completed") throw new Error(`${label}: ${JSON.stringify(done)}`);
-      return done;
-    }
-    return { api, consumer, settled, completed };
-  }
-
   // Runs a shell script in the workspace container that the driver runs inside a VM.
   async function exec(sandboxId: string, script: string) {
     const vm = await Sandbox.connect(sandboxId, connection);
@@ -175,6 +180,13 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       user: "root",
     });
     return result.stdout;
+  }
+
+  async function ownedVms() {
+    const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
+    const found = [];
+    while (pager.hasNext) found.push(...(await pager.nextItems()));
+    return found.filter((vm) => vm.metadata["pocketcoder-installation"] === namespace);
   }
 
   return {
@@ -212,10 +224,10 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
     secrets: () => [hostBearer, ...lease.credentials()],
     // Running VMs of this check's controller only; other workloads on the E2B team are untouched.
     async vms() {
-      const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
-      const found = [];
-      while (pager.hasNext) found.push(...(await pager.nextItems()));
-      return found.filter((vm) => vm.state === "running");
+      return (await ownedVms()).filter((vm) => vm.state === "running");
+    },
+    async destroyOwnedVms() {
+      await Promise.all((await ownedVms()).map((vm) => Sandbox.kill(vm.sandboxId, connection)));
     },
     async gone(sandboxId: string) {
       try {
@@ -233,12 +245,14 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       server?.kill("SIGTERM");
       await Promise.race([server?.exited, Bun.sleep(5000)]);
       // A failed check leaves its VMs behind; remove this check's VMs only.
-      const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
-      while (pager.hasNext)
-        for (const vm of await pager.nextItems()) await Sandbox.kill(vm.sandboxId, connection).catch(() => {});
-      await lease.close();
-      model.stop(true);
-      await rm(tempDir, { recursive: true, force: true });
+      try {
+        const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
+        while (pager.hasNext)
+          for (const vm of await pager.nextItems()) await Sandbox.kill(vm.sandboxId, connection).catch(() => {});
+      } finally {
+        model.stop(true);
+        await Promise.all([lease.close(), rm(tempDir, { recursive: true, force: true })]);
+      }
     },
   };
 }

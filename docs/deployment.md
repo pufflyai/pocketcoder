@@ -294,7 +294,6 @@ installation. See [self-hosted E2B with Rivet](e2b-rivet.md) for setup.
 | Pi | `@earendil-works/pi-coding-agent` 0.83.0 |
 | E2B settings PocketCoder needs | `disk_mb` and `max_length_hours` raised in the team tables, and `ALLOW_SANDBOX_INTERNAL_CIDRS` set to the agent listener's address on each orchestrator |
 
-
 Sessions, requests, history and files live in the controller's store, not in a
 VM. Keep the store (PostgreSQL, or the PGlite data folder in `POCKETCODER_DIR`)
 and `POCKETCODER_SECRET_KEY` across restarts. Keep the agent listener at the

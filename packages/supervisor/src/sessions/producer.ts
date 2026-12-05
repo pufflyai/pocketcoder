@@ -34,6 +34,7 @@ export interface SessionRun {
   identity: ConversationRequestIdentity;
   inputDirectory?: string;
   priorMessages?: PriorMessage[];
+  restorePriorMessages?: PriorMessage[];
   signal: AbortSignal;
   publicationPolicy?: NativePublicationPolicy;
   publishFile?: (selection: PublicationSelection) => ReturnType<typeof selectPublication>;
@@ -71,6 +72,7 @@ export class SessionProducer {
     conversationIdentity: unknown;
     inputDirectory?: string;
     priorMessages?: PriorMessage[];
+    restorePriorMessages?: PriorMessage[];
     requestInputIds?: string[];
     publicationPolicy?: unknown;
     recovery?: unknown;
@@ -106,6 +108,9 @@ export class SessionProducer {
       identity,
       inputDirectory: raw.inputDirectory,
       priorMessages: raw.priorMessages ? z.array(PriorMessageSchema).parse(raw.priorMessages) : undefined,
+      restorePriorMessages: raw.restorePriorMessages
+        ? z.array(PriorMessageSchema).parse(raw.restorePriorMessages)
+        : undefined,
       signal: abort.signal,
       publicationPolicy: policy,
       ...(raw.recovery ? { recovery: RecoveryUploadGrantSchema.parse(raw.recovery) } : {}),

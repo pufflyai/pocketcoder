@@ -34,9 +34,19 @@ function archives(token: string) {
 }
 
 // One worker's view of a workspace: its own agentOS VM, actor database and producer.
-async function compute(directory: string, gateway: { url: string; model: string; bearerFile: string }) {
+async function compute(
+  directory: string,
+  gateway: { url: string; model: string; bearerFile: string },
+  mapped?: () => Promise<void> | undefined,
+) {
   const workspace = await openSandbox();
   const db = await openNodeSqliteDatabase(join(directory, `${crypto.randomUUID()}.sqlite`));
+  const runSql = db.run.bind(db);
+  db.run = async (...args) => {
+    const result = await runSql(...args);
+    if (args[0].startsWith("INSERT INTO pocketcoder_conversations")) await mapped?.();
+    return result;
+  };
   const runner = await openPiRunner(db, workspace, gateway);
   const producer = new SessionProducer(await sqliteJournal(db), runner.run);
   async function turn(request: ReturnType<typeof acceptRequest>, extra: Record<string, unknown> = {}) {
@@ -50,6 +60,8 @@ async function compute(directory: string, gateway: { url: string; model: string;
   return {
     workspace,
     turn,
+    cancel: (request: ReturnType<typeof acceptRequest>) =>
+      producer.cancel(request.acceptance.execution, request.acceptance.fingerprint),
     async close() {
       await runner.close();
       await db.close();
@@ -67,10 +79,11 @@ test("a completed Pi turn saves its conversation folder, and new compute install
   const [workspaceId, sessionId] = [crypto.randomUUID(), crypto.randomUUID()];
   const templateDigest = digestOf("template");
   const first = await compute(directory, gateway);
-  const second = await compute(directory, gateway);
+  let afterMapping: (() => Promise<void>) | undefined;
+  const second = await compute(directory, gateway, () => afterMapping?.());
   try {
     await first.workspace.leaseFiles.write(leaseOf(sessionId), "lease-first");
-    const upload = { url: host.url, token, pointId: crypto.randomUUID(), workspaceId, templateDigest };
+    const upload = { url: host.url, token, pointId: crypto.randomUUID(), workspaceId, generation: 1, templateDigest };
     const write = acceptRequest(
       workspaceId,
       "actor@1",
@@ -91,9 +104,68 @@ test("a completed Pi turn saves its conversation folder, and new compute install
     expect(refused).toMatchObject({ status: "failed", reasonCode: "restore_failed" });
     expect(await second.workspace.sandbox.exists(`/workspace/${sessionId}`)).toBe(false);
 
-    const restored = await second.turn(asked(), { restore });
+    const waiting = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    const held = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        started.resolve();
+        return waiting.promise;
+      },
+    });
+    try {
+      const request = asked();
+      const pending = second.turn(request, { restore: { ...restore, url: new URL("/archive", held.url).href } });
+      await started.promise;
+      const cancellation = second.cancel(request);
+      try {
+        expect(await Promise.race([cancellation, Bun.sleep(2000).then(() => null)])).toMatchObject({
+          outcome: { status: "canceled" },
+        });
+      } finally {
+        waiting.resolve(new Response(null, { status: 503 }));
+        await cancellation;
+        await pending;
+      }
+    } finally {
+      await held.stop(true);
+    }
+    expect(await second.workspace.sandbox.exists(`/workspace/${sessionId}`)).toBe(false);
+
+    const atCheckpoint = { role: "user", content: "The checkpoint history" };
+    const afterCheckpoint = { role: "assistant", content: "A later turn without saved files" };
+    const extras = { restore, priorMessages: [atCheckpoint, afterCheckpoint], restorePriorMessages: [atCheckpoint] };
+    const mapped = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    afterMapping = () => {
+      mapped.resolve();
+      return resume.promise;
+    };
+    const interruptedRequest = asked();
+    const interrupted = second.turn(interruptedRequest, extras);
+    await mapped.promise;
+    const canceled = second.cancel(interruptedRequest);
+    await Bun.sleep(0);
+    afterMapping = undefined;
+    resume.resolve();
+    expect((await canceled).outcome).toMatchObject({ status: "canceled" });
+    expect((await interrupted).status).toBe("canceled");
+
+    const restored = await second.turn(asked(), extras);
     expect(restored.finalResponse).toBe("Read back: orbit-42");
+    const prompt = JSON.stringify(model.requests.at(-1)?.messages);
+    expect(prompt).toContain(atCheckpoint.content);
+    expect(prompt).not.toContain(afterCheckpoint.content);
     expect(text(await second.workspace.sandbox.readFile(`/workspace/${sessionId}/note.txt`))).toBe("orbit-42");
+
+    const emptyHistorySession = crypto.randomUUID();
+    await second.workspace.leaseFiles.write(leaseOf(emptyHistorySession), "lease-second");
+    const noSeed = acceptRequest(newWorkspace, "actor@2", readBackPrompt("note.txt"), emptyHistorySession);
+    expect((await second.turn(noSeed, { restore, priorMessages: [afterCheckpoint] })).finalResponse).toBe(
+      "Read back: orbit-42",
+    );
+    expect(JSON.stringify(model.requests.at(-1)?.messages)).not.toContain(afterCheckpoint.content);
   } finally {
     await first.close();
     await second.close();

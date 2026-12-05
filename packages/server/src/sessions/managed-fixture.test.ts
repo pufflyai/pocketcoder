@@ -25,6 +25,7 @@ export function fakeProducer() {
     message?: string;
     requestId: string;
     priorMessages?: PriorMessage[];
+    restorePriorMessages?: PriorMessage[];
     recovery?: RecoveryUploadGrant;
     restore?: RecoveryRestoreGrant;
     target?: SessionTargetGrant;
@@ -40,6 +41,7 @@ export function fakeProducer() {
         acceptance?: WorkloadAcceptance;
         execution?: Execution;
         priorMessages?: PriorMessage[];
+        restorePriorMessages?: PriorMessage[];
         recovery?: RecoveryUploadGrant;
         restore?: RecoveryRestoreGrant;
         target?: SessionTargetGrant;
@@ -50,8 +52,8 @@ export function fakeProducer() {
       if (action === "accept" && body.acceptance) {
         const message = String(body.acceptance.input.message);
         messages.set(requestId, message);
-        const { priorMessages, recovery, restore, target } = body;
-        journal.push({ action, message, requestId, priorMessages, recovery, restore, target });
+        const { priorMessages, restorePriorMessages, recovery, restore, target } = body;
+        journal.push({ action, message, requestId, priorMessages, restorePriorMessages, recovery, restore, target });
         const base = { execution: body.acceptance.execution, fingerprint: body.acceptance.fingerprint };
         const startedAt = new Date().toISOString();
         const fact: Fact = message.startsWith("complete")

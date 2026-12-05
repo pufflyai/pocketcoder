@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { ExecutionRecord, managed } from "@pstdio/pocketcoder-contracts";
 import type { ManagedRecoveryPointStore } from "@pstdio/pocketcoder-runtime-contracts";
 import { and, desc, eq, exists, gt, inArray, isNotNull, lt, or } from "drizzle-orm";
+import { z } from "zod";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { operationAdapterCapabilities } from "../workspaces/execution-validation";
 
 // The newest committed point and the one before it. Keeping the previous point means a restore
 // still has a verified fallback while the newest archive is being read.
 const RETAINED_POINTS = 2;
+const PointId = z.uuid();
 
 type Row = DatabaseContext["tables"]["managedRecoveryPoints"]["$inferSelect"];
 const point = ({ state: _state, grantDigest: _digest, grantExpiresAt: _expires, createdAt: _created, ...row }: Row) =>
@@ -54,7 +56,7 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
           set: { grantDigest, grantExpiresAt: expiresAt },
           setWhere: eq(points.state, "granted"),
         })
-        .returning({ id: points.id });
+        .returning({ id: points.id, generation: points.generation });
       return row ?? null;
     },
     async claimUpload(id, grantDigest, at) {
@@ -74,7 +76,7 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
       return row ? point(row) : null;
     },
     async uploaded(id, archive) {
-      await db
+      const [row] = await db
         .update(points)
         .set({
           state: "uploaded",
@@ -82,7 +84,9 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
           archiveDigest: archive.digest,
           archiveBytes: archive.bytes,
         })
-        .where(and(eq(points.id, id), eq(points.state, "granted")));
+        .where(and(eq(points.id, id), eq(points.state, "granted"), eq(points.grantDigest, "consumed")))
+        .returning({ id: points.id });
+      return row !== undefined;
     },
     async grantRestore(id, grantDigest, expiresAt) {
       await db
@@ -92,8 +96,8 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
     },
     async claimRestore(id, grantDigest, at) {
       const [row] = await db
-        .select()
-        .from(points)
+        .update(points)
+        .set({ grantDigest: "consumed" })
         .where(
           and(
             eq(points.id, id),
@@ -101,7 +105,8 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
             eq(points.grantDigest, grantDigest),
             gt(points.grantExpiresAt, at),
           ),
-        );
+        )
+        .returning();
       return row ? point(row) : null;
     },
     async latest(principalId, sessionId) {
@@ -125,9 +130,10 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
             isNotNull(sessions.close),
           ),
         );
+      // Claim the rows before returning their archive names. Settlement can only commit an uploaded point.
       return db
-        .select({ id: points.id, archiveName: points.archiveName })
-        .from(points)
+        .update(points)
+        .set({ state: "retired" })
         .where(
           or(
             eq(points.state, "retired"),
@@ -135,10 +141,11 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
             // A closed session never resumes. Checking here also covers a turn that commits after close.
             exists(closed),
           ),
-        );
+        )
+        .returning({ id: points.id, archiveName: points.archiveName });
     },
     async forget(ids) {
-      if (ids.length) await db.delete(points).where(inArray(points.id, ids));
+      if (ids.length) await db.delete(points).where(and(inArray(points.id, ids), eq(points.state, "retired")));
     },
     async known(ids) {
       if (!ids.length) return [];
@@ -161,14 +168,15 @@ export async function commitRecoveryPoint(
   if (request.state !== "terminal" || request.outcome !== "completed") return;
   const outcome = record.outcome as { recoveryPoint?: { id?: unknown; archiveDigest?: unknown } } | null;
   const reported = outcome?.recoveryPoint;
-  if (typeof reported?.id !== "string" || typeof reported.archiveDigest !== "string") return;
+  const reportedId = PointId.safeParse(reported?.id);
+  if (!reportedId.success || typeof reported?.archiveDigest !== "string") return;
   const points = context.tables.managedRecoveryPoints;
   const [committed] = await tx
     .update(points)
     .set({ state: "committed", committedAt: at })
     .where(
       and(
-        eq(points.id, reported.id),
+        eq(points.id, reportedId.data),
         eq(points.principalId, principalId),
         eq(points.sessionId, request.sessionId),
         eq(points.requestId, request.requestId),
