@@ -12,7 +12,14 @@ export const RIVET_WORKER_IMAGE = `example.invalid/pocketcoder-rivet-worker@sha2
 const ECHO_COMMAND = ["bun", ARTIFACT, "session", "echo"];
 const PI_COMMAND = ["bun", ARTIFACT, "session", "pi"];
 const PI_ENVIRONMENT = ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE"];
-const CAPABILITIES = ["unknown-outcome", "request-lookup", "deduplicated-accept", "targeted-cancel"];
+// Each conversation has its own runner state, so sibling sessions can share one actor.
+const CAPABILITIES = [
+  "unknown-outcome",
+  "request-lookup",
+  "deduplicated-accept",
+  "targeted-cancel",
+  "parallel-conversations",
+];
 const route = (action: string) => ({
   method: "POST",
   path: `/executions/${action}`,
@@ -73,7 +80,9 @@ function serviceTemplate(digest: string, t: ServiceTemplate) {
       resources: { cpu: "0.5", memory: "512Mi" },
       network: t.network,
       security: { writableMemoryPaths: ["/tmp", "/workspace"] },
-      lifecycle: { timeouts: { start: "1m", maxAge: "10m" } },
+      // The Engine keeps a crashed worker's actors connectable for minutes, so the dropped control
+      // channel is the first sign of loss. A short grace replaces the workspace soon after.
+      lifecycle: { timeouts: { start: "1m", maxAge: "10m", disconnectGrace: "15s" } },
       limits: {
         deadlineSeconds: 600,
         finalizationSeconds: 30,

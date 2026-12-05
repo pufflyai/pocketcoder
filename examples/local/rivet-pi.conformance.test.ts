@@ -127,6 +127,9 @@ test.skipIf(!dockerAvailable)(
 
       const b = await consumer.startSession("chat", "alice", randomUUID(), "team-1");
       expect((await completed(b.sessionId, RECALL_PROMPT, "sibling turn")).finalResponse).toBe("No earlier context.");
+      // The sibling joined A's actor instead of draining it: A is still placed, on its first generation.
+      expect((await api.sessions.get(a.sessionId)).state).toBe("ready");
+      expect(new Set(lease.leases().map((row) => row.generation))).toEqual(new Set([1]));
 
       // Pi called the model only with the sessions' expiring leases; the gateway alone holds the upstream key.
       const leased = new Set(lease.leases().map((row) => row.sessionId));
