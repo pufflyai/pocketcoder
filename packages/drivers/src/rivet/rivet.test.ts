@@ -143,4 +143,17 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     expect(observed.workload?.adapters.pi?.capabilities).toContain("history-seed");
     await driver.remove(ref);
   });
+
+  // Runs last, because it restarts the worker.
+  test("an actor that the Engine restarts without its launch input destroys itself", async () => {
+    const ref = await driver.create(next());
+    await worker.restart();
+    const deadline = Date.now() + 90_000;
+    while ((await driver.inspectState(ref)).exists) {
+      if (Date.now() > deadline) throw new Error("The restarted actor is still there.");
+      // The gateway call wakes the actor on the new worker process, where it has no launch input.
+      await driver.inspect(ref).catch(() => {});
+      await Bun.sleep(500);
+    }
+  }, 120_000);
 });
