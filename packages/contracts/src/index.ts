@@ -247,10 +247,20 @@ export {
   RecoveryUploadGrantSchema,
 } from "./sessions/recovery-point";
 export * from "./templates/finite-outputs";
+export {
+  type GitTemplateRecipe,
+  type GitTemplateSource,
+  GitTemplateSourceSchema,
+  type RecipeProvider,
+} from "./templates/git-recipe";
 export * from "./templates/runtime-credentials";
 export { sessionTemplate } from "./templates/session-template";
 export * from "./templates/template";
-export { TemplatePublishRequestSchema, TemplateVersionParamsSchema } from "./templates/template-api";
+export {
+  GitTemplateRequestSchema,
+  TemplatePublishRequestSchema,
+  TemplateVersionParamsSchema,
+} from "./templates/template-api";
 export {
   renderTemplateManifest,
   renderWorkloadTemplateManifest,

@@ -204,3 +204,7 @@ export function inputReference(
   const contents = { workspaceId, fileId, name, mediaType, sizeBytes, digest };
   return InputObjectReferenceSchema.parse({ ...contents, objectVersion: digestOf(contents), visibility: "ready" });
 }
+
+export function createInputStorage(store: InputStore, options?: InputStorageOptions) {
+  return options ? new InputStorage(store, options) : undefined;
+}

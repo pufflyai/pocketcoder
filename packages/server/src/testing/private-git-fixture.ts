@@ -13,25 +13,33 @@ async function git(args: string[]) {
   return output.trim();
 }
 
-export async function privateGitFixture(host = "127.0.0.1") {
+export async function privateGitFixture(
+  host = "127.0.0.1",
+  files: Record<string, string> = { "README.md": "private fixture content\n" },
+) {
   const directory = await mkdtemp(join(tmpdir(), "pc-private-git-"));
   const worktree = join(directory, "source");
   await git(["init", "-q", "-b", "main", worktree]);
-  await writeFile(join(worktree, "README.md"), "private fixture content\n");
-  await git(["-C", worktree, "add", "README.md"]);
-  await git([
-    "-C",
-    worktree,
-    "-c",
-    "user.name=Fixture",
-    "-c",
-    "user.email=fixture@example.com",
-    "commit",
-    "-qm",
-    "fixture",
-  ]);
-  const commit = await git(["-C", worktree, "rev-parse", "HEAD"]);
-  await git(["clone", "-q", "--bare", worktree, join(directory, "app.git")]);
+  async function commitFiles(contents: Record<string, string>) {
+    for (const [file, text] of Object.entries(contents)) await writeFile(join(worktree, file), text);
+    await git(["-C", worktree, "add", "."]);
+    await git([
+      "-C",
+      worktree,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.com",
+      "commit",
+      "-qm",
+      "fixture",
+    ]);
+    return git(["-C", worktree, "rev-parse", "HEAD"]);
+  }
+  const commit = await commitFiles(files);
+  const remote = join(directory, "app.git");
+  await git(["clone", "-q", "--bare", worktree, remote]);
+  await git(["-C", remote, "config", "uploadpack.allowReachableSHA1InWant", "true"]);
   let authorize = (_request: Request) => false;
   const server = Bun.serve({
     hostname: "0.0.0.0",
@@ -73,6 +81,11 @@ export async function privateGitFixture(host = "127.0.0.1") {
   return {
     url: `http://${host}:${server.port}/app.git`,
     commit,
+    async revise(contents: Record<string, string>) {
+      const revision = await commitFiles(contents);
+      await git(["-C", worktree, "push", "-q", remote, "main"]);
+      return revision;
+    },
     authorize(check: typeof authorize) {
       authorize = check;
     },
