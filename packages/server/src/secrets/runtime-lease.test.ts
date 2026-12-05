@@ -107,14 +107,16 @@ test("setup completion cannot revoke later runtime credentials in the same works
     expect(await f.issuer.resource(setup.credential, f.workspace.id)).toBe(401);
     const runtime = await f.service.issue(f.workspace.id, "runtime", "runtime-issuer");
     expect(await f.issuer.resource(runtime.credential, f.workspace.id)).toBe(200);
-    f.issuer.controls.leaseLifetimeMs = 100;
+    f.issuer.controls.leaseLifetimeMs = 10_000;
     const earlier = await f.service.renew(f.workspace.id, runtime.lease.id);
     await f.service.completeRenewal(f.workspace.id, runtime.lease.id, earlier.lease.id);
     f.issuer.controls.leaseLifetimeMs = 30000;
     const newest = await f.service.renew(f.workspace.id, earlier.lease.id);
     await f.service.completeRenewal(f.workspace.id, earlier.lease.id, newest.lease.id);
-    await Bun.sleep(120);
+    f.advanceToExpiry(earlier.lease.issuerExpiresAt);
     await f.service.expire(earlier.lease.id);
+    expect((await f.store.getWorkspaceLease(earlier.lease.id))?.state).toBe("expired");
+    expect(await f.issuer.resource(earlier.credential, f.workspace.id)).toBe(401);
     expect(await f.issuer.resource(newest.credential, f.workspace.id)).toBe(200);
     expect(f.issuer.controls.revokeCalls).toBe(1);
   } finally {
