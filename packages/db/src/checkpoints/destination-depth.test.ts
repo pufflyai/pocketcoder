@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,9 +54,26 @@ async function fixture(depth: number) {
     mounts: [{ parent, policy: { name: "worktree", target: "/workspace", maxFiles: 10_000_000, maxBytes: 7 } }],
   };
 }
+function openDescriptorIdentities() {
+  const identities = new Set<string>();
+  for (const descriptor of readdirSync("/dev/fd")) {
+    try {
+      const stat = fstatSync(Number(descriptor), { bigint: true });
+      identities.add(`${descriptor}:${stat.dev}:${stat.ino}:${stat.mode}`);
+    } catch (error) {
+      // The enumeration descriptor or another owner's descriptor may have closed.
+      if ((error as NodeJS.ErrnoException).code !== "EBADF") throw error;
+    }
+  }
+  return identities;
+}
+
 test("deep restrictive extraction keeps a constant descriptor budget and cleans every owned inode", async () => {
-  const f = await fixture(35);
-  const baseline = readdirSync("/dev/fd").length;
+  const unrelated = openSync(import.meta.path, "r");
+  const before = openDescriptorIdentities();
+  const f = await fixture(35).finally(() => closeSync(unrelated));
+  const newDescriptors = () => openDescriptorIdentities().difference(before);
+  const baseline = newDescriptors().size;
   let peak = baseline;
   let destination: Awaited<ReturnType<typeof createCheckpointDestination>> | undefined;
   try {
@@ -55,7 +81,7 @@ test("deep restrictive extraction keeps a constant descriptor budget and cleans 
       directory: f.directory,
       maxCustodyBytes: 1_000_000,
       check() {
-        peak = Math.max(peak, readdirSync("/dev/fd").length);
+        peak = Math.max(peak, newDescriptors().size);
       },
     });
     for (const entry of f.entries) if (entry.kind === "directory") await destination.createDirectory(entry);
@@ -71,7 +97,7 @@ test("deep restrictive extraction keeps a constant descriptor budget and cleans 
     await destination.close();
     expect(readdirSync(f.parent)).toEqual([]);
     expect(readdirSync(f.directory)).toEqual([]);
-    expect(readdirSync("/dev/fd").length).toBe(baseline - 4);
+    expect(newDescriptors()).toEqual(new Set());
   } finally {
     await destination?.close().catch(() => {});
     await f.index.close();
