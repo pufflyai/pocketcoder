@@ -9,6 +9,7 @@ import { type PreviewSession, PreviewSessions } from "../previews/sessions";
 import { viewExchange } from "../previews/view-exchange";
 import type { ViewPolicy } from "../previews/view-policy";
 import { previewWebSocket } from "../previews/websocket";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import type { WorkspaceService } from "../workspaces/service";
 import { DisplayAdmission } from "./admission";
 import { BrowserInput } from "./browser-input";
@@ -32,6 +33,7 @@ export function composeDisplays(deps: {
   hub: Hub;
   views: ViewAdmission;
   policy: ViewPolicy;
+  provider: WorkspaceProvider;
 }) {
   const sessions = new PreviewSessions(deps.store, deps.service);
   const admission = new DisplayAdmission(deps.views);
@@ -72,6 +74,7 @@ export function composeDisplays(deps: {
   };
   function register(app: OpenAPIHono<AppEnv>) {
     app.post("/v1/workspaces/:id/display", requireScope("display:view"), async (c) => {
+      deps.provider.require("displays");
       const input = await c.req.json().catch(() => {
         throw new ApiError("validation.invalid", "Invalid display request JSON.");
       });

@@ -4,6 +4,7 @@ import type {
   PersistenceMount,
   PoolProviderInput,
   ProviderInput,
+  ProviderOperation,
   TemplateSnapshot,
 } from "@pstdio/pocketcoder-contracts";
 import type { WorkspaceRow } from "../types";
@@ -81,6 +82,8 @@ export interface WorkspaceDriver {
   readonly kind: string;
   // Input storage profiles this deployment can qualify. Omitted means the Docker controller-readonly profile.
   readonly inputStorageProfiles?: readonly InputProjectionStorage["profile"][];
+  // Operations this provider cannot serve. The API refuses them with operation.unsupported.
+  readonly unsupportedOperations?: readonly ProviderOperation[];
   create(launch: WorkspaceLaunch): Promise<ProviderRef>;
   createWarm(launch: WarmRuntimeLaunch): Promise<ProviderRef>;
   uncommittedWarmProvider?(runtime: { id: string; templateDigest: string }): Promise<ProviderRef>;
@@ -116,6 +119,20 @@ export interface WorkspaceDriver {
   list(): Promise<DiscoveredProvider[]>;
   listWarm(): Promise<DiscoveredWarmProvider[]>;
   cleanupWarmInput?(runtimeId: string): Promise<void>;
+  // File and shell access to a running workload, for agents attached from another controller.
+  // It runs with the workload's own user and environment and never hands out a provider credential.
+  workspaceTools?(ref: ProviderRef): Promise<WorkspaceTools>;
+}
+
+export interface WorkspaceTools {
+  exec(input: {
+    command: string;
+    cwd: string;
+    env?: Record<string, string>;
+    timeoutMs: number;
+  }): Promise<{ exitCode: number | null; timedOut: boolean; stdout: string; stderr: string }>;
+  read(path: string): Promise<Uint8Array>;
+  write(path: string, content: Uint8Array): Promise<void>;
 }
 
 // Runtime mount refs are internal driver-neutral capabilities. Docker consumes

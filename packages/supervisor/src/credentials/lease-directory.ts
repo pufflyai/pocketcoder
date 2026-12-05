@@ -1,6 +1,8 @@
 import { dlopen, FFIType, ptr, read } from "bun:ffi";
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 
 const openSpec = { args: [FFIType.i32, FFIType.ptr, FFIType.i32, FFIType.i32], returns: FFIType.i32 } as const;
 // Darwin's fixed openat entry preserves the mode argument on ARM64.
@@ -62,6 +64,36 @@ export function openLeaseDirectory(path: string) {
       if (closed) return;
       closed = true;
       closeSync(descriptor);
+    },
+  };
+}
+
+// Lease files in private local folders. A folder stays open while it holds a lease.
+export function hostLeaseFiles() {
+  const folders = new Map<string, { directory: ReturnType<typeof openLeaseDirectory>; names: Set<string> }>();
+  return {
+    async write(path: string, credential: string) {
+      let folder = folders.get(dirname(path));
+      if (!folder) {
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+        folder = { directory: openLeaseDirectory(dirname(path)), names: new Set() };
+        folders.set(dirname(path), folder);
+      }
+      folder.directory.write(basename(path), credential);
+      folder.names.add(basename(path));
+    },
+    remove(path: string) {
+      const folder = folders.get(dirname(path));
+      if (!folder) return;
+      folder.directory.remove(basename(path));
+      folder.names.delete(basename(path));
+      if (folder.names.size) return;
+      folder.directory.close();
+      folders.delete(dirname(path));
+    },
+    async close() {
+      for (const folder of folders.values()) folder.directory.close();
+      folders.clear();
     },
   };
 }

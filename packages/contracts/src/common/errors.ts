@@ -51,6 +51,7 @@ export const ERROR_CODES = {
   "conversation.expired": 410,
   "conversation.deleted": 410,
   "operation.conflict": 409,
+  "operation.unsupported": 409,
   "source.not_allowed": 422,
   "source.invalid_revision": 422,
   "secret.unavailable": 503,
@@ -86,6 +87,10 @@ export const ERROR_CODES = {
   "events.cursor_invalid": 400,
   "events.cursor_expired": 410,
   "runtime.unavailable": 503,
+  // An attached session's tool calls. See docs/api.md#attach-a-session-to-a-workspace.
+  "target.detached": 409,
+  "target.lease_ended": 401,
+  "target.gone": 410,
   "internal.error": 500,
 } as const;
 

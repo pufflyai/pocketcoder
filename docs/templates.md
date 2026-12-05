@@ -165,6 +165,165 @@ Only the E2B driver runs the engine; Docker and Kubernetes refuse the launch. Se
 [a container engine for CI jobs](e2b-rivet.md#a-container-engine-for-ci-jobs)
 and [the security boundary](security.md#container-engines-for-ci-jobs).
 
+## Choose a runtime: Rivet or E2B
+
+The controller's `POCKETCODER_DRIVER` picks where every workspace runs. Templates
+cannot pick it. For managed sessions, two providers fit:
+
+| | Rivet (`rivet`) | E2B (`e2b`) |
+| --- | --- | --- |
+| Workspace | One Rivet actor in a shared worker process | One Firecracker VM with Docker inside |
+| Agent sandbox | An agentOS virtual machine: private files, the template's network rules, pinned CLI packages | The template's container: full Linux, own network rules |
+| Start | A new actor is connectable in about 100 ms while a worker is connected | A VM boot plus the container start |
+| Use for | Lightweight chats with file and shell tools | Dev servers, test jobs, previews, anything that needs real Linux |
+| Setup | [Rivet Engine](rivet-engine.md#connect-pocketcoder) | [Self-hosted E2B](e2b-rivet.md) |
+
+Both run the same managed API: sessions, requests with request IDs, cancel,
+history replay after new compute, owner limits and model leases. They differ in
+the operations below.
+
+| Operation | Rivet | E2B |
+| --- | --- | --- |
+| Managed requests, history, cancel, close | yes | yes |
+| Expiring credential slots (model leases) | yes | yes |
+| Attachments (immutable input files) | no | yes |
+| Previews | no | yes |
+| Terminals and displays | no | not qualified |
+| Restricted outbound networking | yes, without `allowPrivate` | yes |
+| Pinned CLI packages (`spec.packages`) | yes | no, refused at launch; install the CLI in the image |
+| Private source checkout | no | yes |
+| Finite processes (CI jobs) | no | yes |
+| Checkpoints | no | no |
+
+The template catalog shows the provider and the operations it lacks in each
+item's `provider` field. A request for one of them gets `409 operation.unsupported`
+before any state check. See [unsupported operations](api.md#unsupported-operations).
+
+A Rivet template is a `service` template whose `image` and pins match the
+deployed worker. The worker reports its image, descriptor and measured artifact
+digests, and the driver checks them like an image's `workload.json`. Pick the
+runner with the last word of the session command: `session pi` runs Pi in the
+agentOS sandbox. Templates with mounts, mounted secrets, a source checkout, a
+restore, a private image pull or an `allowPrivate` network rule are refused
+before launch. The agentOS sandbox never reaches private, loopback or link-local
+addresses, so such a rule could not work.
+
+## Add a CLI to a Rivet workspace
+
+A Rivet template can give the agent's shell a pinned command-line tool, such as
+a consumer's own CLI. Declare it in `spec.packages`. The worker installs each
+package into the workspace's agentOS sandbox before the workspace reports ready,
+and links its commands into `/opt/agentos/bin`, which is on the shell's `PATH`.
+Pi runs the command with its shell tool like any other.
+
+```json
+{
+  "credentialSlots": {
+    "cli": {
+      "policyRef": "consumer-cli",
+      "policyVersion": "1",
+      "binding": "fixed-scope",
+      "delivery": "workspace-expiring-file",
+      "maxLeaseSeconds": 300
+    }
+  },
+  "packages": {
+    "cli": {
+      "name": "consumer-cli",
+      "version": "2.0.0",
+      "url": "https://packages.example.com/consumer-cli-2.0.0.aospkg",
+      "digest": "sha256:<64 hex>",
+      "commands": ["consumer"],
+      "env": {
+        "CONSUMER_API_URL": "https://api.example.com",
+        "CONSUMER_TOKEN_FILE": "credentialSlot:cli"
+      }
+    }
+  },
+  "network": {
+    "mode": "restricted",
+    "allow": [{ "domain": "api.example.com", "ports": [443] }]
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `version` | Must match the package's own manifest. |
+| `url` | Where the worker downloads the package. HTTPS, or plain HTTP only for a mirror on the worker's own loopback. No user name or password in the URL. |
+| `digest` | `sha256:` of the `.aospkg` file. It is part of the template's digest. |
+| `commands` | The exact commands the package links. Two packages cannot supply the same command. |
+| `env` | Added to the agent's shell. Plain values, or `credentialSlot:<slot>` for the path of the session's own expiring token. Literal secrets are refused. |
+
+### Build inputs
+
+An agentOS package is a folder with:
+
+- `package.json` and `agentos-package.json`, both `{ "name": ..., "version": ... }`;
+- `bin/<command>`, an executable Node program that starts with `#!/usr/bin/env node`.
+  The sandbox runs it as CommonJS, so bundle the CLI into one CommonJS file
+  without top-level `await`.
+
+Assemble it with `@rivet-dev/agentos-toolchain` (tested with 0.4.9):
+`build(folder).outAospkg` is the path of the `.aospkg` file. Put its SHA-256 in
+`digest`. Upload it to a URL that never changes its bytes, for example one that
+contains the version. `examples/local/stand-in-package.ts` builds a stand-in CLI
+this way.
+
+### Pinning
+
+The worker passes the digest to agentOS, which checks every byte before it
+links anything. The worker then checks the name, version and command list. Any
+difference, or a download that fails, ends the workspace with `setup_failed`
+(setup step `packages`) before any turn runs. The agent never runs a package the
+template did not declare.
+
+### The CLI's token
+
+The CLI reads its token from the file in its `credentialSlot:` variable. Each
+session gets its own file under
+`/run/pocketcoder/secrets/leases/sessions/<session>/<slot>`, and the variable
+points at it. A session's token is renewed halfway through its life, replaced
+with a new generation when the session wakes on new compute, and revoked when
+the session closes or is purged. See [runtime credentials](runtime-credentials.md).
+
+All slots of a session come from its profile's one issuer. So the consumer runs
+a delegator as that issuer: it mints its own short-lived token for its CLI slot,
+bound to the owner, group, session and generation in the mint request, and
+forwards every other slot (such as the model slot) to the issuer that owns it.
+Set `revoke: true` on the issuer, and have the consumer's API refuse every token
+of a revoked generation at once. `examples/local/cli-delegator.ts` is a
+stand-in. No long-lived key ever enters the workspace.
+
+Sibling sessions of one owner and group may share one workspace and so one
+sandbox. Each shell gets only its own session's token path, but a command can
+still read a sibling's file in that sandbox. Use `placement: "exclusive"` when
+chats of one owner must not reach each other's tokens.
+
+The CLI's API must be reachable from the sandbox: a public address, allowed by
+the template's network rules. `POCKETCODER_WORKER_LOOPBACK_PORTS` opens worker
+loopback ports to every sandbox whatever its rules. It is only for local tests.
+
+### Two revisions side by side
+
+Publish each CLI version as a new template version with its own package
+version and digest. Each managed profile pins one `templateVersion`, and a
+session keeps its profile's revision. To run two revisions side by side, give
+each its own profile. To move to a new CLI version:
+
+1. Build the package, record its digest, and upload it.
+2. Copy the template, raise `spec.version`, and change the package's
+   `version`, `url` and `digest`.
+3. Load the new version and add a profile that pins it. New chats use it.
+4. Keep the old profile until its chats have closed. Then remove it and retire
+   its template version.
+
+The issuer's own token rotates without any template change; see
+[runtime credentials](runtime-credentials.md#managed-issuer-configuration).
+
+`bun run example:e2e:rivet-cli-recipe` checks all of this on one host with
+Docker, with a stand-in CLI and delegator, through the installed SDK.
+
 ## Alpha runtime reference
 
 The rest of this page describes the existing `v1alpha1` runtime. It is not a

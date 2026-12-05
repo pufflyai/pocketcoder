@@ -427,3 +427,38 @@ upgrade and rollback tests for the releases and drivers they cover.
 - **Released consumer run.** The released reference consumer has not yet been run
   on disposable infrastructure to record its outcomes. `reference-consumer.test.ts`
   covers the same calls in CI.
+
+## A consumer CLI from an image harness to a Rivet recipe
+
+A consumer that baked its CLI into a workspace image, with a harness that fetched
+the CLI's token, can move that chat to a lightweight Rivet workspace. Nothing in
+the managed API changes for its app: the same sessions, requests, cancel and
+history. What moves:
+
+| Image harness | Rivet recipe |
+| --- | --- |
+| The CLI is installed in the image | The CLI is an agentOS package in `spec.packages`, pinned by version and digest |
+| The harness gets the CLI's token at start and refreshes it | The CLI's token is a credential slot; the controller and worker renew, rotate and revoke it |
+| The image's network rules | The template's `network`, without `allowPrivate` |
+| One image digest per revision | One template version per revision, one profile per revision |
+
+Steps:
+
+1. Build the CLI as a bundled CommonJS Node program and assemble its package.
+   See [build inputs](templates.md#build-inputs).
+2. Turn the token service into the profile's issuer. It mints the CLI slot's
+   short-lived tokens itself and forwards the model slot to the model gateway's
+   issuer. Set `revoke: true`. See [the CLI's token](templates.md#the-clis-token).
+3. Write the template: the Rivet worker's pins, Pi, the model slot, the CLI slot
+   and the package, with `env` that points the CLI at its API and at
+   `credentialSlot:<slot>`. Allow the API's domain in `network`.
+4. Add a profile for new chats on the fresh deployment. Old chats stay on the
+   legacy deployment pending approved retirement.
+
+Rivet workspaces have no attachments, previews or source checkout yet. A chat
+that needs them stays on the image.
+
+Rivet sandboxes now follow the template's `network`. Before, they had no network
+at all. A template without `network` is unrestricted, so its agent's tools can
+now reach public addresses. Set `{ "mode": "restricted", "allow": [] }` to keep
+a Rivet template without network.

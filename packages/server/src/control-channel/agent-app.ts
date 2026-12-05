@@ -24,6 +24,8 @@ interface AgentAppDeps {
   warmPool?: WarmPoolManager;
   eventSigningKey: string;
   logger: StructuredLogger;
+  // Registers the attached sessions' tool route.
+  targets?: (app: Hono<AppEnv>) => void;
   upgradeWebSocket: ReturnType<typeof createBunWebSocket<ServerWebSocket>>["upgradeWebSocket"];
 }
 
@@ -38,6 +40,7 @@ export function createAgentApp({
   eventSigningKey,
   logger,
   upgradeWebSocket,
+  targets,
 }: AgentAppDeps) {
   const { store, pepper, log } = connection;
   const app = new Hono<AppEnv>();
@@ -75,6 +78,7 @@ export function createAgentApp({
     app.put("/v1/agent/recovery-points/:id/archive", (c) => recovery.upload(c.req.raw, c.req.param("id")));
     app.get("/v1/agent/recovery-points/:id/archive", (c) => recovery.download(c.req.raw, c.req.param("id")));
   }
+  targets?.(app);
   app.post("/v1/internal/egress/events", async (c) => {
     const authorization = c.req.header("authorization") ?? "";
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";

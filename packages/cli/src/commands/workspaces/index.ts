@@ -1,6 +1,7 @@
 import type { Argv } from "yargs";
 import { addResource } from "../command";
 import { addAttachCommand } from "./attach";
+import { addAttachLeaseCommands } from "./attach-leases";
 import { addCancelCommand } from "./cancel";
 import { addChatCommand } from "./chat";
 import { addConversationsCommand } from "./conversations";
@@ -42,6 +43,7 @@ export function addWorkspaceCommands(parser: Argv) {
     addOutputsCommand,
     addConversationsCommand,
     addAttachCommand,
+    addAttachLeaseCommands,
     addChatCommand,
   ];
   return addResource(parser, "workspaces", "Manage workspaces", (commands) =>

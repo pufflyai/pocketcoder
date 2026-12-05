@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeProducer, managedFixture } from "./managed-fixture.test";
@@ -129,6 +129,43 @@ test("a saved turn restores on replacement compute with history through that tur
     expect((await m.f.store.managed.recoveryPoints.latest(m.f.principal.id, sessionId))?.id).toBe(a.recovery.pointId);
   } finally {
     for (const next of launched) await next.dispose();
+    await m.f.dispose();
+    producer.server.stop(true);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// A database restored from an older backup forgets the points saved after the backup. Their
+// archives have no row left, so only this check can remove them.
+test("the sweep removes archives whose point the database no longer knows", async () => {
+  const producer = fakeProducer();
+  const directory = await mkdtemp(join(tmpdir(), "pc-recovery-"));
+  let archives: RecoveryArchives | undefined;
+  const m = await managedFixture(producer.server.port, {
+    recovery: (store) => {
+      archives ??= recoveryArchives({ store, directory, agentUrl: "http://agent.test" });
+      return archives;
+    },
+  });
+  try {
+    if (!archives) throw new Error("Missing recovery service");
+    const sessionId = await m.session();
+    await m.submit(sessionId, "run A");
+    await m.settle();
+    const [a] = producer.sent("run A");
+    if (!a?.recovery) throw new Error("The request carried no recovery grant");
+    expect((await upload(archives, a.recovery, { "notes.txt": "written by A" })).status).toBe(200);
+    const folder = join(directory, "recovery-points");
+    const saved = (await readdir(folder))[0] ?? "";
+    const forgotten = `${sessionId}-${randomUUID()}.tar`;
+    await writeFile(join(folder, forgotten), "saved after the backup");
+    // An upload still being written is not an archive yet.
+    const staged = `.${sessionId}-${randomUUID()}.tar.partial`;
+    await writeFile(join(folder, staged), "in flight");
+
+    await archives.sweep();
+    expect((await readdir(folder)).sort()).toEqual([staged, saved].sort());
+  } finally {
     await m.f.dispose();
     producer.server.stop(true);
     await rm(directory, { recursive: true, force: true });

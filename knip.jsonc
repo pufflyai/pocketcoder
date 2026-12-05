@@ -29,6 +29,10 @@
         "examples/e2e/kind-purge-rbac.ts",
         "examples/e2e/kubernetes-managed-sessions.ts",
         "examples/e2e/kubernetes-shared-probe.ts",
+        // Copied into a folder with the installed SDK and run there.
+        "examples/e2e/installed-client/*.ts",
+        // Bundled into the stand-in agentOS package by stand-in-package.ts.
+        "examples/local/stand-in-cli.ts",
         "examples/**/*.test.ts"
       ]
     },

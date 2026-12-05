@@ -1,3 +1,4 @@
+export * from "./attach/attach";
 export {
   ATTACHMENT_CHUNK_BYTES,
   ATTACHMENT_FAILURE_CODES,
@@ -247,6 +248,7 @@ export {
   RecoveryUploadGrantSchema,
 } from "./sessions/recovery-point";
 export * from "./templates/finite-outputs";
+export * from "./templates/provider-operations";
 export * from "./templates/runtime-credentials";
 export { sessionTemplate } from "./templates/session-template";
 export * from "./templates/template";
@@ -261,6 +263,7 @@ export * from "./templates/workload-capabilities";
 export * from "./templates/workload-container-engine";
 export * from "./templates/workload-format";
 export * from "./templates/workload-input-schema";
+export * from "./templates/workload-packages";
 export * from "./templates/workload-policy";
 export * from "./templates/workload-template";
 export {

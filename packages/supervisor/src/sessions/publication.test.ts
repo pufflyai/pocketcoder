@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256Hex } from "@pstdio/pocketcoder-contracts";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { SessionProducer } from "./producer";
 
 test("selected native files are immutable, bounded publications that replay after producer restart", async () => {
@@ -16,7 +17,7 @@ test("selected native files are immutable, bounded publications that replay afte
     ...envelope(),
     publicationPolicy: { roots: [directory], bytes: 1024, files: 1 },
   };
-  const producer = new SessionProducer(join(directory, "journal"), async (run) => {
+  const producer = new SessionProducer(fileJournal(join(directory, "journal")), async (run) => {
     const publish = run.publishFile;
     if (!publish) throw new Error("Missing publication capability");
     const selected = { path: file, publicationId, name: "report.csv", mediaType: "text/csv" };
@@ -49,7 +50,7 @@ test("selected native files are immutable, bounded publications that replay afte
       },
     });
     expect(JSON.stringify("messages" in snapshot && snapshot.messages)).not.toContain(bytes.toString("base64"));
-    const restarted = new SessionProducer(join(directory, "journal"), async () => {
+    const restarted = new SessionProducer(fileJournal(join(directory, "journal")), async () => {
       throw new Error("Must not rerun");
     });
     expect(await restarted.accept(input)).toEqual(snapshot);

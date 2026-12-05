@@ -8,12 +8,13 @@ import { mediaTypeOf } from "../workspaces/attachments";
 import { sessionOption } from "./options";
 import { addSessionReads } from "./reads";
 import { addRequestCommands } from "./requests";
+import { addTargetCommands } from "./targets";
 
 const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 
 export function addSessionCommands(parser: Argv) {
   return addResource(parser, "sessions", "Manage logical agent sessions", (commands) =>
-    [addSessionActions, addSessionReads, addFileActions, addRequestCommands].reduce(
+    [addSessionActions, addSessionReads, addFileActions, addRequestCommands, addTargetCommands].reduce(
       (configured, add) => add(configured),
       commands,
     ),

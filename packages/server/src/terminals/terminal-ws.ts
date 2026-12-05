@@ -11,12 +11,14 @@ import type { WSContext, WSEvents } from "hono/ws";
 import { z } from "zod";
 import type { Hub } from "../control-channel/hub";
 import type { AppEnv } from "../http/middleware";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import type { WorkspaceService } from "../workspaces/service";
 
 export interface TerminalWsDeps {
   store: Store;
   hub: Hub;
   service: WorkspaceService;
+  provider: WorkspaceProvider;
 }
 
 interface TerminalWsAuth {
@@ -41,6 +43,7 @@ export function terminalConnectValidator(deps: TerminalWsDeps): MiddlewareHandle
 async function terminalCapability(deps: TerminalWsDeps, c: Context<AppEnv>) {
   const workspaceId = c.req.param("id") ?? "";
   const workspace = await deps.service.getOwned(c.get("principal"), workspaceId);
+  deps.provider.require("terminals");
   if (workspace.purgeRequestedAt) throw new ApiError("operation.conflict", "Workspace content is being purged.");
   if (isTerminal(workspace.state)) {
     throw new ApiError("workspace.terminal", "This workspace has ended.");

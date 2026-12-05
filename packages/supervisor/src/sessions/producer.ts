@@ -1,5 +1,3 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   type ConversationFact,
   type ConversationMessageInput,
@@ -19,11 +17,14 @@ import {
   RecoveryRestoreGrantSchema,
   type RecoveryUploadGrant,
   RecoveryUploadGrantSchema,
+  type SessionTargetGrant,
+  SessionTargetGrantSchema,
   type WorkloadAcceptance,
   type WorkloadExecutionReference,
   WorkloadExecutionReferenceSchema,
 } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
+import type { ProducerJournal } from "./journal";
 import { type PublicationSelection, selectPublication } from "./publication";
 import { SessionRunError } from "./run-error";
 import { parseSessionRequest } from "./session-request";
@@ -40,6 +41,8 @@ export interface SessionRun {
   // Held in memory only: these one-use capabilities never reach the journal.
   recovery?: RecoveryUploadGrant;
   restore?: RecoveryRestoreGrant;
+  // The workspace on another controller this session's tools work in for this turn.
+  target?: SessionTargetGrant;
   emit(key: string, role: ConversationMessageInput["role"], parts: ConversationPart[], fact?: ConversationFact): void;
 }
 export type RecoveryPointReceipt = { id: string; archiveDigest: string };
@@ -59,12 +62,10 @@ export class SessionProducer {
   private accepting = true;
 
   constructor(
-    private readonly directory: string,
+    private readonly journal: ProducerJournal,
     private readonly runner: SessionRunner,
     private readonly onMessage?: (message: ConversationMessageInput) => void,
-  ) {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-  }
+  ) {}
 
   async accept(raw: {
     acceptance: unknown;
@@ -76,15 +77,16 @@ export class SessionProducer {
     publicationPolicy?: unknown;
     recovery?: unknown;
     restore?: unknown;
+    target?: unknown;
   }) {
     const { acceptance, identity, execution, requestInputs, message } = parseSessionRequest(raw);
     const key = this.key(execution);
-    const existing = this.load(execution);
+    const existing = await this.load(execution);
     if (existing) {
       this.match(existing, acceptance.fingerprint);
       if (existing.identity && canonicalJson(existing.identity) !== canonicalJson(identity))
         throw new Error("Request identity conflict");
-      return structuredClone(existing.snapshot);
+      return this.reply(existing);
     }
     if (!this.accepting) throw new Error("Session producer is quiescing");
     // One runner owns a conversation at a time. Different conversations may run independently.
@@ -113,6 +115,7 @@ export class SessionProducer {
       publicationPolicy: policy,
       ...(raw.recovery ? { recovery: RecoveryUploadGrantSchema.parse(raw.recovery) } : {}),
       ...(raw.restore ? { restore: RecoveryRestoreGrantSchema.parse(raw.restore) } : {}),
+      ...(raw.target ? { target: SessionTargetGrantSchema.parse(raw.target) } : {}),
       ...(policy && publication
         ? {
             publishFile: (selection: PublicationSelection) => {
@@ -162,15 +165,17 @@ export class SessionProducer {
       }
     });
     this.active.set(key, { abort, done });
-    return structuredClone(entry.snapshot);
+    return this.reply(entry);
   }
 
   async lookup(execution: WorkloadExecutionReference) {
-    return structuredClone(this.load(execution)?.snapshot ?? { execution, phase: "absent" as const });
+    const entry = await this.load(execution);
+    if (!entry) return { execution, phase: "absent" as const };
+    return this.reply(entry);
   }
 
   async cancel(execution: WorkloadExecutionReference, fingerprint: string) {
-    let entry = this.load(execution);
+    let entry = await this.load(execution);
     if (!entry) {
       entry = {
         identity: null,
@@ -190,13 +195,13 @@ export class SessionProducer {
     const active = this.active.get(this.key(execution));
     active?.abort.abort();
     await active?.done;
-    return structuredClone(entry.snapshot);
+    return this.reply(entry);
   }
 
   async ack(execution: WorkloadExecutionReference, fingerprint: string) {
-    const entry = this.require(execution, fingerprint);
+    const entry = await this.require(execution, fingerprint);
     if (!["terminal", "canceled"].includes(entry.snapshot.phase)) throw new Error("Execution is still running");
-    return structuredClone(entry.snapshot);
+    return this.reply(entry);
   }
 
   async quiesce() {
@@ -213,26 +218,25 @@ export class SessionProducer {
   private key(execution: WorkloadExecutionReference) {
     return canonicalJson(WorkloadExecutionReferenceSchema.parse(execution));
   }
-  private path(execution: WorkloadExecutionReference) {
-    const key = digestOf(execution).slice(7);
-    return join(this.directory, `${key}.json`);
+  private name(execution: WorkloadExecutionReference) {
+    return digestOf(execution).slice(7);
+  }
+  // A reply waits until the journal holds everything it reports.
+  private async reply(entry: Entry) {
+    const snapshot = structuredClone(entry.snapshot);
+    await this.journal.settled();
+    return snapshot;
   }
   private save(entry: Entry) {
-    const path = this.path(entry.snapshot.execution);
-    writeFileSync(`${path}.tmp`, JSON.stringify(entry), { mode: 0o600 });
-    renameSync(`${path}.tmp`, path);
+    this.journal.write(this.name(entry.snapshot.execution), JSON.stringify(entry));
   }
-  private load(execution: WorkloadExecutionReference) {
+  private async load(execution: WorkloadExecutionReference) {
     const key = this.key(execution);
+    const raw = this.entries.has(key) ? undefined : await this.journal.read(this.name(execution));
+    // Another call may have loaded or created the entry while this one read the journal.
     const cached = this.entries.get(key);
     if (cached) return cached;
-    let raw: string;
-    try {
-      raw = readFileSync(this.path(execution), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
-    }
+    if (raw === undefined) return;
     const saved = JSON.parse(raw) as Entry;
     const snapshot = ProducerObservationSchema.parse(saved.snapshot);
     if (snapshot.phase === "absent") throw new Error("Invalid journal entry");
@@ -249,8 +253,8 @@ export class SessionProducer {
   private match(entry: Entry, fingerprint: string) {
     if (entry.snapshot.fingerprint !== fingerprint) throw new Error("Request fingerprint conflict");
   }
-  private require(execution: WorkloadExecutionReference, fingerprint: string) {
-    const entry = this.load(execution);
+  private async require(execution: WorkloadExecutionReference, fingerprint: string) {
+    const entry = await this.load(execution);
     if (!entry) throw new Error("Execution not found");
     this.match(entry, fingerprint);
     return entry;

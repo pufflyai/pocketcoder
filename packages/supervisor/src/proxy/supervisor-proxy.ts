@@ -1,7 +1,7 @@
 import type { AgentFrame, ExecSpec, ServerFrame } from "@pstdio/pocketcoder-contracts";
 import { SupervisorPreviewSockets } from "./preview-sockets";
 import { relayProxyRequest } from "./proxy-relay";
-import { ProxyStreamCoordinator } from "./proxy-stream";
+import { type FetchLike, ProxyStreamCoordinator } from "./proxy-stream";
 
 type ProxyFrame = Extract<
   ServerFrame,
@@ -17,9 +17,11 @@ export class SupervisorProxy {
       exec(): ExecSpec | null;
       isQuiescing(): boolean;
       send(type: AgentFrame["type"], payload: unknown): boolean;
+      // A runtime that hosts several workspaces in one process answers service requests in-process.
+      fetch?: FetchLike;
     },
   ) {
-    this.streams = new ProxyStreamCoordinator(callbacks.send);
+    this.streams = new ProxyStreamCoordinator(callbacks.send, callbacks.fetch);
     this.sockets = new SupervisorPreviewSockets(callbacks.exec, (payload) => {
       callbacks.send("preview_socket", payload);
     });

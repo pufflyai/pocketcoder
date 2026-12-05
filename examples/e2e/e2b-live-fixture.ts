@@ -203,7 +203,7 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       names = ["consumer"],
       revoke = false,
       profile: Partial<managed.ProfileConfig> = {},
-    ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile }),
+    ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile, scopes: [] }),
     image: image as string,
     rivetTemplate,
     e2bTemplate,
@@ -289,12 +289,17 @@ type Lease = Awaited<ReturnType<typeof startLeaseGateway>>;
 
 // One consumer principal per name, each with its own key file. "chat" shares one VM per owner
 // between two sessions unless profile overrides it. With revoke, the issuer revokes a lost
-// generation's model leases.
-async function writePrincipals(
+// generation's model leases. scopes adds to the session scopes.
+export async function writePrincipals(
   tempDir: string,
   lease: Lease,
   templateName: string,
-  { names, revoke, profile }: { names: string[]; revoke: boolean; profile: Partial<managed.ProfileConfig> },
+  {
+    names,
+    revoke,
+    profile,
+    scopes,
+  }: { names: string[]; revoke: boolean; profile: Partial<managed.ProfileConfig>; scopes: string[] },
 ) {
   const tokenFile = resolve(tempDir, "issuer.token");
   const principalsFile = resolve(tempDir, "principals.json");
@@ -302,7 +307,7 @@ async function writePrincipals(
   const keyFiles = Object.fromEntries(names.map((name) => [name, resolve(tempDir, `${name}.token`)]));
   const principals = names.map((name) => ({
     name,
-    scopes: ["sessions:read", "sessions:write"],
+    scopes: ["sessions:read", "sessions:write", ...scopes],
     templates: [templateName],
     key: { target: { kind: "file", path: keyFiles[name] } },
     issuers: {

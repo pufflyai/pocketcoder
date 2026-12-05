@@ -173,7 +173,7 @@ files and mounts. Supported types are `registry` and `setup-issuer`. See the
 pcd templates validate examples/templates/*.json # validate manifests offline, no server needed
 pcd templates render <manifest> --image <repo@sha256:digest> --out <directory> \
   [--set '<json-pointer>=<json-value>']...
-pcd templates list [--json]                      # versions the key may launch, through the REST API
+pcd templates list [--json]                      # versions the key may launch; --json adds the runtime provider
 pcd templates import <directory>                 # publish reviewed versions over HTTP
 ```
 
@@ -226,6 +226,12 @@ pcd workspaces recreate --id <source-uuid> --external-id <new-id> [--input '<jso
 pcd workspaces resume --id <source-uuid> --external-id <new-id> [--input '<json>'] \
   [--template-version <version>]
 pcd workspaces outputs --id <uuid>
+pcd workspaces attach-lease --id <uuid> --session <session-id> [--ttl <seconds>]
+pcd workspaces attach-lease-get --id <uuid> --lease <uuid>
+pcd workspaces attach-lease-revoke --id <uuid> --lease <uuid>
+pcd sessions attach-target --session <id> --controller <name> --workspace <uuid> --lease-file <path|->
+pcd sessions target --session <id>
+pcd sessions detach-target --session <id>
 ```
 
 - `--active` filters to nonterminal states (`queued`, `provisioning`,
@@ -259,6 +265,12 @@ pcd workspaces outputs --id <uuid>
   followed by `d`. Reattach with the printed session id; recent output replays.
 - `terminal-sessions` requires `terminal:read` and prints the metadata-only
   audit trail. Keystrokes and output content are never recorded.
+- `attach-lease` lets one agent session on another controller work in the
+  workspace's source checkout. It needs `terminal:attach`, prints the token
+  once, and the lease lasts 30 to 3600 seconds (default 900). Pass the token
+  to the agent controller with `sessions attach-target`, which reads it from
+  a file or standard input so it stays out of shell history. See
+  [attached agent sessions](api.md#attached-agent-sessions).
 - `preserve` ends the source execution. `restore`, `recreate` and `resume`
   always create a new execution and accept a caller-chosen external ID and
   optional new launch input; they never reuse the source execution's input.

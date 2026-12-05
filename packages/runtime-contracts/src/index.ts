@@ -19,6 +19,7 @@ export type {
   WorkspaceLaunch,
   WorkspaceSecretResolver,
   WorkspaceStorageDriver,
+  WorkspaceTools,
   WorkspaceTransferRuntime,
 } from "./drivers/driver";
 export { ProviderNotSubmittedError, SharedStorageUnavailableError } from "./drivers/driver";
@@ -32,6 +33,7 @@ export type {
 } from "./drivers/inputs";
 export { InputProjectionCapacityError } from "./drivers/inputs";
 export { buildEventEnvelope } from "./events/events";
+export * from "./stores/attach";
 export * from "./stores/binary-outputs";
 export { deadlinePreservationExpiry, MAX_CHECKPOINT_PRESERVATION_MS } from "./stores/checkpoint-preservation";
 export * from "./stores/checkpoint-transfers";

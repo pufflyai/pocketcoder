@@ -3,8 +3,8 @@
 Lightweight workspaces run as Rivet actors. The Rivet Engine is the control plane:
 it places actors on worker nodes, wakes sleeping actors, routes requests, and
 stores actor data. Workers run our RivetKit code and connect out to the Engine.
-This page covers the Engine and its worker pools. PC-223 connects PocketCoder to
-them, and PC-224 covers workspace recovery and purge.
+This page covers the Engine, its worker pools, and how the PocketCoder
+controller uses them. PC-224 covers workspace recovery and purge.
 
 ## Tested pins
 
@@ -14,6 +14,7 @@ them, and PC-224 covers workspace recovery and purge.
 | Engine source | [`v3.1.2` at `a3970853`](https://github.com/rivet-dev/rivet/tree/a3970853120b1f7ef6df5fe03b64b3ec5b9032cb) | [Apache-2.0](https://github.com/rivet-dev/rivet/blob/a3970853120b1f7ef6df5fe03b64b3ec5b9032cb/LICENSE) |
 | Worker runtime | `rivetkit@3.1.2` on `node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143` | Apache-2.0, MIT |
 | Guest sandbox | `@rivet-dev/agentos-core@0.4.9` | Apache-2.0 |
+| Package builder (tests and template owners, not in the worker) | `@rivet-dev/agentos-toolchain@0.4.9` | Apache-2.0 |
 
 The worker image is built from [`deploy/rivet/worker`](../deploy/rivet/worker).
 Its `bun.lock` pins every package. The image also holds the operator job and the
@@ -80,8 +81,14 @@ pods. For about 30 seconds some calls fail with `guard.actor_stopped_while_waiti
 Guests run inside agentOS in the worker process. They see their own virtual
 filesystem and environment, never the worker's. Worker pods mount no service
 account token. Their egress policy allows DNS, the Engine and public addresses
-only. The cloud metadata server and the Kubernetes API are blocked. Add the
-model gateway address explicitly when PC-223 connects Pi.
+only. The cloud metadata server and the Kubernetes API are blocked. Pi calls the
+model from the worker process, so add the model gateway address and the
+controller's agent listener explicitly when they are private.
+
+Inside the worker, each guest's network follows its template's `network`:
+unrestricted means public addresses, restricted means only the listed domains
+and ports. agentOS blocks private, loopback and link-local addresses for every
+guest, whatever the template says.
 
 Engine peer traffic on port 6421 is unauthenticated. The network policy limits it
 to Engine pods.
@@ -182,6 +189,116 @@ objects every few seconds. After 15 hours of versions, RustFS failed to list the
 heartbeat prefix (`metacache element exceeds the 16777216 byte limit`), and the
 Engine fenced itself and restarted five times. On S3 or GCS, versioning needs a
 lifecycle rule that removes noncurrent versions within a day.
+
+## Connect PocketCoder
+
+Each workspace is one `workspace` actor, keyed by workspace ID and template
+digest. The actor dials the controller's agent listener with the workspace's
+one-use registration secret, like a VM supervisor. It runs Pi in one agentOS
+sandbox and keeps the session journal and Pi's conversations in actor storage.
+Model access stays an expiring lease that the actor writes into the sandbox.
+
+Set these on the controller:
+
+| Setting | Value |
+| --- | --- |
+| `POCKETCODER_DRIVER` | `rivet` |
+| `POCKETCODER_RIVET_ENDPOINT` | The Engine's HTTP origin, for example `http://rivet-engine.rivet:6420` |
+| `POCKETCODER_RIVET_NAMESPACE` | The Rivet namespace of the worker pool |
+| `POCKETCODER_RIVET_POOL` | The worker pool name |
+| `POCKETCODER_RIVET_TOKEN_FILE` | A file with the one-day client token (`rivet-client-token`) |
+| `POCKETCODER_WORKSPACE_SERVER_URL` | The agent listener origin the workers can reach |
+
+The controller reads the token file on every Engine call, so the operator's
+daily replacement needs no restart. Workers and workspaces never see it.
+
+Templates for this provider are `service` templates whose image and pins match
+the deployed worker. See [choose a runtime](templates.md#choose-a-runtime-rivet-or-e2b)
+for what Rivet workspaces support. Attachments, previews, terminals and displays
+return `409 operation.unsupported`. Pi calls the model from the worker. The
+template's network rules apply to the agent's tools in the sandbox, which never
+reach private, loopback or link-local addresses, so `allowPrivate` rules are
+refused at launch. A template can add pinned CLI packages to the agent's shell;
+see [add a CLI to a Rivet workspace](templates.md#add-a-cli-to-a-rivet-workspace).
+
+Sibling sessions of one owner share one actor when the worker reports
+`parallel-conversations`. Each conversation keeps its own Pi state.
+
+When a worker crashes, the Engine keeps its actors marked connectable for
+minutes, so the actor record shows no loss. The first sign is the actor's
+dropped connection to the controller. Set a short
+`lifecycle.timeouts.disconnectGrace` (the tests use `15s`) so the controller
+replaces the workspace soon after. Sessions then continue on a new actor with
+their history and saved files (see below).
+
+## Recovery, sleep and purge
+
+The controller keeps everything a Rivet session needs to continue. The actor's
+storage on the Engine is only a working copy.
+
+- **Saved files.** The worker's Pi adapter reports `recovery-points`. After each
+  completed turn the actor saves the conversation's folder
+  `/workspace/<session ID>` as a [recovery point](managed-runtime.md#session-files)
+  on the controller. Only files and folders are saved: agentOS cannot read
+  symlinks or file modes, so symlinks are skipped and modes are not kept.
+- **Worker loss.** The controller notices a lost worker in two ways: the
+  control connection drops, or it sends nothing for three heartbeat intervals
+  (45 seconds), which covers a frozen or cut-off worker. After
+  `disconnectGrace` the workspace fails. Session recovery revokes the old
+  leases and places one new workspace for the sessions that shared it. The new
+  actor installs each session's last saved folder before its next turn, and Pi
+  starts from the controller's history up to that turn. A turn that was running
+  ends `lost` and is never run again. In the live check the running turn ended
+  62 seconds after the worker froze and the next turn read the saved file
+  8 seconds later.
+- **Restarted actors.** An actor that the Engine starts again without its launch
+  input (for example on a new worker after a crash) destroys itself. Its
+  one-use registration secret is spent, so it could never serve its workspace
+  again. Destroying it deletes the old conversations in its storage. The Engine
+  restarted such an actor about 45 seconds after its worker died.
+- **A worker that comes back.** A frozen worker that resumes still holds the old
+  actor. The controller refuses its reconnect, so the actor destroys itself, and
+  nothing it sends reaches the session.
+- **Sleep and wake.** A ready actor stays awake while its workspace is ready. Set
+  the profile's `idleSeconds` to release idle actors. The next turn wakes the
+  session on a new actor from its saved files. Sessions that shared the released
+  actor share one new actor, even when their turns arrive together.
+- **Purge.** A session purge destroys every actor the session used. The Engine
+  deletes an actor's storage with it. A sibling session on a purged actor moves
+  to a new actor with its own saved files. Closing one chat removes only its
+  saved files; its siblings keep their actor.
+- **Engine backups.** An Engine backup can still hold the storage of actors that
+  were destroyed after it. If such a backup is restored, those actors wake
+  without their launch input and destroy themselves. Keep Engine backups only as
+  long as your deletion policy allows.
+- **Controller database restores.** A controller restored from an older
+  PostgreSQL backup refuses the reconnect of actors created after the backup, and
+  they destroy themselves. Its sweep deletes saved files written after the backup
+  within a minute. Purges accepted after the backup run again from the deletion
+  journal.
+
+Diagnostics:
+
+- `ws <workspace>: closed after missed heartbeats` in the controller log means a
+  worker stopped sending frames.
+- A session whose files could not be restored shows a request ending `failed`
+  with `restore_failed`; the next request tries again.
+- List live actors with the client token: `GET /actors?namespace=<ns>&name=workspace`.
+  Every actor's key starts with a workspace ID. An actor whose workspace is
+  terminal is an orphan; destroy it with `DELETE /actors/<actor id>?namespace=<ns>`.
+
+`bun run example:e2e:rivet-recovery` checks all of this on one host with Docker:
+a real Engine, two workers, PostgreSQL, the lease issuer and gateway and a
+deterministic model. It freezes a worker during a turn, restores on the second
+worker, resumes the frozen worker as a stale writer, releases and wakes idle
+chats, purges a chat through a controller restart, and restores the database
+from a backup taken before the purge. At the end no actor and no saved file is
+left.
+
+`bun run example:e2e:rivet-managed-sessions --image <E2B Rivet image@sha256:...>`
+checks managed sessions on this provider and on [self-hosted E2B](e2b-rivet.md)
+with one client installed from the packed SDK and CLI. It needs Docker for a
+local Engine and the E2B settings of `example:e2e:e2b-rivet`.
 
 ## Admission and overload
 

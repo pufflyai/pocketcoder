@@ -2,6 +2,8 @@
 // E2E. It asks the real remote Pi agent to use its read tool, then returns the
 // fixture contents after Pi supplies the tool result.
 
+import { toolPromptReply } from "./tool-prompts";
+
 export const PI_FIXTURE_CONTENT = "PocketCoder remote workspace fixture: ORBIT-7319";
 
 // The interrupt E2E sends this prompt. Its reply never finishes, so the turn
@@ -23,6 +25,16 @@ export interface ChatRequest {
   model?: string;
   stream?: boolean;
   messages?: ChatMessage[];
+}
+
+// This turn's tool results, oldest first.
+function turnResults(body: ChatRequest) {
+  const messages = body.messages ?? [];
+  const lastUser = messages.findLastIndex((message) => message.role === "user");
+  return messages
+    .slice(lastUser + 1)
+    .filter((message) => message.role === "tool")
+    .map((message) => textOf(message.content));
 }
 
 // Only this turn counts: a session's earlier turns also carry tool results.
@@ -54,10 +66,19 @@ function lastUserPrompt(body: ChatRequest): string {
 // The managed producer tells Pi where returned files go; the fixture reads it back from there.
 const OUTPUT_DIR = /Save every file you want to return to the user in (\S+)\. /;
 const WRITE_PROMPT = /^Write (\S+) containing: (.+)$/s;
+const WRITE_READ_PROMPT = /^Write (\S+) containing: (.+), then read it back\.$/s;
 const PUBLISH_PROMPT = /^Publish (\S+) containing: (.+)$/s;
 // A side effect that takes a while, so a check can restart the controller in the middle of it
 // and then count the appended lines to prove the command ran once.
 const APPEND_PROMPT = /^Append (\S+) to (\S+) after (\d+) seconds$/;
+// Reads a file and quotes the result, so a check sees which files a workspace holds.
+const READ_PROMPT = /^Read (\S+) back\.$/;
+// Writes a file and then never answers, so a check can lose the workspace in the middle of a
+// turn whose tool action already ran.
+const HOLD_PROMPT = /^Write (\S+) containing: (.+), then wait\.$/s;
+export const RECALL_PROMPT = "What did I ask you to write earlier?";
+export const readBackPrompt = (path: string) => `Read ${path} back.`;
+export const holdPrompt = (path: string, content: string) => `Write ${path} containing: ${content}, then wait.`;
 
 function textOf(content: ChatMessage["content"]) {
   return typeof content === "string" ? content : (content?.map((part) => part.text ?? "").join("") ?? "");
@@ -83,6 +104,19 @@ function publishCompletion(body: ChatRequest, name: string, text: string) {
   return { delta: { role: "assistant", content: `Published ${name}` }, finishReason: "stop" as const };
 }
 
+// Writes the file, reads it back, then quotes what the read returned.
+function writeReadCompletion(body: ChatRequest, path: string, text: string) {
+  const messages = body.messages ?? [];
+  const results = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1);
+  const read = results.filter((message) => message.role === "tool");
+  if (read.length === 0) return toolCall("call_write_file", "write", { path, content: text });
+  if (read.length === 1) return toolCall("call_read_file", "read", { path });
+  return {
+    delta: { role: "assistant", content: `Read back: ${textOf(read[1]?.content)}` },
+    finishReason: "stop" as const,
+  };
+}
+
 function writeCompletion(body: ChatRequest, name: string, text: string) {
   if (hasToolResult(body))
     return { delta: { role: "assistant", content: `Saved ${name}` }, finishReason: "stop" as const };
@@ -94,6 +128,26 @@ function writeCompletion(body: ChatRequest, name: string, text: string) {
     delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_write_output", type: "function", function: call }] },
     finishReason: "tool_calls" as const,
   };
+}
+
+// Prompts of the recovery checks: what a workspace still holds and remembers after it moves.
+function recoveryCompletion(body: ChatRequest, asked: string) {
+  const hold = HOLD_PROMPT.exec(asked);
+  if (hold) return toolCall("call_write_held", "write", { path: hold[1], content: hold[2] });
+  const read = READ_PROMPT.exec(asked);
+  if (read) {
+    if (!hasToolResult(body)) return toolCall("call_read_back", "read", { path: read[1] });
+    const result = (body.messages ?? []).findLast((message) => message.role === "tool");
+    return {
+      delta: { role: "assistant", content: `Read back: ${textOf(result?.content)}` },
+      finishReason: "stop" as const,
+    };
+  }
+  if (asked !== RECALL_PROMPT) return undefined;
+  // Earlier turns arrive as messages, or as text seeded into the new message after a restore.
+  const earlier = JSON.stringify(body.messages ?? []).match(/Write (\S+) containing: ([^,]+), then read/);
+  const content = earlier ? `You asked me to write ${earlier[1]} containing: ${earlier[2]}` : "No earlier context.";
+  return { delta: { role: "assistant", content }, finishReason: "stop" as const };
 }
 
 function completion(body: ChatRequest): {
@@ -108,6 +162,11 @@ function completion(body: ChatRequest): {
     return { delta: { role: "assistant", content: previous ?? "No earlier context." }, finishReason: "stop" };
   }
   const asked = lastUserPrompt(body);
+  const recovery = recoveryCompletion(body, asked);
+  if (recovery) return recovery;
+  const tool = toolPromptReply(asked, turnResults(body));
+  if (tool && "call" in tool) return toolCall(`call_${tool.call.name}`, tool.call.name, tool.call.args);
+  if (tool) return { delta: { role: "assistant", content: tool.content }, finishReason: "stop" };
   const publish = PUBLISH_PROMPT.exec(asked);
   if (publish?.[1] && publish[2]) return publishCompletion(body, publish[1], publish[2]);
   const append = APPEND_PROMPT.exec(asked);
@@ -119,6 +178,8 @@ function completion(body: ChatRequest): {
       timeout: 120,
     });
   }
+  const writeRead = WRITE_READ_PROMPT.exec(asked);
+  if (writeRead?.[1] && writeRead[2]) return writeReadCompletion(body, writeRead[1], writeRead[2]);
   const write = WRITE_PROMPT.exec(asked);
   if (write?.[1] && write[2]) return writeCompletion(body, write[1], write[2]);
   const token = /^Reply with exactly this diagnostic token: (pocketcoder-doctor-[\da-f-]+)$/.exec(
@@ -183,6 +244,16 @@ function heldReply(model: string, created: number): Response {
   return new Response(stream, { headers: EVENT_STREAM_HEADERS });
 }
 
+// How many held turns reached the model after their write ran: one per executed tool action.
+export function heldTurns(requests: ChatRequest[]) {
+  return requests.filter((body) => HOLD_PROMPT.test(lastUserPrompt(body)) && hasToolResult(body)).length;
+}
+
+// How many turns started with this prompt: a turn's later calls carry its tool results.
+export function turnStarts(requests: ChatRequest[], prompt: string) {
+  return requests.filter((body) => lastUserPrompt(body) === prompt && !hasToolResult(body)).length;
+}
+
 // `observe` sees every authorized completion request, so tests can count model calls.
 export function startFakePiGateway(
   expectedBearer?: string,
@@ -206,7 +277,9 @@ export function startFakePiGateway(
       observe?.(body);
       const model = body.model ?? "pocketcoder-test";
       const created = Math.floor(Date.now() / 1000);
-      if (body.stream && lastUserPrompt(body).startsWith(PI_INTERRUPT_PROMPT)) return heldReply(model, created);
+      const prompt = lastUserPrompt(body);
+      const held = prompt.startsWith(PI_INTERRUPT_PROMPT) || (HOLD_PROMPT.test(prompt) && hasToolResult(body));
+      if (body.stream && held) return heldReply(model, created);
       const next = completion(body);
       if (!body.stream) {
         return Response.json({
