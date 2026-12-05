@@ -72,24 +72,32 @@ export function rivetRunner(directory: string, env = process.env) {
     const gateway = agent === "pi" && model ? await rivetPiModel(join(directory, id), model, sessionEnv) : undefined;
     const selection = gateway ? `openai/${model}` : model;
     // The agent process outlives a request, so its publication endpoint follows the running one.
-    const turn: { run?: SessionRun } = { run: first };
+    const turn: { run?: SessionRun } = {};
     const publication = publicationServer(() => turn.run);
     const stopAll = async () => {
-      publication?.stop();
+      publication.stop();
       await gateway?.close();
     };
     const sdk = await SandboxAgent.start({
       sandbox: local({
         binaryPath,
-        env: { ...gateway?.env, ...publication?.environment },
+        env: { ...gateway?.env, ...publication.environment },
       }),
     }).catch(async (error) => {
       await stopAll();
       throw error;
     });
     const close = async () => {
-      await stopAll();
-      await sdk.destroySandbox();
+      // A pending cancel can reset the ACP receive stream if sandbox-agent stops first.
+      try {
+        await sdk.dispose();
+      } finally {
+        try {
+          await sdk.destroySandbox();
+        } finally {
+          await stopAll();
+        }
+      }
     };
     try {
       const session = await sdk.createSession({
