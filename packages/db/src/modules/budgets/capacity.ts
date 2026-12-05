@@ -7,6 +7,7 @@ import { sessionWriter } from "../sessions/observations";
 import { requireCapacityLaunch } from "./capacity-admission";
 import { cancelManagedPlacement } from "./capacity-cancel";
 import { drainIdleCapacity } from "./capacity-idle";
+import { lockCapacityOwner } from "./capacity-locks";
 import { placeManagedCapacity } from "./capacity-placement";
 import { reserveManagedPlacement } from "./capacity-reservation";
 import { retireManagedWorkspace } from "./capacity-retirement";
@@ -20,26 +21,9 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
       .values({ workspaceId, record })
       .onConflictDoUpdate({ target: table.workspaceId, set: { record } });
   }
-  async function lockOwner(tx: Transaction, workspaceId: string) {
-    const [known] = await tx.select().from(table).where(eq(table.workspaceId, workspaceId));
-    if (!known) return null;
-    const [principal] = await tx
-      .select()
-      .from(tables.principals)
-      .where(eq(tables.principals.id, known.record.principalId))
-      .for("update");
-    if (!principal) throw unavailable();
-    for (const participant of [...known.record.sessions].sort((a, b) => a.sessionId.localeCompare(b.sessionId)))
-      await sessionWriter(context).read(tx, {
-        principalId: known.record.principalId,
-        sessionId: participant.sessionId,
-      });
-    const [current] = await tx.select().from(table).where(eq(table.workspaceId, workspaceId)).for("update");
-    return current?.record ?? null;
-  }
   async function releaseUnlaunched(workspaceId: string, at: Date) {
     await db.transaction(async (tx) => {
-      const record = await lockOwner(tx, workspaceId);
+      const record = await lockCapacityOwner(context, tx, workspaceId);
       if (!record || record.state === "released") return;
       const [workspace] = await tx
         .select()
@@ -89,7 +73,7 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
     async claimLaunch(workspaceId, attempt, at) {
       at = new Date(at);
       await db.transaction(async (tx) => {
-        const record = await lockOwner(tx, workspaceId);
+        const record = await lockCapacityOwner(context, tx, workspaceId);
         if (!record) return;
         if (record.launchAttempt === attempt && record.submitted) return;
         const [workspace] = await tx
@@ -112,7 +96,7 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
     },
     async notSubmitted(workspaceId, attempt, at) {
       await db.transaction(async (tx) => {
-        const record = await lockOwner(tx, workspaceId);
+        const record = await lockCapacityOwner(context, tx, workspaceId);
         if (!record) return;
         if (record.launchAttempt > attempt) throw new ApiError("revision.stale", "Launch attempt changed.");
         await write(tx, workspaceId, {
@@ -134,7 +118,7 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
     },
     async cleanupPending(workspaceId, attempt, at) {
       await db.transaction(async (tx) => {
-        const record = await lockOwner(tx, workspaceId);
+        const record = await lockCapacityOwner(context, tx, workspaceId);
         if (!record || record.cleanup?.capacityReleasedAt) return;
         if (record.launchAttempt !== attempt)
           throw new ApiError("revision.stale", "Cleanup targets a stale launch generation.");
@@ -153,7 +137,7 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
     },
     async cleanup(workspaceId, attempt, basis, at) {
       return db.transaction(async (tx) => {
-        const record = await lockOwner(tx, workspaceId);
+        const record = await lockCapacityOwner(context, tx, workspaceId);
         if (!record) return null;
         if (record.launchAttempt !== attempt)
           throw new ApiError("revision.stale", "Cleanup targets a stale launch generation.");
@@ -178,7 +162,7 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
     },
     async processStopped(id, incarnationId, at) {
       await db.transaction(async (tx) => {
-        const record = await lockOwner(tx, id.workspaceId);
+        const record = await lockCapacityOwner(context, tx, id.workspaceId);
         if (!record) throw unavailable();
         const session = await sessionWriter(context).read(tx, id);
         if (
