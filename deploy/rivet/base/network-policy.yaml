@@ -1,0 +1,85 @@
+# Only workers, the operator job, labeled check pods and the PocketCoder controller
+# reach the Engine API. Metrics are open to the monitoring namespace only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rivet-engine
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rivet-engine
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - { port: 6420 }
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rivet-worker
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rivet-operator
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rivet-check
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: pocketcoder
+          podSelector:
+            matchLabels:
+              app: pocketcoder-server
+    - ports:
+        - { port: 6421 }
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rivet-engine
+    - ports:
+        - { port: 6430 }
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+---
+# Workers accept only metrics scrapes. Kubelet probes come from the node and stay allowed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rivet-worker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rivet-worker
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - { port: 8080 }
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+  egress:
+    - ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+    - ports:
+        - { port: 6420 }
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rivet-engine
+    # Guests may reach public services. Private ranges, including the cloud metadata
+    # server and the Kubernetes API, stay closed. Add the model gateway explicitly.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
