@@ -28,8 +28,8 @@ export class FramePublisher {
         const bytes = this.latest;
         this.latest = undefined;
         if (!bytes) return;
-        this.last = performance.now();
         this.deliver(bytes);
+        this.last = performance.now();
       },
       Math.max(0, Math.ceil(INTERVAL - (performance.now() - this.last))),
     );
