@@ -197,9 +197,11 @@ test("restricted publication succeeds when the controller has a pinned egress im
 test("binding registry authority to a published template requires secrets administration", async () => {
   const manifest = fixtureTemplateEcho().manifest;
   const privateImage = { ...manifest, spec: { ...manifest.spec, imagePullSecret: "secretRef:pull" } };
-  await using publisher = await templateMutationFixture();
-  expect((await publisher.publish(privateImage)).status).toBe(403);
-  expect(await publisher.store.listTemplates(null)).toEqual([]);
+  {
+    await using publisher = await templateMutationFixture();
+    expect((await publisher.publish(privateImage)).status).toBe(403);
+    expect(await publisher.store.listTemplates(null)).toEqual([]);
+  }
   await using operator = await templateMutationFixture(["templates:write", "secrets:write"]);
   expect((await operator.publish(privateImage)).status).toBe(201);
   expect((await operator.store.getTemplate("fixture-echo"))?.spec.imagePullSecret).toBe("secretRef:pull");
@@ -223,9 +225,11 @@ test("binding a source issuer requires secrets administration", async () => {
       },
     },
   };
-  await using publisher = await templateMutationFixture();
-  expect((await publisher.publish(privateSource)).status).toBe(403);
-  expect(await publisher.store.listTemplates(null)).toEqual([]);
+  {
+    await using publisher = await templateMutationFixture();
+    expect((await publisher.publish(privateSource)).status).toBe(403);
+    expect(await publisher.store.listTemplates(null)).toEqual([]);
+  }
   await using operator = await templateMutationFixture(["templates:write", "secrets:write"]);
   expect((await operator.publish(privateSource)).status).toBe(201);
 });
