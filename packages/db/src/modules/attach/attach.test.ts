@@ -52,6 +52,20 @@ test("a session has one target, and attaching again returns the one it replaced"
     const replacement = { ...target, leaseId: randomUUID(), lease: "pal_second", incarnationId: "generation-2" };
     expect(await f.store.sessionTargets.put(replacement)).toEqual(target);
     expect(await f.store.sessionTargets.get(f.principal.id, sessionId)).toEqual(replacement);
+    // A producer call reaches the target only while the session is open and on a workspace.
+    expect(await f.store.sessionTargets.current(f.principal.id, sessionId)).toBeNull();
+    const session = { principalId: f.principal.id, sessionId, conversationId: sessionId, session: {} as never };
+    await f.context.db.insert(f.context.tables.managedSessions).values(session);
+    expect(await f.store.sessionTargets.current(f.principal.id, sessionId)).toBeNull();
+    const binding = { workspaceId: randomUUID(), incarnationId: "i", generation: 1 };
+    await f.context.db.update(f.context.tables.managedSessions).set({ binding });
+    expect(await f.store.sessionTargets.current(f.principal.id, sessionId)).toEqual({
+      target: replacement,
+      workspaceId: binding.workspaceId,
+    });
+    const close = { cancelId: randomUUID(), requestedAt: at.toISOString() } as never;
+    await f.context.db.update(f.context.tables.managedSessions).set({ close });
+    expect(await f.store.sessionTargets.current(f.principal.id, sessionId)).toBeNull();
     expect(await f.store.sessionTargets.remove(f.principal.id, sessionId)).toEqual(replacement);
     expect(await f.store.sessionTargets.get(f.principal.id, sessionId)).toBeNull();
     expect(await f.store.sessionTargets.remove(f.principal.id, sessionId)).toBeNull();

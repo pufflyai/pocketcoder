@@ -26,7 +26,7 @@ export function createAttachLeases({ db, tables: { attachLeases: leases } }: Dat
 
 export function createSessionTargets({
   db,
-  tables: { managedSessionTargets: targets },
+  tables: { managedSessionTargets: targets, managedSessions: sessions },
 }: DatabaseContext): SessionTargetStore {
   const where = (principalId: string, sessionId: string) =>
     and(eq(targets.principalId, principalId), eq(targets.sessionId, sessionId));
@@ -41,6 +41,17 @@ export function createSessionTargets({
     async get(principalId, sessionId) {
       const [row] = await db.select().from(targets).where(where(principalId, sessionId));
       return row ?? null;
+    },
+    async current(principalId, sessionId) {
+      const [row] = await db
+        .select({ target: targets, binding: sessions.binding })
+        .from(targets)
+        .innerJoin(
+          sessions,
+          and(eq(sessions.principalId, targets.principalId), eq(sessions.sessionId, targets.sessionId)),
+        )
+        .where(and(where(principalId, sessionId), isNull(sessions.close)));
+      return row?.binding ? { target: row.target, workspaceId: row.binding.workspaceId } : null;
     },
     async remove(principalId, sessionId) {
       const [row] = await db.delete(targets).where(where(principalId, sessionId)).returning();

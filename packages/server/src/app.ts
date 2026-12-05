@@ -21,8 +21,7 @@ import { registerKeyRotationRoutes } from "./administration/key-rotation-routes"
 import { registerKeyRoutes } from "./administration/keys-routes";
 import { registerPrincipalRoutes } from "./administration/principals-routes";
 import { registerOperatorRecoveryRoutes } from "./administration/recovery-routes";
-import { attachLeases } from "./attach/attach-leases";
-import { registerAttachLeaseRoutes, registerAttachRoute } from "./attach/attach-routes";
+import { composeAttach } from "./attach/compose";
 import { InputStorage, type InputStorageOptions } from "./attachments/input-storage";
 import { storedInputPurge, workspaceInputPurge } from "./attachments/purge-inputs";
 import { type ControlActivity, controlActivity } from "./control-channel/activity";
@@ -95,6 +94,8 @@ export interface BuildDeps extends ManagedSessionDeps {
   limits: AdmissionLimits;
   workloadLimits?: SchedulerDeps["workloadLimits"];
   workspaceServerUrl: string;
+  // Controllers whose workspaces sessions may attach to, by name.
+  attachTargets?: Record<string, string>;
   // Where managed sessions' recovery archives are kept.
   recoveryDir?: string;
   instanceId?: string;
@@ -214,7 +215,8 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const producerStore = controlStore(store, deps.assertAccountAllowed);
   const liveTurns = new LiveTurns(producerStore);
   const recovery = composeRecoveryArchives(deps);
-  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery);
+  const attach = composeAttach(deps, service);
+  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery, attach.targets);
   const persistence = new PersistenceService({
     drainExecutions: (id) => executionDispatcher.drain(id),
     purgeInputs: workspaceInputPurge(store, inputs),
@@ -278,6 +280,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     eventSigningKey: deps.eventSigningKey ?? pepper,
     logger,
     upgradeWebSocket,
+    targets: attach.registerAgent,
   });
   app.all("/v1/agent/*", (c) => c.notFound());
   app.all("/v1/internal/*", (c) => c.notFound());
@@ -293,9 +296,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     },
   });
 
-  // Authenticated by an attach lease, not a machine key.
-  const attach = attachLeases({ store, pepper });
-  registerAttachRoute(app, attach, driver);
+  attach.registerHolder(app);
 
   app.use("/v1/*", machineAuth(store, pepper));
   app.use("/v1/*", journalGate(store));
@@ -320,7 +321,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   registerExportRoutes(app, store, service);
   registerLifetimeRoute(app, store, service);
   registerWorkspaceRoutes({ app, store, service });
-  registerAttachLeaseRoutes(app, attach, service);
+  attach.register(app);
   previews.register(app);
   displays.register(app);
   registerScreenshotRoutes(app, { store, service, screenshots });

@@ -38,7 +38,7 @@ export function vmShell(sandbox: Sandbox): HostShell {
     },
     async put(content) {
       const path = `${VM_DATA}/attach-${randomUUID()}`;
-      await sandbox.files.write(path, new Blob([content]), { user: "root" });
+      await sandbox.files.write(path, new Blob([new Uint8Array(content)]), { user: "root" });
       return path;
     },
   };

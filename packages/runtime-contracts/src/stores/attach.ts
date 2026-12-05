@@ -36,4 +36,7 @@ export interface SessionTargetStore {
   put(target: SessionTargetRow): Promise<SessionTargetRow | null>;
   get(principalId: string, sessionId: string): Promise<SessionTargetRow | null>;
   remove(principalId: string, sessionId: string): Promise<SessionTargetRow | null>;
+  // The target with the session's current workspace, for a call from the session's producer.
+  // Null when the session has no target, is closed, or is not on a workspace.
+  current(principalId: string, sessionId: string): Promise<{ target: SessionTargetRow; workspaceId: string } | null>;
 }
