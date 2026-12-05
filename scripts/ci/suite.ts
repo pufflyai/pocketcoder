@@ -11,6 +11,7 @@ export const suiteGroups = {
     "pack:check:test",
     "images:check:test",
     "ci:test",
+    "inventory:test",
   ],
 };
 

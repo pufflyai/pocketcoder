@@ -1,0 +1,57 @@
+# Embed (e2b-dev/runtime embed/ at 3c96ba984) split across one control
+# node and N KVM workers. Pins are copied from that commit's
+# embed/kubernetes/kustomization.yaml unchanged.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: e2b
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - control.yaml
+  - orchestrator.yaml
+
+images:
+  - name: E2B_API_IMAGE
+    newName: us-docker.pkg.dev/e2b-artifacts/api/api
+    newTag: v0.30.0
+  - name: E2B_DB_MIGRATOR_IMAGE
+    newName: us-docker.pkg.dev/e2b-artifacts/api/db-migrator
+    newTag: v0.30.0
+  - name: E2B_CLIENT_PROXY_IMAGE
+    newName: us-docker.pkg.dev/e2b-artifacts/client-proxy/client-proxy
+    newTag: v0.30.0
+  - name: E2B_CLICKHOUSE_MIGRATOR_IMAGE
+    newName: us-docker.pkg.dev/e2b-artifacts/clickhouse-migrator/clickhouse-migrator
+    newTag: v0.30.0
+  - name: E2B_TOOLS_IMAGE
+    newName: us-docker.pkg.dev/e2b-artifacts/embed/tools
+    newTag: v0.30.202611111922-12a3f24bd8a
+  - name: E2B_NODE_E2B_IMAGE
+    newName: us-docker.pkg.dev/e2b-artifacts/embed/node-e2b
+    newTag: v0.30.202611111922-12a3f24bd8a
+  - name: E2B_SEED_IMAGE
+    newName: us-docker.pkg.dev/e2b-artifacts/embed/seed
+    newTag: v0.30.202611111922-12a3f24bd8a
+
+configMapGenerator:
+  - name: e2b-versions
+    literals:
+      - E2B_ORCHESTRATOR_VERSION=v0.30.202611112209-a4981d7dc00
+      - E2B_ENVD_VERSION=v0.10.0
+      - E2B_KERNEL_VERSION=vmlinux-6.1.177_5008931
+      - E2B_FIRECRACKER_VERSION=v1.17-0.4.1
+      - E2B_BUSYBOX_VERSION=1.36.1
+  # Addresses every node uses to reach the control node, and the shared
+  # snapshot/template storage. Replace REPLACE_CONTROL_IP with the control node's private IP.
+  - name: e2b-cluster
+    literals:
+      - CONTROL_IP=REPLACE_CONTROL_IP
+      - TEMPLATE_STORAGE_URL=s3://e2b-templates?endpoint=http://REPLACE_CONTROL_IP:9100&s3ForcePathStyle=true&region=us-east-1
+      - BUILD_CACHE_STORAGE_URL=s3://e2b-build-cache?endpoint=http://REPLACE_CONTROL_IP:9100&s3ForcePathStyle=true&region=us-east-1
+  - name: clickhouse-config
+    files:
+      - config.xml=config/clickhouse-config.xml
+      - docker_related_config.xml=config/clickhouse-docker-related-config.xml
+  - name: vector-config
+    files:
+      - vector.toml=config/vector.toml
