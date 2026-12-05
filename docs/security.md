@@ -305,3 +305,26 @@ output or credential files.
 See [managed sessions](managed-runtime.md), [consumer setup](managed-consumers.md)
 and [runtime credentials](runtime-credentials.md). Model access and spend remain
 with the consumer's gateway.
+
+## Tenants on one controller
+
+Several backends (for example a lab, CI and a product backend) can share one
+controller and one E2B installation. Give each its own principal in the
+principals file. Each principal sees only its own sessions, requests, files and
+recovery state: every route looks a session up together with the calling
+principal, and another principal's session answers `404`, as if it did not
+exist. Shared placement never crosses principals, so two tenants never share a
+VM, even with the same owner and profile names. Keep tenant authorization and
+tool policy for your own users in the consuming backend.
+
+Keep the E2B team key, owner keys, tenant keys and issuer tokens with the
+controller and the backends. A guest holds only its expiring registration secret
+and its session's model lease. When a session moves to new compute, the
+controller starts a new generation; with `revoke: true` on the issuer it revokes
+the old generation's leases at once. Replacing a tenant key (rotate, then
+revoke) cuts off the old key on its next request.
+
+`bun run example:e2e:e2b-tenants --image <Rivet image@sha256:...>` checks this on
+a live E2B installation. It runs two tenants, tries every session operation
+across them, scans each guest's VM data, writable paths and container
+configuration for long-lived credentials, replaces a key, and loses a VM.
