@@ -33,6 +33,9 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     "CREATE TABLE IF NOT EXISTS pocketcoder_conversations (conversation_id TEXT PRIMARY KEY, pi_id INTEGER NOT NULL) STRICT",
   );
 
+  // Keep the seed until Pi accepts its first turn, even if a request is canceled after mapping the conversation.
+  const pendingHistory = new Map<ConversationId, PriorMessage[]>();
+
   // A conversation new to this VM starts from its last saved turn, if the controller sent one.
   // A folder that already exists is never overwritten.
   async function prepareFolder(cwd: string, restore: RecoveryRestoreGrant | undefined, signal: AbortSignal) {
@@ -60,34 +63,41 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
       id,
     );
     const existing = known && (await harness.conversation(known.pi_id as ConversationId, context));
-    if (existing) return { conversation: existing, priorMessages: undefined };
+    if (existing) return existing;
     const cwd = `${WORKSPACE_ROOT}/${id}`;
     const restored = await prepareFolder(cwd, run.restore, run.signal);
     const conversation = await harness.createConversation(
       { ownership: { kind: "ownerless" }, agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd } },
       context,
     );
+    const priorMessages = restored ? run.restorePriorMessages : run.priorMessages;
+    if (priorMessages?.length) pendingHistory.set(conversation.id, priorMessages);
     await db.run(
       "INSERT INTO pocketcoder_conversations (conversation_id, pi_id) VALUES (?, ?) ON CONFLICT (conversation_id) DO UPDATE SET pi_id = excluded.pi_id",
       id,
       conversation.id,
     );
-    const priorMessages = restored ? (run.restorePriorMessages ?? run.priorMessages) : run.priorMessages;
-    return { conversation, priorMessages };
+    return conversation;
   }
 
   async function run(run: SessionRun) {
     const id = run.identity.conversation_id;
     models.setProvider(sessionProvider(gateway, id, (path) => workspace.sandbox.readFile(path)));
-    const { conversation, priorMessages } = await conversationOf(id, run);
-    run.signal.throwIfAborted();
-    const submission = await conversation.submit(
-      { type: "input", content: prompt(run, priorMessages), requestId: run.acceptance.execution.requestId },
-      context,
-    );
+    const conversation = await conversationOf(id, run);
     const abort = () => void conversation.abort(context);
     run.signal.addEventListener("abort", abort, { once: true });
     try {
+      run.signal.throwIfAborted();
+      const submission = await conversation.submit(
+        {
+          type: "input",
+          content: prompt(run, pendingHistory.get(conversation.id)),
+          requestId: run.acceptance.execution.requestId,
+        },
+        context,
+      );
+      pendingHistory.delete(conversation.id);
+      if (run.signal.aborted) await conversation.abort(context);
       const settled = await submission.wait(context);
       if (run.signal.aborted) return "canceled" as const;
       if (settled.status !== "done" || settled.type !== "input")
