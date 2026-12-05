@@ -12,7 +12,7 @@ import { executionUnhealthy, producerMissing } from "./execution-health";
 
 export { EXECUTION_FAILURE_WAIT_MS, PROJECTION_CAPACITY_WAIT_MS } from "./execution-health";
 
-// The producer answered the accept with a client error: it will not run this execution as sent.
+// The accept cannot run as submitted. This includes client errors and refusals before sending.
 export class ExecutionRefusedError extends Error {
   constructor(
     readonly status: number,

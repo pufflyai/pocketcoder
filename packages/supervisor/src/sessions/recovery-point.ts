@@ -1,12 +1,13 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   CHECKPOINT_ARCHIVE_FORMAT,
   RECOVERY_POINT_LIMITS,
   type RecoveryRestoreGrant,
   type RecoveryUploadGrant,
 } from "@pstdio/pocketcoder-contracts";
+import { publishCheckpointDirectory } from "@pstdio/pocketcoder-db/checkpoints";
 import { createFilesystemCheckpointDownload } from "../checkpoints/filesystem-download";
 import { prepareFilesystemCheckpointUpload } from "../checkpoints/filesystem-upload";
 
@@ -21,6 +22,25 @@ async function withScratch<T>(work: (scratch: string) => Promise<T>) {
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+async function removeStaging(path: string) {
+  try {
+    await rm(path, { recursive: true, force: true });
+    return;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EACCES" && code !== "EPERM") throw error;
+  }
+  // The displaced tree can include directories whose saved modes deny access to their owner.
+  const pending = [path];
+  for (let directory = pending.pop(); directory; directory = pending.pop()) {
+    if (!(await lstat(directory)).isDirectory()) continue;
+    await chmod(directory, 0o700);
+    for (const entry of await readdir(directory, { withFileTypes: true }))
+      if (entry.isDirectory()) pending.push(join(directory, entry.name));
+  }
+  await rm(path, { recursive: true, force: true });
 }
 
 // Saves a session directory as the recovery point its grant names. Uses PocketCoder's verified
@@ -58,45 +78,60 @@ export function saveRecoveryPoint(directory: string, grant: RecoveryUploadGrant,
   });
 }
 
-// Installs a committed recovery point into a session directory that does not exist yet.
-export function installRecoveryPoint(directory: string, grant: RecoveryRestoreGrant, signal?: AbortSignal) {
+// Installs a committed recovery point, optionally replacing a directory from an older generation.
+export function installRecoveryPoint(
+  directory: string,
+  grant: RecoveryRestoreGrant,
+  signal?: AbortSignal,
+  replace = false,
+) {
   return withScratch(async (scratch) => {
-    const response = await fetch(grant.url, {
-      headers: { authorization: `Bearer ${grant.token}` },
-      redirect: "error",
-      signal,
-    });
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      throw new Error(`Recovery point download failed with HTTP ${response.status}.`);
-    }
-    // The installer only writes into a private directory owned by this process.
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    const download = await createFilesystemCheckpointDownload(
-      response.body,
-      {
-        source: {
-          checkpointId: grant.pointId,
-          workspaceId: grant.workspaceId,
-          templateDigest: grant.templateDigest,
-          archiveDigest: grant.archiveDigest,
-        },
-        destination: { workspaceId: grant.workspaceId, operationId: grant.pointId },
-      },
-      [{ parent: directory, policy: policy(directory) }],
-      {
-        directory: scratch,
-        maxArchiveBytes: RECOVERY_POINT_LIMITS.maxBytes,
-        maxIndexBytes: WORKING_BYTES,
-        maxLedgerBytes: WORKING_BYTES,
-        signal,
-        check() {},
-      },
-    );
+    const parent = dirname(directory);
+    await mkdir(parent, { recursive: true, mode: 0o700 });
+    // Keep an incomplete restore out of the session path, including across a service restart.
+    const stage = await mkdtemp(join(parent, ".recovery-"));
     try {
-      await download.publish();
+      const response = await fetch(grant.url, {
+        headers: { authorization: `Bearer ${grant.token}` },
+        redirect: "error",
+        signal,
+      });
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error(`Recovery point download failed with HTTP ${response.status}.`);
+      }
+      const download = await createFilesystemCheckpointDownload(
+        response.body,
+        {
+          source: {
+            checkpointId: grant.pointId,
+            workspaceId: grant.workspaceId,
+            templateDigest: grant.templateDigest,
+            archiveDigest: grant.archiveDigest,
+          },
+          destination: { workspaceId: grant.workspaceId, operationId: grant.pointId },
+        },
+        [{ parent: stage, policy: policy(stage) }],
+        {
+          directory: scratch,
+          maxArchiveBytes: RECOVERY_POINT_LIMITS.maxBytes,
+          maxIndexBytes: WORKING_BYTES,
+          maxLedgerBytes: WORKING_BYTES,
+          signal,
+          check() {},
+        },
+      );
+      try {
+        await download.publish();
+      } finally {
+        await download.close();
+      }
+      signal?.throwIfAborted();
+      publishCheckpointDirectory(stage, directory, replace);
     } finally {
-      await download.close();
+      await removeStaging(stage).catch((error: unknown) => {
+        console.error(`Recovery staging cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
     }
   });
 }

@@ -14,10 +14,17 @@ async function waitFor(condition: () => Promise<boolean>, label: string) {
   }
 }
 
-test("the Rivet producer acknowledges a canceled turn and completes the next turn", async () => {
+test("the Rivet producer starts fresh after cancel and when a session returns in a new placement", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-rivet-cancel-"));
   const binary = join(directory, "sandbox-agent");
   const fixture = fileURLToPath(new URL("./rivet-cancel.fixture.ts", import.meta.url));
+  const archive = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      await request.arrayBuffer();
+      return Response.json({ archiveDigest: digestOf("recovery fixture") });
+    },
+  });
   await Bun.write(binary, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`);
   await chmod(binary, 0o700);
   const ready = Promise.withResolvers<string>();
@@ -79,9 +86,32 @@ test("the Rivet producer acknowledges a canceled turn and completes the next tur
       expect(result.outcome).toMatchObject({ status: "completed" });
       return true;
     }, "the turn after cancel");
+
+    const rebound = envelope();
+    rebound.conversationIdentity.conversation_id = busy.conversationIdentity.conversation_id;
+    await call("accept", {
+      ...rebound,
+      recovery: {
+        url: archive.url.href,
+        token: "workspace-archive-fixture-token-0123456789",
+        pointId: crypto.randomUUID(),
+        workspaceId: rebound.acceptance.execution.workspaceId,
+        templateDigest: rebound.acceptance.templateDigest,
+        generation: 2,
+      },
+    });
+    await waitFor(async () => {
+      const result = await call("lookup", { execution: rebound.acceptance.execution });
+      if (result.phase !== "terminal") return false;
+      expect(result.outcome).toMatchObject({ status: "completed" });
+      return true;
+    }, "the turn in a new placement");
+    const starts = (await Bun.file(join(directory, "fixture-sessions")).text()).trim().split("\n");
+    expect(starts).toHaveLength(3);
   } finally {
     producer.kill("SIGTERM");
     await producer.exited;
+    archive.stop(true);
     await rm(directory, { recursive: true, force: true });
   }
 }, 10_000);

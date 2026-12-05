@@ -189,23 +189,19 @@ test("HTTP upload deadline drains prepared custody and clears one-use credential
       if (type === "checkpoint_upload_status") phases.push((payload as { phase: string }).phase);
       return true;
     },
-    quiesce: async () => true,
+    quiesce: async () => {
+      // Preparation can take longer than the old test's entire upload window.
+      await Bun.sleep(200);
+      return true;
+    },
   });
   const operationId = randomUUID();
-  const grant = {
-    operation_id: operationId,
-    transfer_id: randomUUID(),
-    checkpoint_id: f.header.checkpoint_id,
-    credential: "one-use-expiring",
-    url: `${url}/v1/agent/checkpoints/${operationId}/archive`,
-    expires_at: new Date(Date.now() + 150).toISOString(),
-  };
   try {
     await transfers.prepare(
       {
         operation_id: operationId,
         checkpoint_id: f.header.checkpoint_id,
-        deadline_ms: 1000,
+        deadline_ms: 4000,
         mounts: f.mounts.map(({ parent, policy }) => ({ ...policy, target: parent })),
         max_archive_bytes: 1_000_000,
         max_index_bytes: 1_000_000,
@@ -213,8 +209,18 @@ test("HTTP upload deadline drains prepared custody and clears one-use credential
       },
       execFor(f.mounts.map(({ parent, policy }) => ({ ...policy, target: parent }))),
     );
+    // The controller issues the grant only after the archive is ready.
+    const grant = {
+      operation_id: operationId,
+      transfer_id: randomUUID(),
+      checkpoint_id: f.header.checkpoint_id,
+      credential: "one-use-expiring",
+      url: `${url}/v1/agent/checkpoints/${operationId}/archive`,
+      expires_at: new Date(Date.now() + 1000).toISOString(),
+    };
     const upload = transfers.upload(grant);
-    await bodyReceived;
+    const receivedBody = await Promise.race([bodyReceived.then(() => true), upload.then(() => false)]);
+    expect(receivedBody).toBe(true);
     await upload;
     expect(phases).toEqual(["failed"]);
     expect(grant.credential).toBe("");
