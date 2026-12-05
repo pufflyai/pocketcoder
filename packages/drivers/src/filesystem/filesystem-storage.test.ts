@@ -112,4 +112,26 @@ describe("filesystem checkpoint storage", () => {
       }),
     ).rejects.toThrow("opaque allocation");
   });
+
+  // Root may delete anything, so only a controller that is not root can see this.
+  test.skipIf(process.getuid?.() === 0)("names the cause when it cannot delete storage", async () => {
+    const paths = await roots();
+    const driver = new FilesystemStorageDriver(paths);
+    const allocation = await driver.allocate({
+      storageId: randomUUID(),
+      workspaceId: randomUUID(),
+      mounts,
+      uid: 10001,
+      gid: 10001,
+    });
+    // A folder the controller may not change stands in for one the workload user owns.
+    const locked = join(String(allocation.ref.root), "worktree", "locked");
+    await mkdir(locked);
+    await writeFile(join(locked, "file"), "x");
+    await chmod(locked, 0o500);
+    cleanup.unshift(locked);
+    await expect(driver.deleteStorage(allocation.ref)).rejects.toThrow(
+      "holds files of user 10001 that this controller cannot delete",
+    );
+  });
 });
