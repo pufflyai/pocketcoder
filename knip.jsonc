@@ -18,6 +18,7 @@
         "deploy/image/desktop-harness.ts",
         "deploy/image/browser-harness.ts",
         "deploy/digitalocean/production/run-access.ts",
+        "deploy/e2b-kubernetes/cross-worker-proof.ts",
         "scripts/native-startup-runner.ts",
         "scripts/upgrade/seed-previous-release.ts",
         "examples/e2e/managed-interruption-child.ts",
