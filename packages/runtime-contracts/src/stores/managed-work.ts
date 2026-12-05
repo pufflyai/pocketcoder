@@ -8,6 +8,12 @@ export interface ManagedCancelRecord {
   acceptedAt: string;
   completedAt: string | null;
 }
+// A session purge, persisted once. Each workspace the session used is listed with its purge time.
+export interface ManagedPurgeRecord {
+  acceptedAt: string;
+  completedAt: string | null;
+  workspaces: { workspaceId: string; purgedAt: string | null }[];
+}
 // The workspace the placement owner created for a session before it could bind it.
 export interface ManagedPlacementIntent {
   templateName: string;
@@ -115,6 +121,8 @@ export interface ManagedCapacityStore {
   drains(): Promise<{ workspaceId: string; principalId: string }[]>;
   // Begins draining compute that its profile's warm period (idleSeconds) has left unused.
   drainIdle(at: Date): Promise<void>;
+  // Begins draining one workspace so a purge can remove it. Busy compute is left for a later call.
+  drainForPurge(workspaceId: string, at: Date): Promise<void>;
   releaseUnlaunched(workspaceId: string, at: Date): Promise<void>;
   reconcile(at: Date): Promise<void>;
   place(identity: ManagedCapacityIdentity): Promise<void>;

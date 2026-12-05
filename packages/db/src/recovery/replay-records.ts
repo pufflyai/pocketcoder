@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DatabaseContext, Transaction } from "../database/context";
 import type { JournalEvent } from "../journal/events";
 import { clearConversations, conversationIds } from "../modules/conversations/retention";
+import { replaySessionPurge } from "../modules/sessions/session-purge";
 
 // Applies one journaled access or content change to a restored database. Records are replayed
 // in journal order and name exact targets, so repeating the whole journal is safe.
@@ -106,6 +107,8 @@ export function createRecordReplay(context: DatabaseContext) {
         return;
       case "conversation_deleted":
         return deleteConversation(event, at);
+      case "session_purged":
+        return replaySessionPurge(context, event, at);
     }
   };
 }

@@ -16,6 +16,7 @@ run in parallel when the installed producer supports it.
 | POST | `/v1/sessions/{id}/requests/{rid}/cancel` | None |
 | POST | `/v1/sessions/{id}/cancel` | None |
 | POST | `/v1/sessions/{id}/close` | None |
+| POST | `/v1/sessions/{id}/purge` | None |
 | PUT | `/v1/sessions/{id}/inputs/{inputId}` | File bytes |
 | GET | `/v1/sessions/{id}/conversation?after=` | None |
 
@@ -122,6 +123,33 @@ Queued work ends locally. Running work gets targeted cancellation and remains
 pending until terminal evidence arrives. A completed request keeps its outcome.
 Close waits for terminal requests, process stop, credential removal and any
 configured generation revoke. Siblings on shared compute keep running.
+
+## Purge
+
+Close stops a session; purge deletes it. `POST /v1/sessions/{id}/purge` (scope
+`sessions:write`, SDK `client.sessions.purge(id)`) closes the session first, so
+new turns, resumes and restores are refused before anything is deleted. It then
+returns a purge receipt with `202` until the purge completes, and `200` after.
+Retries return the same receipt, so a lost reply is safe to repeat.
+
+The receipt lists every workspace the session ever used: the compute created
+for it, each shared workspace it was placed on, and each workspace its saved
+files came from, including old generations and a workspace whose launch never
+got bound. Each one gets the ordinary [workspace purge](cleanup.md), which proves
+the provider stopped and removes its storage. A shared workspace that other
+sessions still use is drained first. Those sessions become `suspended` and
+continue on new compute from their own saved files when they next get work.
+Busy shared compute is drained after its running turn ends.
+
+The receipt completes only after every listed workspace is purged, the session's
+saved files (recovery points) and their archives are gone, and its attachments,
+generated files, events and conversation content are deleted. The session row
+stays as a closed tombstone, so the same session ID cannot be created again.
+Its request IDs and states remain, without content.
+
+The controller journals each accepted purge. A database restored from a backup
+that is older than the purge closes the session and deletes its content again
+before access reopens; the controller then finishes the purge again.
 
 ## Conversation feed
 

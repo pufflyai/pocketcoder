@@ -9,6 +9,7 @@
     "e2b-controller-restart.ts",
     "e2b-idle-reclaim.ts",
     "e2b-recovery-points.ts",
+    "e2b-session-purge.ts",
     "e2b-tenants.ts",
     "local-echo.ts",
     "private-image.ts",

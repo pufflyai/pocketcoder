@@ -1,0 +1,1 @@
+ALTER TABLE "managed_sessions" ADD COLUMN "purge" jsonb;

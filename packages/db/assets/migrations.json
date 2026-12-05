@@ -464,5 +464,12 @@
     "folderMillis": 1796340739000,
     "hash": "14a6189a6dd7560ef83bc0a7917d5d41c96ea10c0ca3cbd834ee8a639978ae8b",
     "name": "20261203233219_mighty_triton"
+  },
+  {
+    "sql": ["ALTER TABLE \"managed_sessions\" ADD COLUMN \"purge\" jsonb;"],
+    "bps": true,
+    "folderMillis": 1796342086000,
+    "hash": "7c982771d69e7c7e752c8665a3bc3fc89ed2d8a0cc90bf9565644988479baca4",
+    "name": "20261203235446_absent_freak"
   }
 ]

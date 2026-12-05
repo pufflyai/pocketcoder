@@ -23,6 +23,7 @@ import { registerKeyRoutes } from "./administration/keys-routes";
 import { registerPrincipalRoutes } from "./administration/principals-routes";
 import { registerOperatorRecoveryRoutes } from "./administration/recovery-routes";
 import { createInputStorage, type InputStorage, type InputStorageOptions } from "./attachments/input-storage";
+import { storedInputPurge, workspaceInputPurge } from "./attachments/purge-inputs";
 import { type ControlActivity, controlActivity } from "./control-channel/activity";
 import { createAgentApp } from "./control-channel/agent-app";
 import { Hub } from "./control-channel/hub";
@@ -61,6 +62,7 @@ import { registerSecretRoutes } from "./secrets/secret-routes";
 import { controllerVault } from "./secrets/secret-vault";
 import { composeSessionRecovery, type ManagedSessionDeps, registerManagedSessionRoutes } from "./sessions/compose";
 import type { RecoveryArchives } from "./sessions/recovery-archives";
+import { createSessionPurge } from "./sessions/session-purge";
 import { registerCatalogRoutes } from "./templates/catalog-routes";
 import type { GitRecipeOptions } from "./templates/git-recipe";
 import { terminalCallbacks } from "./terminals/terminal-audit";
@@ -104,6 +106,7 @@ export interface BuildDeps extends ManagedSessionDeps {
 
 export interface BuiltServer {
   sessionRecovery: ReturnType<typeof composeSessionRecovery>;
+  sessionPurge: ReturnType<typeof createSessionPurge>;
   executionDispatcher: ExecutionDispatcher;
   liveTurns: LiveTurns;
   inputs?: InputStorage;
@@ -213,11 +216,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery);
   const persistence = new PersistenceService({
     drainExecutions: (id) => executionDispatcher.drain(id),
-    purgeInputs: async (id) => {
-      // Persistence purge has fenced admission and proved provider termination.
-      await store.inputs.finalizeForPurge(id, new Date());
-      await (inputs?.purge(id) ?? assertNoStoredInputs(store, id));
-    },
+    purgeInputs: workspaceInputPurge(store, inputs),
     store,
     revokeWorkspaceLeases: workspaceLeases?.revokeWorkspace,
     scheduler,
@@ -343,6 +342,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   registerRelayRoutes(app, { store, hub, service, inputs });
   return {
     sessionRecovery: composeSessionRecovery(store, service, log, sessionCredentials({ store, hub, workspaceLeases })),
+    sessionPurge: createSessionPurge({ store, persistence, purgeInputs: storedInputPurge(store, inputs), log }),
     executionDispatcher,
     liveTurns,
     inputs,
@@ -361,9 +361,4 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     recovery,
     ...(warmPool ? { warmPool } : {}),
   };
-}
-
-async function assertNoStoredInputs(store: Store, workspaceId: string) {
-  if ((await store.inputs.list()).some((row) => row.reference.workspaceId === workspaceId && row.state !== "expired"))
-    throw new Error("Canonical input storage is unavailable for purge.");
 }

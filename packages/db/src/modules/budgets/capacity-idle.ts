@@ -34,6 +34,7 @@ async function drain(
   workspaceId: string,
   record: ManagedCapacityRecord,
   at: Date,
+  reason: string,
 ) {
   const writer = sessionWriter(context);
   const sessions = await Promise.all(
@@ -49,7 +50,7 @@ async function drain(
     .where(eq(context.tables.managedCapacity.workspaceId, workspaceId));
   for (const { principalId, sessionId, session } of sessions)
     if (session.state !== "closed" && session.state !== "suspended")
-      await writer.update(tx, { principalId, sessionId }, session.revision, "suspended", "workspace_idle");
+      await writer.update(tx, { principalId, sessionId }, session.revision, "suspended", reason);
 }
 
 // Releases compute that its profile's warm period (idleSeconds) has left unused. The usual drain
@@ -61,17 +62,29 @@ export async function drainIdleCapacity(context: DatabaseContext, at: Date) {
   const rows = await db.select().from(tables.managedCapacity);
   for (const { workspaceId, record } of rows) {
     if (record.state === "released" || record.drainingAt || !pastWarmPeriod(record, profiles, at)) continue;
-    await drainWorkspace(context, workspaceId, at, profiles);
+    await drainWorkspace(context, workspaceId, at, "workspace_idle", profiles);
   }
 }
 
-async function drainWorkspace(context: DatabaseContext, workspaceId: string, at: Date, profiles: Profile[]) {
+// A purge must remove a workspace that other sessions still use. They move to new compute and
+// restore their own saved files; busy compute is left for a later call.
+export async function drainForPurge(context: DatabaseContext, workspaceId: string, at: Date) {
+  await drainWorkspace(context, workspaceId, at, "workspace_draining");
+}
+
+async function drainWorkspace(
+  context: DatabaseContext,
+  workspaceId: string,
+  at: Date,
+  reason: string,
+  idleProfiles?: Profile[],
+) {
   await context.db.transaction(async (tx) => {
     await lockStorageCapacity(context, tx);
     const record = await lockCapacityOwner(context, tx, workspaceId);
     if (!record || record.state === "released" || record.drainingAt) return;
-    if (!pastWarmPeriod(record, profiles, at)) return;
+    if (idleProfiles && !pastWarmPeriod(record, idleProfiles, at)) return;
     if (await workspaceIsBusy(context, tx, workspaceId)) return;
-    await drain(context, tx, workspaceId, record, at);
+    await drain(context, tx, workspaceId, record, at, reason);
   });
 }

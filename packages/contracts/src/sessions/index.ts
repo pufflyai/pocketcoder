@@ -15,5 +15,6 @@ export * from "./issuer";
 export * from "./pages";
 export * from "./placement";
 export * from "./profile";
+export * from "./purge";
 export * from "./request";
 export * from "./states";

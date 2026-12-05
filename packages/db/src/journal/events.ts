@@ -30,6 +30,7 @@ export const JournalEventSchema = z.discriminatedUnion("kind", [
     at,
   }),
   z.strictObject({ kind: z.literal("workspace_purged"), principalId: z.uuid(), workspaceId: z.uuid(), at }),
+  z.strictObject({ kind: z.literal("session_purged"), principalId: z.uuid(), sessionId: z.uuid(), at }),
   z.strictObject({ kind: z.literal("checkpoint_deleted"), principalId: z.uuid(), checkpointId: z.uuid(), at }),
   z.strictObject({ kind: z.literal("writer_claimed"), writer: SourceWriterSchema, at }),
 ]);

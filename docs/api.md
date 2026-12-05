@@ -7,7 +7,9 @@ timestamps. The generated OpenAPI document is served unauthenticated at
 It also reports unresolved content cleanup and the external admission hook. See
 [health probes](deployment.md#health-probes) for which probe to wait on, and
 [verifiable cleanup](cleanup.md) for workspace purge, principal-key
-administration, and isolated backup replay.
+administration, and isolated backup replay. A managed session has separate
+close and purge calls: close stops it and keeps its history, and purge deletes
+it with every workspace it used (see [session purge](managed-session-work.md#purge)).
 
 ## Authentication
 

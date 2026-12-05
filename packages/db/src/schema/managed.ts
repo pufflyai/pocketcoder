@@ -4,6 +4,7 @@ import type {
   ManagedCancelRecord,
   ManagedCapacityRecord,
   ManagedPlacementIntent,
+  ManagedPurgeRecord,
 } from "@pstdio/pocketcoder-runtime-contracts";
 import {
   bigint,
@@ -75,6 +76,8 @@ export function createManagedTables(
       // Close is persisted once; retries return the same receipt.
       close: jsonb("close").$type<ManagedCancelRecord>(),
       cancel: jsonb("cancel").$type<ManagedCancelRecord>(),
+      // Purge is persisted once after close; the row stays as a tombstone so the ID cannot return.
+      purge: jsonb("purge").$type<ManagedPurgeRecord>(),
       // The placement owner records the workspace it created before binding, so a restart reuses it.
       placement: jsonb("placement").$type<ManagedPlacementIntent>(),
       resumeRequestedAt: timestamptz("resume_requested_at"),
