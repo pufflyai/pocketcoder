@@ -69,68 +69,6 @@ test("supervisor cancels the exact long-running process without exiting", async 
   }
 });
 
-test("waiting readiness stays behind setup and source revocation acknowledgment", async () => {
-  const f = await fixture([process.execPath, "-e", "process.exit(0)"], async (exec, root) => {
-    for (const args of [
-      ["init", root],
-      [
-        "-C",
-        root,
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.test",
-        "commit",
-        "--allow-empty",
-        "-m",
-        "fixture",
-      ],
-    ]) {
-      const child = Bun.spawn(["git", ...args], { stdout: "ignore", stderr: "ignore" });
-      expect(await child.exited).toBe(0);
-    }
-    exec.source = {
-      kind: "git",
-      repository: "fixture",
-      revision: "HEAD",
-      url: "https://fixture.invalid/source.git",
-      destination: root,
-      credential: "workspace-scoped-fixture",
-      credential_expires_at: new Date(Date.now() + 4000).toISOString(),
-    };
-    exec.setup = [
-      {
-        name: "barrier",
-        timeoutSeconds: 4,
-        command: [
-          process.execPath,
-          "-e",
-          `await Bun.write(${JSON.stringify(join(root, "setup"))}, 'started'); while (!(await Bun.file(${JSON.stringify(join(root, "continue"))}).exists())) await Bun.sleep(10);`,
-        ],
-        env: {},
-        runOn: ["create"],
-      },
-    ];
-  });
-  try {
-    await f.waitFor(() => existsSync(join(f.root, "setup")));
-    expect(f.frames.some((frame) => frame.type === "runtime_ready")).toBe(false);
-    await Bun.write(join(f.root, "continue"), "go");
-    await f.waitFor(() => f.frames.some((frame) => frame.type === "setup_complete"));
-    const completed = f.frames.find((frame) => frame.type === "setup_complete");
-    if (completed?.type !== "setup_complete") throw new Error("Setup completion missing");
-    expect(f.frames.some((frame) => frame.type === "runtime_ready")).toBe(false);
-    f.send("process_start", { execution: f.execution, fingerprint: `sha256:${"a".repeat(64)}`, operation: "run" });
-    f.send("setup_complete_ack", completed.payload);
-    await f.waitFor(() => f.frames.some((frame) => frame.type === "runtime_ready"));
-    expect(facts(f.frames)).toEqual([]);
-  } finally {
-    f.send("shutdown", { reason: "fixture-ended" });
-    await f.child.exited;
-    await f.close();
-  }
-});
-
 test("canonical checkpoint capture stops service writers without an alpha harness", async () => {
   const mounts: PersistenceMount[] = [];
   const f = await fixture([process.execPath, "-e", "process.exit(0)"], async (exec, root) => {

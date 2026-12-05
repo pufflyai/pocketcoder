@@ -1,6 +1,7 @@
 # Self-hosted E2B workspaces with Rivet Sandbox Agent
 
-Use `POCKETCODER_DRIVER=e2b` to run PocketCoder service templates on a private,
+Use `POCKETCODER_DRIVER=e2b` to run PocketCoder service templates and finite
+process templates, such as CI jobs, on a private,
 self-hosted E2B installation. PocketCoder keeps the template catalog, HTTP API,
 CLI, SDK, and conversation history. Rivet Sandbox Agent runs the coding agent
 and sends structured events to the PocketCoder session producer. The example
@@ -82,7 +83,8 @@ Both live in its `tiers`, `default_limits` and `project_limits` tables:
   build fails with `no space left on device`.
 - `max_length_hours` is 1. Each VM lives until its workspace's deadline
   (`lifecycle.timeouts.maxAge`), so raise it to at least the longest `maxAge`
-  in your templates. Otherwise E2B refuses the launch with
+  in your templates. A finite process template's VM lives `finalizationSeconds`
+  longer, so add that too. Otherwise E2B refuses the launch with
   `Timeout cannot be greater than 1 hours`, and the workspace fails with
   `launch_failed`.
 
@@ -100,6 +102,8 @@ Both live in its `tiers`, `default_limits` and `project_limits` tables:
 | `POCKETCODER_INPUT_STORAGE` | Canonical input storage plus a bounded, controller-local projection directory |
 | `POCKETCODER_WORKLOAD_LIMITS` | The deployment's limits for v1 workloads |
 | `POCKETCODER_TEMPLATE_DIR` | The directory containing the rendered template |
+| `POCKETCODER_STORAGE_BACKEND` | `disabled`, or `filesystem` to run [CI jobs](#ci-jobs) |
+| `POCKETCODER_WORKSPACE_DATA_DIR`, `POCKETCODER_CHECKPOINT_DIR` | Two separate controller folders, required with `filesystem` |
 
 Use the existing [input storage configuration](input-storage.md). On E2B, the
 projection directory is local to the controller. The driver checks the VM's
@@ -188,11 +192,74 @@ credential. It also checks that another tenant gets 404, that the preview ends
 with a short-lived opening key (401) and that it closes when its VM is lost
 (409).
 
+## CI jobs
+
+A finite process template runs one command per workspace and reports its exit
+code. Each path in an operation's `outputRoots` is an output folder. The job
+writes its results there, and they stay readable as exports after the VM is
+gone. See [workload templates](templates.md), [finite exports](finite-exports.md)
+and the [finite process fixture](../examples/workloads/finite-process.json).
+
+Set `POCKETCODER_STORAGE_BACKEND=filesystem` on the controller. The Helm chart
+does this for `driver: e2b` and keeps the folders on its data volume. With
+`disabled`, a finite process launch fails with
+`workspace.persistence_not_enabled`.
+
+How the outputs leave the VM:
+
+1. At launch, each output folder is an empty folder inside the VM, mounted into
+   the workload container. Nothing on the controller is mounted into the VM.
+2. When the job ends, is canceled or reaches its deadline, the controller stops
+   the workload container, giving it `terminateGrace` to exit. Then it copies
+   the output folders into its own storage and removes the VM.
+3. The controller publishes the copied files as the job's exports, as on Docker
+   and Kubernetes.
+
+At launch, the controller marks each output folder as not yet copied, and a
+finished copy clears the mark. If the VM is gone before a copy finished, the
+mark stays and the export reports `outputs_lost` instead of an empty, complete
+result. A copy that finished earlier always wins over a later stop that finds no
+VM.
+
+The job's files are untrusted. The copy takes only regular files and folders.
+Links, devices, pipes and hard-linked files are left out, and the export reports
+`unsafe_file`. Files past the template's `exportBytes` or `exportFiles` are left
+out, and the export reports `export_limit`. The copy never follows a link, and
+it writes only inside the workspace's own storage folder. The controller keeps
+that folder in its own database, so it never trusts a path from the VM. A
+restarted controller copies the outputs the same way.
+
+The VM lives until the workspace deadline plus `finalizationSeconds`. This gives
+the controller time to copy the outputs of a job that reached its deadline.
+
+The image needs a `workload.json` that declares a `pocketcoder.process/v1`
+adapter, as `packages/server/src/testing/finite-image-fixture.ts` shows. A job
+then runs like this with the low-level executions API:
+
+```sh
+# Start a workspace from a finite process template and wait until it is ready.
+pcd workspaces create --template ci-job --wait
+# Read its runtime, then POST its acceptance to /v1/workspaces/{id}/executions.
+# GET /v1/workspaces/{id}/executions/{request_id} reports the exit code, and its
+# `collection` lists the exports: GET /v1/workspaces/{id}/exports/{object_id}/content.
+```
+
+`bun run example:e2e:e2b-ci-job --image <Rivet image@sha256:...> --registry
+<registry>` checks this on a live installation. It builds a small CI image
+(Bun, Git and the supervisor), then runs four jobs at once, each in its own VM:
+one passes, one exits with code 3, one runs past a 90-second deadline and one is
+canceled. It checks each exit code and that each job's report is still readable
+after its VM is gone.
+
 ## Limits
 
-This driver supports fresh service workspaces and immutable input files.
-Workspace checkpoints, private image pulls, source checkout, warm pools and
-finite process templates are not supported yet. Managed sessions save only their
+This driver supports fresh service workspaces, finite process templates and
+immutable input files. A workspace can start from a private Git revision; see
+[private source setup](private-source.md#versioned-v1-templates). Its checkout
+lives in a folder inside the VM. Workspace checkpoints, private image pulls,
+warm pools and mounted secrets are not supported yet. If a VM is lost before the controller stops it, its
+output files are lost too. The export then has no files, reports
+`outputs_lost` and is `lost`, even when the job had already exited. Managed sessions save only their
 session directory; other files in the VM leave with it. A canceled turn gives Pi
 three seconds to stop its model call, then retires that conversation's agent
 process. The next turn starts a new process from the completed history.

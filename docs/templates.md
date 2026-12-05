@@ -15,6 +15,7 @@ Set `POCKETCODER_WORKLOAD_LIMITS` to a JSON object with the deployment's finite
 workload ceilings, and configure [immutable input storage](input-storage.md).
 Publication retains the complete canonical manifest. Startup checks the actual
 image, runtime, adapter, read-only input mount and incarnation before readiness.
+[E2B](e2b-rivet.md#ci-jobs) also runs `finite-process` workloads.
 Cloud-interactive publication remains closed. Kubernetes has
 no qualified canonical workload driver. Offline validation is not qualification.
 
@@ -145,6 +146,10 @@ Delivery is a workspace-scoped expiring file, bounded by both the slot lifetime
 and the workspace's actual remaining lifetime. This schema does not implement
 issuance or grants; the existing lease owner implements that later gate.
 
+`source` is optional. It names private Git repositories a workspace may start
+from, each with the setup issuer that leases its credential. See
+[private source setup](private-source.md#versioned-v1-templates).
+
 ## Choose a runtime: Rivet or E2B
 
 The controller's `POCKETCODER_DRIVER` picks where every workspace runs. Templates
@@ -170,7 +175,9 @@ the operations below.
 | Previews | no | yes |
 | Terminals and displays | no | not qualified |
 | Restricted outbound networking | no, refused at launch | yes |
-| Checkpoints, source checkout, finite processes | no | no |
+| Private source checkout | no | yes |
+| Finite processes (CI jobs) | no | yes |
+| Checkpoints | no | no |
 
 The template catalog shows the provider and the operations it lacks in each
 item's `provider` field. A request for one of them gets `409 operation.unsupported`

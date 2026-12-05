@@ -129,7 +129,10 @@ describe.skipIf(!helm)("Helm chart", () => {
       POCKETCODER_E2B_NAMESPACE: "pocketcoder-prod",
       POCKETCODER_E2B_API_KEY_FILE: "/etc/pocketcoder/e2b/team-api-key",
       POCKETCODER_WORKSPACE_SERVER_URL: "http://10.43.200.81:7081",
-      POCKETCODER_STORAGE_BACKEND: "disabled",
+      // CI job outputs wait on the data volume until the controller publishes them as exports.
+      POCKETCODER_STORAGE_BACKEND: "filesystem",
+      POCKETCODER_WORKSPACE_DATA_DIR: "/var/lib/pocketcoder/workspaces",
+      POCKETCODER_CHECKPOINT_DIR: "/var/lib/pocketcoder/checkpoints",
       POCKETCODER_SECRET_PROVIDER: "disabled",
       POCKETCODER_WORKLOAD_LIMITS: '{"deadlineSeconds":7200}',
       POCKETCODER_INPUT_STORAGE: '{"root":"/var/lib/pocketcoder/data/inputs"}',

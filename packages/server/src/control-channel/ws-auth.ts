@@ -166,6 +166,23 @@ export function agentConnectValidator(deps: WsDeps): MiddlewareHandler<AppEnv> {
   };
 }
 
+// Alpha and v1 templates share the controller's source policy, so both check out the same way.
+function sourceExecOf(row: WorkspaceRow, credential: string | null): ExecSpec["source"] {
+  const { source, persistence } = row.templateSnapshot.spec;
+  const repository = source && row.sourceDescriptor ? source.repositories[row.sourceDescriptor.repository] : undefined;
+  const mount = source && persistence.mounts.find(({ name }) => name === source.destinationMount);
+  if (!row.sourceDescriptor || !repository || !mount) return null;
+  return {
+    ...row.sourceDescriptor,
+    url: repository.url,
+    destination: mount.target,
+    max_bytes: mount.maxBytes,
+    max_files: mount.maxFiles,
+    credential,
+    credential_expires_at: null,
+  };
+}
+
 export function execSpecOf(row: WorkspaceRow, sourceCredential: string | null, restoreMode: RestoreMode): ExecSpec {
   if (row.runtimeRegistration?.template) {
     const exec = waitingExecSpec(
@@ -176,6 +193,7 @@ export function execSpecOf(row: WorkspaceRow, sourceCredential: string | null, r
     );
     return {
       ...exec,
+      source: sourceExecOf(row, sourceCredential),
       restore:
         row.restoredFromCheckpointId && row.originWorkspaceId
           ? {
@@ -188,10 +206,6 @@ export function execSpecOf(row: WorkspaceRow, sourceCredential: string | null, r
     };
   }
   const spec = row.templateSnapshot.spec;
-  const sourceSpec = spec.source;
-  const sourceRepository =
-    sourceSpec && row.sourceDescriptor ? sourceSpec.repositories[row.sourceDescriptor.repository] : undefined;
-  const sourceMount = sourceSpec && spec.persistence.mounts.find((mount) => mount.name === sourceSpec.destinationMount);
   const harness = spec.harness;
   if (!harness) throw new Error("Template has no supported runtime. Publish a native session template.");
   return {
@@ -224,18 +238,7 @@ export function execSpecOf(row: WorkspaceRow, sourceCredential: string | null, r
           }
         : { mode: "unrestricted" },
     launch_mode: row.launchMode,
-    source:
-      row.sourceDescriptor && sourceRepository && sourceMount
-        ? {
-            ...row.sourceDescriptor,
-            url: sourceRepository.url,
-            destination: sourceMount.target,
-            max_bytes: sourceMount.maxBytes,
-            max_files: sourceMount.maxFiles,
-            credential: sourceCredential,
-            credential_expires_at: null,
-          }
-        : null,
+    source: sourceExecOf(row, sourceCredential),
     restore:
       row.restoredFromCheckpointId && row.originWorkspaceId
         ? {
