@@ -1,5 +1,4 @@
-import { OpenAPIHono } from "@hono/zod-openapi";
-import { ApiError } from "@pstdio/pocketcoder-contracts";
+import type { OpenAPIHono } from "@hono/zod-openapi";
 import {
   type AdmissionLimits,
   type ExecutionDispatcher,
@@ -22,6 +21,8 @@ import { registerKeyRotationRoutes } from "./administration/key-rotation-routes"
 import { registerKeyRoutes } from "./administration/keys-routes";
 import { registerPrincipalRoutes } from "./administration/principals-routes";
 import { registerOperatorRecoveryRoutes } from "./administration/recovery-routes";
+import { attachLeases } from "./attach/attach-leases";
+import { registerAttachLeaseRoutes, registerAttachRoute } from "./attach/attach-routes";
 import { InputStorage, type InputStorageOptions } from "./attachments/input-storage";
 import { storedInputPurge, workspaceInputPurge } from "./attachments/purge-inputs";
 import { type ControlActivity, controlActivity } from "./control-channel/activity";
@@ -37,6 +38,7 @@ import { composeDisplays } from "./displays/displays";
 import { registerScreenshotRoutes } from "./displays/screenshot-routes";
 import { createScreenshots, type ScreenshotOptions, type Screenshots } from "./displays/screenshots";
 import { composeExecutionDispatcher, composeRecoveryArchives } from "./execution-runtime";
+import { createApiApp } from "./http/api-app";
 import { journalGate } from "./http/journal-gate";
 import { type AppEnv, errorHandler, machineAuth, requestId, requestLogging, requireScope } from "./http/middleware";
 import { accountPurgeGate } from "./maintenance/account-purge";
@@ -232,20 +234,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
 
   const { upgradeWebSocket, websocket } = createBunWebSocket<ServerWebSocket>();
 
-  const app = new OpenAPIHono<AppEnv>({
-    defaultHook: (result) => {
-      if (!result.success) {
-        const issue = result.error.issues[0];
-        if (issue?.path.some((segment) => String(segment).toLowerCase() === "idempotency-key")) {
-          throw new ApiError("validation.invalid", "Idempotency-Key header is required.");
-        }
-        throw new ApiError(
-          "validation.invalid",
-          issue ? `${issue.path.join(".") || "request"}: ${issue.message}` : "Invalid request.",
-        );
-      }
-    },
-  });
+  const app = createApiApp();
   app.onError(errorHandler(logger));
   const views = new ViewAdmission();
   const viewPolicy = new ViewPolicy(deps.publicViews);
@@ -304,6 +293,10 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     },
   });
 
+  // Authenticated by an attach lease, not a machine key.
+  const attach = attachLeases({ store, pepper });
+  registerAttachRoute(app, attach, driver);
+
   app.use("/v1/*", machineAuth(store, pepper));
   app.use("/v1/*", journalGate(store));
   if (deps.maintenance) app.use("/v1/*", maintenanceGate(deps.maintenance));
@@ -327,6 +320,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   registerExportRoutes(app, store, service);
   registerLifetimeRoute(app, store, service);
   registerWorkspaceRoutes({ app, store, service });
+  registerAttachLeaseRoutes(app, attach, service);
   previews.register(app);
   displays.register(app);
   registerScreenshotRoutes(app, { store, service, screenshots });

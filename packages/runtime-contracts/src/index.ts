@@ -19,6 +19,7 @@ export type {
   WorkspaceLaunch,
   WorkspaceSecretResolver,
   WorkspaceStorageDriver,
+  WorkspaceTools,
   WorkspaceTransferRuntime,
 } from "./drivers/driver";
 export { ProviderNotSubmittedError, SharedStorageUnavailableError } from "./drivers/driver";
