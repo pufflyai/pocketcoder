@@ -4,9 +4,7 @@ import { parseWorkloadTemplate, TemplateListItemSchema, TemplatePageSchema } fro
 import { loadConfig } from "../config/config";
 import { requireEgressImageForRestrictedTemplates } from "../lifecycle/lifecycle-resources";
 import { privateGitFixture } from "../testing/private-git-fixture";
-import { createTemplateMutationFixture } from "./template-mutation-fixture.test";
-
-const templateMutationFixture = createTemplateMutationFixture();
+import { templateMutationFixture } from "./template-mutation-fixture.test";
 
 test("Git recipes pin Rivet worker, package and resource declarations across versions", async () => {
   const { manifest } = parseWorkloadTemplate(
@@ -40,7 +38,7 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
   const git = await privateGitFixture("127.0.0.1", { "recipe.json": file("1.0.0", oldDigest, "256Mi") });
   git.authorize(() => true);
   try {
-    const f = await templateMutationFixture(
+    await using f = await templateMutationFixture(
       ["templates:read", "templates:write", "secrets:write"],
       ["*"],
       ["*"],
@@ -82,7 +80,7 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
       packages: [{ version: "2.0.0", digest: newDigest, commands: ["another-tool"] }],
     });
     await expect(requireEgressImageForRestrictedTemplates(f.store, loadConfig({}))).resolves.toBeUndefined();
-    const disabled = await templateMutationFixture(["templates:write"], ["*"], ["*"], undefined, {
+    await using disabled = await templateMutationFixture(["templates:write"], ["*"], ["*"], undefined, {
       repositories: [git.url],
     });
     const unavailable = await disabled.request("/v1/templates/validate", {
