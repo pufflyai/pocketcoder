@@ -1,6 +1,6 @@
 import {
   ApiError,
-  type RecipeProvider,
+  type E2bRecipeProvider,
   runtimeTemplateDefinition,
   type WorkloadTemplate,
 } from "@pstdio/pocketcoder-contracts";
@@ -11,7 +11,7 @@ export function e2bBuildTagPrefix(alias: string) {
   return `pc-build-${alias.slice(-20)}-`;
 }
 
-export async function selectE2bBuild(provider: RecipeProvider, connection: ConnectionOpts) {
+export async function selectE2bBuild(provider: E2bRecipeProvider, connection: ConnectionOpts) {
   const { id, build } = provider.artifact;
   const tags = await Template.getTags(id, connection);
   if (!tags.some(({ tag, buildId }) => tag === provider.build_tag && buildId === build))
@@ -52,7 +52,7 @@ export async function resolveE2bRecipeProvider(
   manifest: WorkloadTemplate,
   connection: ConnectionOpts,
   egressImage?: string | null,
-): Promise<RecipeProvider> {
+): Promise<E2bRecipeProvider> {
   const { policy } = runtimeTemplateDefinition(manifest);
   if (manifest.spec.profile !== "service" || policy.imagePullSecret || policy.persistence.mounts.length)
     throw new ApiError(
