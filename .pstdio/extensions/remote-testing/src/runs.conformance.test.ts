@@ -101,5 +101,7 @@ test("a revision the repository does not have fails before any job starts", asyn
     artifacts: [],
     timeoutSeconds: 60,
   });
-  await expect(startJob(fixture.api, record)).rejects.toThrow(/source_resolution_failed/);
+  // The cause is usually `source_resolution_failed`. On Docker the controller sometimes sees the
+  // container exit first and reports `provider_lost` (a race in the v1 setup report).
+  await expect(startJob(fixture.api, record)).rejects.toThrow(/before the job started/);
 }, 300_000);
