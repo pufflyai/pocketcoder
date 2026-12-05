@@ -1,7 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { issueMachineKey } from "@pstdio/pocketcoder-auth";
 import { ApiError } from "@pstdio/pocketcoder-contracts";
-import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
+import { createTestStore } from "@pstdio/pocketcoder-db/testing";
 import { FakeDriver, fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
 import { type AppEnv, errorHandler, machineAuth, requestId } from "../http/middleware";
 import { createStructuredLogger } from "../observability/observability";
@@ -9,17 +9,16 @@ import { workspaceProvider } from "../workspaces/provider-operations";
 import { registerCatalogRoutes } from "./catalog-routes";
 import type { GitRecipeOptions } from "./git-recipe";
 
-export function createTemplateMutationFixture() {
-  // Each test file owns its PostgreSQL pools and reset hooks.
-  const createStore = createTestStoreFactory();
-  return async function templateMutationFixture(
-    scopes = ["templates:write"],
-    names = ["fixture-echo"],
-    keyNames = names,
-    egressImage?: string,
-    gitRecipes?: GitRecipeOptions,
-  ) {
-    const store = await createStore();
+export async function templateMutationFixture(
+  scopes = ["templates:write"],
+  names = ["fixture-echo"],
+  keyNames = names,
+  egressImage?: string,
+  gitRecipes?: GitRecipeOptions,
+) {
+  const fixture = await createTestStore();
+  const { store } = fixture;
+  try {
     const principal = await store.createPrincipal("publisher", scopes, names);
     const key = issueMachineKey("template-test");
     await store.insertMachineKey({
@@ -49,6 +48,9 @@ export function createTemplateMutationFixture() {
       });
     const publish = (manifest: unknown = fixtureTemplateEcho().manifest) =>
       request("/v1/templates", { method: "POST", body: JSON.stringify({ manifest }) });
-    return { app, store, principal, key, request, publish };
-  };
+    return { app, store, principal, key, request, publish, [Symbol.asyncDispose]: fixture.dispose };
+  } catch (error) {
+    await fixture.dispose();
+    throw error;
+  }
 }
