@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { WSContext } from "hono/ws";
 import { leaseServiceFixture } from "../secrets/lease-service-fixture";
 import { credentialedProfile } from "../secrets/managed-lease-fixture";
-import { acknowledgeInstall, renewCredential } from "./credential-frames";
+import { acknowledgeInstall, confirmCredential, renewCredential } from "./credential-frames";
 import { Hub } from "./hub";
 import { SESSION_CREDENTIAL_LIMITS, sessionCredentials } from "./session-credentials";
 import { workspaceCredentialsFor } from "./workspace-credentials";
@@ -96,6 +96,28 @@ test("each bound session receives, renews and loses its own leases in its own fo
     await w.f.service.removed(w.f.workspace.id, first.sessionId);
     expect((await w.f.store.getWorkspaceLease(own.lease_id))?.state).toBe("revoked");
     expect(await w.f.issuer.resource(sibling.credential, second.sessionId)).toBe(200);
+  } finally {
+    await w.f.close();
+  }
+});
+
+test("a session stays ready across a confirmed renewal, without a second install or mint", async () => {
+  const w = await sharedWorkspace();
+  try {
+    const identity = await w.bound();
+    await w.owner.deliver(identity, w.f.workspace.id, 1);
+    w.confirm();
+    const first = w.installed()[0]?.[0];
+    if (!first) throw new Error("Missing session credential");
+    await renewCredential(w.deps, w.connection, { lease_id: first.lease_id, request_id: randomUUID() });
+    const renewed = w.frames.at(-1);
+    if (renewed?.type !== "credential_renewed") throw new Error("Missing renewal");
+    const leaseId = renewed.payload.credential.lease_id;
+    await confirmCredential(w.deps, w.connection, { previous_lease_id: first.lease_id, lease_id: leaseId });
+    const mints = w.f.issuer.controls.mintCalls;
+    expect(await w.owner.deliver(identity, w.f.workspace.id, 1)).toBe(true);
+    expect(w.installed()).toHaveLength(1);
+    expect(w.f.issuer.controls.mintCalls).toBe(mints);
   } finally {
     await w.f.close();
   }
