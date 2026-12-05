@@ -61,14 +61,27 @@ function renameLibrary() {
   return dlopen("libc.so.6", { renameat2: renameSpec });
 }
 let rename: ReturnType<typeof renameLibrary> | undefined;
-export function destinationRenameNoReplace(sourceParent: number, source: string, targetParent: number, target: string) {
+function destinationRename(
+  sourceParent: number,
+  source: string,
+  targetParent: number,
+  target: string,
+  exchange: boolean,
+) {
   rename ??= renameLibrary();
   const move = "renameatx_np" in rename.symbols ? rename.symbols.renameatx_np : rename.symbols.renameat2;
-  const flags = process.platform === "darwin" ? 4 : 1;
+  const exclusiveFlag = process.platform === "darwin" ? 4 : 1;
+  const flags = exchange ? 2 : exclusiveFlag;
   destinationResult(
     move(sourceParent, ptr(destinationName(source)), targetParent, ptr(destinationName(target)), flags),
-    "exclusive rename",
+    exchange ? "directory exchange" : "exclusive rename",
   );
+}
+export function destinationRenameNoReplace(sourceParent: number, source: string, targetParent: number, target: string) {
+  destinationRename(sourceParent, source, targetParent, target, false);
+}
+export function destinationRenameExchange(sourceParent: number, source: string, targetParent: number, target: string) {
+  destinationRename(sourceParent, source, targetParent, target, true);
 }
 export function destinationSymlink(parent: number, name: string, target: string) {
   if (target.includes("\0")) throw new Error("Unsafe checkpoint link target.");
