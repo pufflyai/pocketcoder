@@ -76,17 +76,19 @@ context_trimmed`.
 
 A producer that reports `recovery-points` works in one directory per session
 and saves it after each completed turn. Each request carries a one-use upload
-grant: a bearer token that names one recovery point and expires after an hour.
+grant for one recovery point. Upload and restore grants belong to the receiving
+runtime and expire when it ends or after an hour, whichever comes first.
 The controller checks every entry of the archive and keeps it in its data
 folder. The point becomes the session's recovery point in the same transaction
 that records the completed turn. A failed, canceled, interrupted or lost turn,
 or a failed upload, keeps the previous point.
 
-When a session's next request runs on other compute than the one that saved its
-newest point, the request also carries a one-use restore grant. The producer
-installs the point only when the session directory does not exist yet. Its
-history seed then ends at the restored turn, so the agent's memory matches its
-files. The controller keeps the two newest points of each session. It deletes
+When a session moves to other compute, the request carries a one-use restore
+grant. The producer verifies the archive before installing it into a missing
+or older session directory. The agent then gets history through the restored
+turn. If the producer can keep files from a later placement, it supplies the
+full completed history. An interrupted restore leaves the previous directory
+available. The controller keeps the two newest points of each session. It deletes
 older points, points whose turn never completed once their grant expires, and
 every point of a closed session.
 
