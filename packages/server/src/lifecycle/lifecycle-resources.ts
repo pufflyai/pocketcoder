@@ -11,6 +11,7 @@ import {
 } from "@pstdio/pocketcoder-db/off-node";
 import {
   DockerDriver,
+  E2bDriver,
   FileSecretResolver,
   FilesystemStorageDriver,
   KubernetesDriver,
@@ -95,6 +96,11 @@ export function createWorkspaceDriver(
     ...(config.egressImage ? { egressImage: config.egressImage } : {}),
     egressSigningKey: config.eventSigningKey,
   };
+  if (config.driverKind === "e2b") {
+    const inputs = dockerInputProjectionOptions(config);
+    if (!config.e2b || !inputs) throw new Error("E2B workspace driver is missing its deployment settings.");
+    return new E2bDriver({ ...config.e2b, ...egress, inputs });
+  }
   if (config.driverKind === "kubernetes") {
     if (config.inputStorage?.projection) throw new Error("Daemon-host input projection is supported by Docker only.");
     return new KubernetesDriver({
