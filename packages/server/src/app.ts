@@ -22,7 +22,7 @@ import { registerKeyRotationRoutes } from "./administration/key-rotation-routes"
 import { registerKeyRoutes } from "./administration/keys-routes";
 import { registerPrincipalRoutes } from "./administration/principals-routes";
 import { registerOperatorRecoveryRoutes } from "./administration/recovery-routes";
-import { InputStorage, type InputStorageOptions } from "./attachments/input-storage";
+import { createInputStorage, type InputStorage, type InputStorageOptions } from "./attachments/input-storage";
 import { type ControlActivity, controlActivity } from "./control-channel/activity";
 import { createAgentApp } from "./control-channel/agent-app";
 import { Hub } from "./control-channel/hub";
@@ -206,7 +206,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     deploymentDeadlineSeconds: deps.workloadLimits?.deadlineSeconds,
   });
   const screenshots = composeScreenshots(deps, hub, service);
-  const inputs = composeInputs(deps);
+  const inputs = createInputStorage(store.inputs, deps.inputStorageOptions);
   const producerStore = controlStore(store, deps.assertAccountAllowed);
   const liveTurns = new LiveTurns(producerStore);
   const recovery = composeRecoveryArchives(deps);
@@ -366,8 +366,4 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
 async function assertNoStoredInputs(store: Store, workspaceId: string) {
   if ((await store.inputs.list()).some((row) => row.reference.workspaceId === workspaceId && row.state !== "expired"))
     throw new Error("Canonical input storage is unavailable for purge.");
-}
-
-function composeInputs(deps: BuildDeps) {
-  if (deps.inputStorageOptions) return new InputStorage(deps.store.inputs, deps.inputStorageOptions);
 }
