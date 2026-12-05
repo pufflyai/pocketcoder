@@ -36,10 +36,16 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
   const git = await privateGitFixture("127.0.0.1", { "recipe.json": file("1.0.0", oldDigest, "256Mi") });
   git.authorize(() => true);
   try {
-    const f = await templateMutationFixture(["templates:read", "templates:write"], ["*"], ["*"], undefined, {
-      repositories: [git.url],
-      allowRivet: true,
-    });
+    const f = await templateMutationFixture(
+      ["templates:read", "templates:write", "secrets:write"],
+      ["*"],
+      ["*"],
+      undefined,
+      {
+        repositories: [git.url],
+        allowRivet: true,
+      },
+    );
     const source = { url: git.url, revision: git.commit, path: "recipe.json" };
     const send = (path: string, revision = source.revision) =>
       f.request(path, { method: "POST", body: JSON.stringify({ git: { ...source, revision } }) });
