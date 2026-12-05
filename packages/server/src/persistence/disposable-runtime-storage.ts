@@ -51,6 +51,7 @@ export async function prepareDisposableRuntimeStorage(
         mounts,
         uid,
         gid,
+        image: workspace.templateSnapshot.spec.image,
         retainForExtraction: finite,
       });
       await store.updateWorkspaceStorage(storage.id, { providerRef: allocated.ref, providerKind: shared.kind }, at);

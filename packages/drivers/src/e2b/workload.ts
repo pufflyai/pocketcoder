@@ -7,7 +7,7 @@ import { type EgressDriverOptions, egressConfig, workspaceInput } from "../egres
 import { overlaps } from "../filesystem/projection-paths";
 import type { SandboxCommand } from "./command";
 import { inputMount, VM_DATA, VM_INPUT } from "./inputs";
-import { e2bOutputs, vmMounts, vmOutput } from "./outputs";
+import { vmMounts, vmOutput } from "./outputs";
 
 export const WORKLOAD = "pocketcoder-workspace";
 const EGRESS = "pocketcoder-egress";
@@ -18,18 +18,14 @@ const PROFILES = new Set(["service", "finite-process"]);
 export function checkLaunch(launch: WorkspaceLaunch) {
   const { workspace, mounts, secrets, input } = launch;
   const { manifest, spec } = workspace.templateSnapshot;
-  if (
-    !manifest ||
-    !PROFILES.has(manifest.spec.profile) ||
-    workspace.sourceDescriptor ||
-    input.restore ||
-    spec.imagePullSecret
-  )
+  if (!manifest || !PROFILES.has(manifest.spec.profile) || input.restore || spec.imagePullSecret)
     throw new Error("E2B requires a service or finite process template with a public image and fresh storage.");
-  // Controller folders back only finite job outputs, which the driver copies back at stop.
-  const outputs = new Set(finiteOutputMounts(manifest.spec).map(({ name }) => name));
+  // Controller folders stand for VM folders only: finite job outputs, which the driver copies
+  // back at stop, and a source checkout, which the supervisor fetches in the VM and ends with it.
+  const folders = new Set(finiteOutputMounts(manifest.spec).map(({ name }) => name));
+  if (workspace.sourceDescriptor && spec.source) folders.add(spec.source.destinationMount);
   const unsupported = mounts.some(
-    ({ name, source }) => source.kind !== "tmpfs" && !(source.kind === "host-path" && outputs.has(name)),
+    ({ name, source }) => source.kind !== "tmpfs" && !(source.kind === "host-path" && folders.has(name)),
   );
   if (secrets.length || unsupported) throw new Error("E2B cannot use host mounts or mounted secrets.");
   const targets = [...mounts.map(({ target }) => target), ...spec.security.writableMemoryPaths];
@@ -66,8 +62,9 @@ export async function launchWorkload(
   await sandbox.files.write(inputFile, JSON.stringify(restricted ? workspaceInput(input) : input), { user: "root" });
   await run(["chmod", "0644", inputFile]);
   const { uid, gid } = spec.security;
-  for (const { name } of e2bOutputs(launch))
-    await run(["install", "-d", "-m", "0700", "-o", String(uid), "-g", String(gid), vmOutput(name)]);
+  for (const { name, source } of launch.mounts)
+    if (source.kind === "host-path")
+      await run(["install", "-d", "-m", "0700", "-o", String(uid), "-g", String(gid), vmOutput(name)]);
 
   // The VM template already holds the digest-pinned images, so launches never pull.
   if (restricted) {

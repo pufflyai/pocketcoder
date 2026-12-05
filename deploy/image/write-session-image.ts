@@ -31,7 +31,12 @@ const descriptor = {
     artifact: runtime,
     command: ["/usr/local/bin/bun", runtime, "supervise", "--launch-input", "/run/pocketcoder/input"],
     entrypoint: ["/usr/local/bin/docker-entrypoint.sh"],
-    capabilities: ["workspace-services", ...(mode === "pi" || mode === "rivet" ? ["explicit-publication"] : [])],
+    capabilities: [
+      "workspace-services",
+      ...(mode === "pi" || mode === "rivet" ? ["explicit-publication"] : []),
+      // The supervisor checks out a template's private source with the image's own Git.
+      ...(Bun.which("git") ? ["source-checkout"] : []),
+    ],
   },
   checkpoint: {
     artifact: "/opt/pocketcoder/quiesce.ts",

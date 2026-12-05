@@ -146,6 +146,10 @@ Delivery is a workspace-scoped expiring file, bounded by both the slot lifetime
 and the workspace's actual remaining lifetime. This schema does not implement
 issuance or grants; the existing lease owner implements that later gate.
 
+`source` is optional. It names private Git repositories a workspace may start
+from, each with the setup issuer that leases its credential. See
+[private source setup](private-source.md#versioned-v1-templates).
+
 ## Alpha runtime reference
 
 The rest of this page describes the existing `v1alpha1` runtime. It is not a
