@@ -307,7 +307,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const vault = controllerVault(store, deps);
   if (vault) registerSecretRoutes(app, vault);
   registerManagedSessionRoutes(app, { ...deps, store, executionDispatcher, inputs, previews, liveTurns, provider });
-  registerCatalogRoutes({ app, store, egressImage: deps.egressImage, provider, gitRecipes: deps.gitRecipes });
+  registerCatalogRoutes({ app, store, provider, egressImage: deps.egressImage, gitRecipes: deps.gitRecipes });
   registerPrincipalRoutes(app, store);
   registerKeyRoutes(app, store, pepper);
   registerKeyRotationRoutes(app, store, pepper);
