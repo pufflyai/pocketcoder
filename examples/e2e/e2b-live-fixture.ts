@@ -105,11 +105,17 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
     return template;
   }
 
-  async function rivetTemplate() {
+  async function rivetTemplate(customize?: (template: SessionTemplate) => void) {
     const template = await rivetManifest();
+    customize?.(template);
+    return e2bTemplate(template);
+  }
+
+  // Writes a template manifest into the controller's template folder and builds its E2B template.
+  async function e2bTemplate(template: { metadata: { name: string } }) {
     const directory = resolve(tempDir, "templates");
     await mkdir(directory, { recursive: true });
-    const path = resolve(directory, "rivet-pi.json");
+    const path = resolve(directory, `${template.metadata.name}.json`);
     await writeFile(path, JSON.stringify(template, null, 2));
     const build = await command(["bun", "run", "--cwd", "packages/drivers", "template:e2b", path], {
       env: { POCKETCODER_E2B_API_URL: apiUrl, POCKETCODER_E2B_API_KEY_FILE: keyFile },
@@ -203,7 +209,9 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       revoke = false,
       profile: Partial<managed.ProfileConfig> = {},
     ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile }),
+    image: image as string,
     rivetTemplate,
+    e2bTemplate,
     startController,
     managedClient,
     exec,
@@ -254,6 +262,7 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
   };
 }
 
+type SessionTemplate = Awaited<ReturnType<typeof imageSessionTemplate>>;
 type E2BConnection = { apiUrl: string; sandboxUrl: string; apiKey: string };
 
 // Everything a guest could keep a credential in: the VM's PocketCoder data, the workspace

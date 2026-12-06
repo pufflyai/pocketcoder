@@ -58,6 +58,11 @@ before any view content loads. The session ends within one hour, key expiry or
 the workspace deadline. Revoke, disable and grant loss close active streams;
 reconnect checks current authority.
 
+A preview carries ordinary HTTP and WebSocket traffic, such as a development
+server's reload socket, on every driver including E2B. It ends when the
+workspace ends; a replacement workspace needs a new preview. See
+[website previews on E2B](e2b-rivet.md#website-previews).
+
 Set `POCKETCODER_PUBLIC_VIEWS` to JSON on the controller, for example:
 
 ```json
