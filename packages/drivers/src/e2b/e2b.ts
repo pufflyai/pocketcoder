@@ -11,11 +11,13 @@ import { AuthenticationError, NotFoundError, Sandbox, SandboxError } from "e2b";
 import type { DockerInputProjectionOptions } from "../docker/docker-inputs";
 import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
+import { containerTools } from "../workloads/container-tools";
 import { workloadReference } from "../workloads/workload-reference";
-import { sandboxCommand } from "./command";
+import { sandboxCommand, vmShell } from "./command";
 import { stopJob } from "./engine";
 import { E2bInputs } from "./inputs";
 import { collectOutputs, type E2bOutput, e2bOutputs, markOutputsPending } from "./outputs";
+import { selectE2bBuild, verifyE2bBuild } from "./recipe-pin";
 import { e2bTemplate, e2bTemplateBuild } from "./template-recipe";
 import { checkLaunch, launchWorkload, WORKLOAD, workspaceNetwork } from "./workload";
 
@@ -66,7 +68,7 @@ export class E2bDriver implements WorkspaceDriver {
     // window, so the controller can stop the job and copy the outputs first.
     const limits = workspace.templateSnapshot.manifest?.spec.limits;
     const finalizationMs = outputs.length && limits ? limits.finalizationSeconds * 1000 : 0;
-    const sandbox = await Sandbox.create(`${template.templateId}:${template.buildId}`, {
+    const sandbox = await Sandbox.create(template.selector, {
       ...this.connection(),
       idempotencyKey: `${this.options.namespace}-${workspace.id}-${workspace.launchAttempts}`,
       lifecycle: { onTimeout: "kill" },
@@ -84,7 +86,11 @@ export class E2bDriver implements WorkspaceDriver {
       throw error;
     });
     try {
-      const container = await launchWorkload(sandbox, sandboxCommand(sandbox), launch, this.options);
+      if (template.buildTag) await verifyE2bBuild(sandbox, template.buildTag);
+      const container = await launchWorkload(sandbox, sandboxCommand(sandbox), launch, {
+        ...this.options,
+        egressImage: template.egressImage,
+      });
       return {
         kind: this.kind,
         id: sandbox.sandboxId,
@@ -209,6 +215,12 @@ export class E2bDriver implements WorkspaceDriver {
     await collectOutputs({ run, read }, outputs);
   }
 
+  // Runs in the workload container through this controller's own connection to the VM.
+  async workspaceTools(ref: ProviderRef) {
+    const container = typeof ref.container === "string" ? ref.container : WORKLOAD;
+    return containerTools(vmShell(await this.connect(ref)), container);
+  }
+
   async remove(ref: ProviderRef) {
     await this.stop(ref, 0);
   }
@@ -217,15 +229,23 @@ export class E2bDriver implements WorkspaceDriver {
     await this.inputs.purge(workspaceId);
   }
 
-  // Use the build ID to create the sandbox because the default tag can move after this lookup.
   private async builtTemplate({ workspace }: WorkspaceLaunch) {
-    const { alias } = e2bTemplate(workspace.templateSnapshot, this.options.egressImage);
+    const spec = workspace.templateSnapshot.spec;
+    const provider = spec.recipe?.provider;
+    if (provider) {
+      const { id: templateId, build: buildId } = provider.artifact;
+      const selector = await selectE2bBuild(provider, this.connection());
+      return { selector, templateId, buildId, buildTag: provider.build_tag, egressImage: provider.egress_image };
+    }
+    const egressImage = this.options.egressImage;
+    const { alias } = e2bTemplate(workspace.templateSnapshot, egressImage);
     const build = await e2bTemplateBuild(alias, this.connection());
     if (!build)
       throw new Error(
         `E2B template ${alias} is not built. Run \`bun run --cwd packages/drivers template:e2b <template.json>\` first.`,
       );
-    return build;
+    // Use the build ID to create the sandbox because the default tag can move after this lookup.
+    return { selector: `${build.templateId}:${build.buildId}`, ...build, egressImage, buildTag: undefined };
   }
 
   private async info(ref: ProviderRef) {
