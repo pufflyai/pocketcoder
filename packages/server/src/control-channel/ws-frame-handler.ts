@@ -139,7 +139,6 @@ export async function handleConnectedFrame(
       closeProtocol(ws, "already registered");
       return;
     case "heartbeat":
-      connection.lastHeartbeatAt = new Date();
       return;
     case "service_health":
       await handleServiceHealth(deps, frame);

@@ -5,6 +5,10 @@ import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
 import {
   type AgentFrame,
   type ExecSpec,
+  HEADER_PROTOCOL,
+  HEADER_RECONNECT,
+  HEADER_WORKSPACE,
+  PROTOCOL_VERSION,
   ProviderInputSchema,
   type ServerFrame,
   ServerFrameSchema,
@@ -34,6 +38,7 @@ export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDa
   let session: Awaited<ReturnType<typeof openSession>> | null = null;
   let exec: ExecSpec | null = null;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let reconnect: string | undefined;
   let stopped = false;
   let finish!: (reason: EndReason) => void;
   const ended = new Promise<EndReason>((resolve) => {
@@ -44,7 +49,10 @@ export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDa
     services: () => Object.keys(exec?.services ?? {}),
     onMessage: (message) => void handle(message),
     onRegistrationFailure: () => void stop("registration_failed"),
-    onDisconnect: () => void proxy.closeAll(),
+    onDisconnect: () => {
+      void proxy.closeAll();
+      void endIfRefused();
+    },
     isStopped: () => stopped,
   });
   const send = (type: AgentFrame["type"], payload: unknown) => connection.send(type, payload);
@@ -81,7 +89,10 @@ export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDa
     } catch {
       return stop("shutdown");
     }
-    if (frame.payload.reconnect_credential) connection.setReconnectCredential(frame.payload.reconnect_credential);
+    if (frame.payload.reconnect_credential) {
+      reconnect = frame.payload.reconnect_credential;
+      connection.setReconnectCredential(reconnect);
+    }
     exec ??= frame.payload.exec;
     session ??= await openSession(exec, { db, journal, workspace, send });
     heartbeat ??= setInterval(() => send("heartbeat", { child: "waiting" }), HEARTBEAT_MS);
@@ -114,6 +125,23 @@ export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDa
       case "shutdown":
         return stop("shutdown");
     }
+  }
+
+  // The socket cannot tell a refused reconnect from a network failure, so the connection retries
+  // forever. Asking over plain HTTP shows a refusal: the controller answers 401 only when it will
+  // never take this workspace back, for example after it ended the workspace or was restored from
+  // a backup older than it. An unreachable controller is not a refusal.
+  async function endIfRefused() {
+    if (!reconnect || stopped) return;
+    const url = `${input.server_url.replace(/\/$/, "")}/v1/agent/connect`;
+    const headers = {
+      [HEADER_PROTOCOL]: String(PROTOCOL_VERSION),
+      [HEADER_WORKSPACE]: input.workspace_id,
+      [HEADER_RECONNECT]: reconnect,
+    };
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(5000) }).catch(() => null);
+    await response?.body?.cancel();
+    if (response?.status === 401) await stop("registration_failed");
   }
 
   async function stop(reason: EndReason) {

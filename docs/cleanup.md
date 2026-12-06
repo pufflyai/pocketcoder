@@ -106,6 +106,13 @@ Opaque external IDs and request IDs remain identifiers; do not put content in th
 Managed sessions have their own purge, which purges every workspace the session
 used. See [managed session purge](managed-session-work.md#purge).
 
+On Rivet, a workspace purge destroys its actor and waits until the Engine lists
+it as gone. The Engine deletes the actor's storage (the producer journal and Pi's
+conversations) with it. The session's saved files are recovery archives on the
+controller and are deleted by the purge. Engine backups are outside the purge:
+they keep destroyed actors' storage until the operator deletes the backup. See
+[Rivet recovery, sleep and purge](rivet-engine.md#recovery-sleep-and-purge).
+
 Independent restored workspaces keep their own allocations. Consumers must list
 all pages from `client.workspaces.all()`, follow `origin_workspace_id` and
 `restored_from_checkpoint_id`, and purge every authorized generation recorded in
@@ -188,6 +195,11 @@ is never part of a backup.
 5. Completion moves the journal's writer claim to the restored folder, so the old folder cannot
    start again. Restart `pcd serve` to open service. If any step fails, recovery stays closed;
    fix the cause and run `pcd recovery complete` again.
+
+With PostgreSQL, a database restore followed by a normal start replays the journal the same way
+(see [restore a PostgreSQL database](deployment.md#restore-a-postgresql-database)). On Rivet, actors
+created after the backup are unknown to the restored controller. It refuses their reconnect, and
+they destroy themselves, so no actor stays behind.
 
 Consumers that keep their own deletion journal can still repeat purges after service opens with
 `client.recovery.purge(principalId, workspaceId, freshExecutionId)` and

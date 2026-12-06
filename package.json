@@ -124,7 +124,8 @@
     "example:e2e:e2b-recovery-points": "bun --no-env-file examples/e2e/e2b-recovery-points.ts",
     "example:e2e:e2b-session-purge": "bun --no-env-file examples/e2e/e2b-session-purge.ts",
     "example:e2e:e2b-tenants": "bun --no-env-file examples/e2e/e2b-tenants.ts",
-    "example:e2e:rivet-managed-sessions": "bun --no-env-file examples/e2e/rivet-managed-sessions.ts"
+    "example:e2e:rivet-managed-sessions": "bun --no-env-file examples/e2e/rivet-managed-sessions.ts",
+    "example:e2e:rivet-recovery": "bun --no-env-file examples/e2e/rivet-recovery.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.6",

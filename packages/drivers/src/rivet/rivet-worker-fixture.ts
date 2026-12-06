@@ -158,8 +158,8 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
       },
       adapters: {
         session: adapter(ECHO_COMMAND, CAPABILITIES, []),
-        // A conversation new to the workspace starts from the controller's history.
-        pi: adapter(PI_COMMAND, [...CAPABILITIES, "history-seed"], PI_ENVIRONMENT),
+        // A conversation new to the workspace starts from the controller's history and its last saved files.
+        pi: adapter(PI_COMMAND, [...CAPABILITIES, "history-seed", "recovery-points"], PI_ENVIRONMENT),
       },
     }),
   );
@@ -200,6 +200,10 @@ export async function startRivetWorker(engine: Awaited<ReturnType<typeof startRi
       await child.exited;
       child = spawn();
     },
+    // A worker cut off from the network: its connections go quiet but its actors keep their state.
+    // Resuming it brings back a stale writer from an older workspace generation.
+    pause: () => child.kill("SIGSTOP"),
+    resume: () => child.kill("SIGCONT"),
     async close() {
       // The Engine goes away with the test, so the worker need not drain its actors.
       child.kill("SIGKILL");
