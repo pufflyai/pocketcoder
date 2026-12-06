@@ -18,6 +18,7 @@
     "./release": "./src/administration/release.ts",
     "./monitoring": "./src/observability/controller-health.ts",
     "./principal-file": "./src/bootstrap/managed-principals/principal-file.ts",
+    "./testing/git": "./src/testing/private-git-fixture.ts",
     "./testing/service-image": "./src/testing/service-image-fixture.ts"
   },
   "scripts": {
@@ -36,6 +37,7 @@
     "@pstdio/pocketcoder-drivers": "workspace:*",
     "@pstdio/pocketcoder-runtime-core": "workspace:*",
     "hono": "^4.8.0",
+    "isomorphic-git": "1.45.1",
     "tldts-core": "7.4.18",
     "zod": "^4.0.0"
   },

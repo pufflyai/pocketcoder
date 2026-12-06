@@ -35,6 +35,13 @@ initialize deployment prerequisites.
 
 See the full [CLI reference](https://github.com/pufflyai/pocketcoder/blob/main/docs/cli.md).
 
+## Git recipes
+
+Use `pcd templates validate-git <url> <commit> <file.json>` to check a recipe
+against the controller. Use `pcd templates publish-git <url> <commit> <file.json>`
+to publish it, and `pcd templates list --json` to see its resolved revision.
+The commit must be a full Git commit ID. See the [recipe guide](../../docs/git-recipes.md).
+
 ## Managed sessions
 
 `pcd sessions` and `pcd profiles` use `POCKETCODER_URL` and `POCKETCODER_KEY` and print JSON.

@@ -5,6 +5,7 @@ import { NetworkPolicySchema } from "../network/network";
 import { LAUNCH_MODES, OutputDeclarationSchema, PersistenceSpecSchema } from "../persistence/persistence";
 import { PreviewsSchema } from "../previews/preview";
 import { SecretNameSchema } from "../secrets/secret";
+import { GitTemplateRecipeSchema } from "./git-recipe";
 import { isAbsolutePath, SECRET_REFERENCE_PREFIX } from "./template-constants";
 
 // Template manifests (`pocketcoder.dev/v1alpha1 Template`) are reviewed
@@ -151,6 +152,7 @@ export const CheckpointHookSchema = z.object({
 });
 
 export const RuntimeTemplatePolicySchema = z.object({
+  recipe: GitTemplateRecipeSchema.optional(),
   version: z.string().regex(SEMVER_RE),
   image: z.string().regex(IMAGE_DIGEST_RE, {
     message: "image must be digest-pinned (repo@sha256:<64 hex>)",
@@ -188,7 +190,7 @@ export const RuntimeTemplatePolicySchema = z.object({
 
 export type RuntimeTemplatePolicy = z.infer<typeof RuntimeTemplatePolicySchema>;
 
-export const TemplateSpecSchema = RuntimeTemplatePolicySchema.extend({
+export const TemplateSpecSchema = RuntimeTemplatePolicySchema.omit({ recipe: true }).extend({
   harness: HarnessSchema,
   services: z.record(z.string().regex(NAME_RE), ServiceSchema).default({}),
 });
