@@ -4,6 +4,12 @@ import { lstat, open, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExportExtraction } from "@pstdio/pocketcoder-runtime-core";
 
+// A runtime that copies outputs out of its own machine (E2B) marks each folder until the copy
+// is done. A marker that is still there means the outputs were lost with that machine.
+export function pendingOutput(path: string) {
+  return `${path}.pending`;
+}
+
 // Called only after provider stop proof. No workload code or writable aliases may
 // remain while the trusted storage owner walks this allocation.
 export async function readExportFiles(
@@ -48,7 +54,10 @@ export async function readExportFiles(
     files.push({ name, bytes: content });
     bytes += content.length;
   }
-  for (const mount of mounts) await walk(join(root, mount), mount);
+  for (const mount of mounts) {
+    if (await lstat(pendingOutput(join(root, mount))).catch(() => null)) errors.add("outputs_lost");
+    else await walk(join(root, mount), mount);
+  }
   return { files, errors: [...errors] };
 }
 

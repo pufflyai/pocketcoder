@@ -6,7 +6,8 @@ import type { ServerConfig } from "../config/config";
 import type { CheckpointTransferOptions } from "../persistence/checkpoint-runtime";
 
 export function checkpointTransferOptions(config: ServerConfig): CheckpointTransferOptions | undefined {
-  if (config.storageBackend === "disabled" || !config.checkpointDir) return;
+  // E2B VMs keep no checkpoints; their filesystem storage only holds finite job outputs.
+  if (config.storageBackend === "disabled" || !config.checkpointDir || config.driverKind === "e2b") return;
   mkdirSync(config.checkpointDir, { recursive: true, mode: 0o700 });
   const directory = realpathSync(config.checkpointDir);
   const limits = config.persistenceLimits;
