@@ -20,27 +20,27 @@ test("resolves and publishes an exact Git recipe and preserves it when a newer r
     }),
   });
   git.authorize(() => true);
-  let build = "old";
-  const f = await templateMutationFixture(
-    ["templates:read", "templates:write", "secrets:write"],
-    ["*"],
-    ["*"],
-    undefined,
-    {
-      repositories: [git.url],
-      resolveE2b: async () => ({
-        kind: "e2b",
-        build_tag: `pc-build-${"a".repeat(20)}-${"b".repeat(24)}`,
-        vm: { cpu_count: 2, memory_mib: 3072, disk_mib: 10240 },
-        base_image: `ubuntu@sha256:${"f".repeat(64)}`,
-        artifact: { kind: "e2b-template", id: "template", build },
-      }),
-    },
-  );
-  const source = { url: git.url, revision: git.commit, path: "recipe.json" };
-  const send = (path: string, value: typeof source) =>
-    f.request(path, { method: "POST", body: JSON.stringify({ git: value }) });
   try {
+    let build = "old";
+    await using f = await templateMutationFixture(
+      ["templates:read", "templates:write", "secrets:write"],
+      ["*"],
+      ["*"],
+      undefined,
+      {
+        repositories: [git.url],
+        resolveE2b: async () => ({
+          kind: "e2b",
+          build_tag: `pc-build-${"a".repeat(20)}-${"b".repeat(24)}`,
+          vm: { cpu_count: 2, memory_mib: 3072, disk_mib: 10240 },
+          base_image: `ubuntu@sha256:${"f".repeat(64)}`,
+          artifact: { kind: "e2b-template", id: "template", build },
+        }),
+      },
+    );
+    const source = { url: git.url, revision: git.commit, path: "recipe.json" };
+    const send = (path: string, value: typeof source) =>
+      f.request(path, { method: "POST", body: JSON.stringify({ git: value }) });
     const validation = await send("/v1/templates/validate", source);
     expect(validation.status).toBe(200);
     expect(await f.store.listTemplates(null)).toEqual([]);

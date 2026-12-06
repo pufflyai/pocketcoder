@@ -5,12 +5,19 @@ import type { WorkspaceProvider } from "../workspaces/provider-operations";
 export function recipeItem(recipe?: GitTemplateRecipe, manifest?: WorkloadTemplate | null) {
   if (!recipe || !manifest) return undefined;
   const { image, runtime, operations, resources } = manifest.spec;
+  const packages = Object.values(manifest.spec.packages ?? {}).map(({ name, version, digest, commands }) => ({
+    name,
+    version,
+    digest,
+    commands,
+  }));
   return {
     ...recipe,
     image,
     runtime,
     resources: { cpu: resources.cpu, memory: resources.memory },
     required_capabilities: [...new Set(Object.values(operations).flatMap((op) => op.requiredCapabilities))].sort(),
+    ...(packages.length ? { packages } : {}),
   };
 }
 

@@ -8,7 +8,7 @@ at a full Git commit and records the result under the manifest's name and versio
 
 ## Build and review the recipe
 
-Use the [default Pi recipe](../examples/recipes/e2b/default-pi/recipe.json)
+For E2B, use the [default Pi recipe](../examples/recipes/e2b/default-pi/recipe.json)
 with a published Pi image. Replace the example image and runtime and adapter
 digests with the values from the published image and its
 `/opt/pocketcoder/workload.json`. Set the gateway address and model, and bind
@@ -31,6 +31,18 @@ arguments, image layers and recipe files. Give Pi access to its gateway with
 an expiring runtime credential slot. E2B recipes use fresh storage and a
 digest-pinned image that the E2B builder can pull without a workspace secret.
 
+For Rivet, set `provider` to `rivet` and pin the worker image, runtime and
+adapter digests in the service manifest. Add each `.aospkg` in
+`manifest.spec.packages` with its exact version, SHA-256 digest and command list.
+agentOS installs only packages that match those pins. The catalog reports the
+package names, versions, digests and commands. The workspace reports the same
+recipe digest as its provider artifact.
+
+Rivet recipes use fresh agentOS storage with disk and compute capacity managed
+by the worker deployment. The controller records the manifest's CPU and memory
+declarations. Workspace mounts, source checkouts and private network rules are
+unsupported for standalone Rivet recipes.
+
 ## Publish from Git
 
 1. Set `POCKETCODER_TEMPLATE_GIT_REPOSITORIES` on the controller to a
@@ -40,13 +52,18 @@ digest-pinned image that the E2B builder can pull without a workspace secret.
    commit by ID. The controller accepts a JSON file up to 1 MiB from a shallow
    Git response up to 16 MiB.
 2. Commit the recipe and push the commit to that repository.
-3. Build from the reviewed checkout. Use the same E2B and egress image settings
-   as the controller. The E2B builder uses a pinned Ubuntu base and Docker
+3. For E2B, build from the reviewed checkout with the same E2B and egress image
+   settings as the controller. The E2B builder uses a pinned Ubuntu base and Docker
    release, loads the workload image, and tags the completed build. It reuses
    any ready build with the same base, build steps, images and VM size.
 
    ```sh
    bun run --cwd packages/drivers template:e2b /path/to/recipe.json
+   ```
+
+   Validate and publish on a controller configured for the recipe's provider.
+
+   ```sh
    pcd templates validate-git "$RECIPE_URL" "$RECIPE_COMMIT" recipe.json
    pcd templates publish-git "$RECIPE_URL" "$RECIPE_COMMIT" recipe.json
    pcd templates list --json
@@ -87,3 +104,13 @@ bun run example:e2e:e2b-git-recipes --image "$PI_IMAGE_AT_DIGEST" \
 The check compares the HTTP, SDK and CLI catalogs, then starts the older
 revision after publishing the newer one. It verifies both provider builds,
 the VM sizes, the container limits and the installed commands.
+
+On a Docker host, exercise two Git-published Rivet revisions with real agentOS
+packages and the installed client.
+
+```sh
+bun run example:e2e:rivet-cli-recipe --git-recipes
+```
+
+Add `--full` to run the separate concurrent chat and credential lifecycle checks
+against the Git-published recipes.

@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { ProviderArtifactSchema } from "../workspaces/provider-artifact";
-import { WorkloadCapabilitySchema, WorkloadImageSchema, WorkloadRuntimePinSchema } from "./workload-capabilities";
+import {
+  WorkloadCapabilitySchema,
+  WorkloadDigestSchema,
+  WorkloadImageSchema,
+  WorkloadRuntimePinSchema,
+} from "./workload-capabilities";
 
 export const GitTemplateSourceSchema = z.strictObject({
   url: z
@@ -28,7 +33,7 @@ export const GitTemplateSourceSchema = z.strictObject({
 });
 export type GitTemplateSource = z.infer<typeof GitTemplateSourceSchema>;
 
-export const RecipeProviderSchema = z.strictObject({
+const E2bRecipeProviderSchema = z.strictObject({
   kind: z.literal("e2b"),
   build_tag: z.string().regex(/^pc-build-[0-9a-f]{20}-[0-9a-f]{24}$/),
   vm: z.strictObject({
@@ -40,6 +45,15 @@ export const RecipeProviderSchema = z.strictObject({
   base_image: WorkloadImageSchema,
   egress_image: WorkloadImageSchema.optional(),
 });
+export type E2bRecipeProvider = z.infer<typeof E2bRecipeProviderSchema>;
+
+const RivetRecipeProviderSchema = z.strictObject({
+  kind: z.literal("rivet"),
+  artifact: ProviderArtifactSchema.extend({ kind: z.literal("rivet-recipe"), build: WorkloadDigestSchema }),
+});
+export type RivetRecipeProvider = z.infer<typeof RivetRecipeProviderSchema>;
+
+export const RecipeProviderSchema = z.discriminatedUnion("kind", [E2bRecipeProviderSchema, RivetRecipeProviderSchema]);
 export type RecipeProvider = z.infer<typeof RecipeProviderSchema>;
 
 export const GitTemplateRecipeSchema = z.strictObject({
@@ -53,4 +67,14 @@ export const GitTemplateRecipeItemSchema = GitTemplateRecipeSchema.extend({
   runtime: WorkloadRuntimePinSchema,
   required_capabilities: z.array(WorkloadCapabilitySchema),
   resources: z.strictObject({ cpu: z.string(), memory: z.string() }),
+  packages: z
+    .array(
+      z.strictObject({
+        name: z.string(),
+        version: z.string(),
+        digest: WorkloadDigestSchema,
+        commands: z.array(z.string()),
+      }),
+    )
+    .optional(),
 });

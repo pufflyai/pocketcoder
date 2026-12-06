@@ -9,7 +9,7 @@ import { fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
 import { templateMutationFixture } from "./template-mutation-fixture.test";
 
 test("HTTP publishing computes canonical digests and keeps versions immutable", async () => {
-  const f = await templateMutationFixture();
+  await using f = await templateMutationFixture();
   const original = fixtureTemplateEcho();
   const created = await f.publish();
   expect(created.status).toBe(201);
@@ -29,7 +29,7 @@ test("template mutations require write scope and intersect principal and key nam
     [["templates:write"], ["other"], ["other"], 403],
     [["admin"], ["other"], ["other"], 403],
   ] as const) {
-    const f = await templateMutationFixture([...scopes], [...names], [...keyNames]);
+    await using f = await templateMutationFixture([...scopes], [...names], [...keyNames]);
     expect((await f.publish()).status).toBe(status);
     expect((await f.request("/v1/templates/fixture-echo/1.0.0", { method: "DELETE" })).status).toBe(status);
     expect(await f.store.listTemplates(null)).toEqual([]);
@@ -37,7 +37,7 @@ test("template mutations require write scope and intersect principal and key nam
 });
 
 test("retirement preserves workspace snapshots and cannot reactivate the same version", async () => {
-  const f = await templateMutationFixture();
+  await using f = await templateMutationFixture();
   await f.publish();
   const parsed = fixtureTemplateEcho();
   const template = await f.store.getTemplate("fixture-echo");
@@ -69,7 +69,7 @@ test("retirement preserves workspace snapshots and cannot reactivate the same ve
 
 test("publish rechecks revoked keys and reduced name or scope grants after reading the body", async () => {
   for (const change of ["revoke", "names", "scopes"] as const) {
-    const f = await templateMutationFixture();
+    await using f = await templateMutationFixture();
     const reading = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const body = new ReadableStream<Uint8Array>(
@@ -102,7 +102,7 @@ test("publish rechecks revoked keys and reduced name or scope grants after readi
 });
 
 test("publish rejects malformed, invalid and oversized bodies without storing templates", async () => {
-  const f = await templateMutationFixture();
+  await using f = await templateMutationFixture();
   for (const body of [
     "{",
     JSON.stringify({ manifest: {} }),
@@ -119,7 +119,7 @@ test("publish rejects malformed, invalid and oversized bodies without storing te
 });
 
 test("SDK publishes and retires templates through a real HTTP listener", async () => {
-  const f = await templateMutationFixture();
+  await using f = await templateMutationFixture();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: f.app.fetch });
   try {
     const client = new PocketCoderClient({ baseUrl: server.url.toString(), apiKey: f.key.token });
@@ -132,7 +132,7 @@ test("SDK publishes and retires templates through a real HTTP listener", async (
 });
 
 test("SDK lists every authorized version across page boundaries", async () => {
-  const f = await templateMutationFixture(["templates:read", "templates:write"]);
+  await using f = await templateMutationFixture(["templates:read", "templates:write"]);
   const versions = [...Array.from({ length: 99 }, (_, index) => `1.0.0-${index}`), "1.0.0-a", "1.0.0-B"];
   for (const version of versions) {
     const response = await f.publish(fixtureTemplateEcho({ version }).manifest);
@@ -150,7 +150,7 @@ test("SDK lists every authorized version across page boundaries", async () => {
 });
 
 test("template cursor comparison matches sorting for mixed-case prerelease versions", async () => {
-  const f = await templateMutationFixture(["templates:read", "templates:write"]);
+  await using f = await templateMutationFixture(["templates:read", "templates:write"]);
   await f.publish(fixtureTemplateEcho({ version: "1.0.0-a" }).manifest);
   await f.publish(fixtureTemplateEcho({ version: "1.0.0-B" }).manifest);
   const first = await f.request("/v1/templates?limit=1");
@@ -165,7 +165,7 @@ test("template cursor comparison matches sorting for mixed-case prerelease versi
 });
 
 test("startup import preserves HTTP publications and cannot reactivate a retired version", async () => {
-  const f = await templateMutationFixture();
+  await using f = await templateMutationFixture();
   const directory = await mkdtemp(join(tmpdir(), "pc-template-import-"));
   try {
     await f.publish();
@@ -182,7 +182,7 @@ test("startup import preserves HTTP publications and cannot reactivate a retired
 });
 
 test("restricted publication succeeds when the controller has a pinned egress image", async () => {
-  const f = await templateMutationFixture(
+  await using f = await templateMutationFixture(
     ["templates:write"],
     ["*"],
     ["*"],
@@ -197,10 +197,12 @@ test("restricted publication succeeds when the controller has a pinned egress im
 test("binding registry authority to a published template requires secrets administration", async () => {
   const manifest = fixtureTemplateEcho().manifest;
   const privateImage = { ...manifest, spec: { ...manifest.spec, imagePullSecret: "secretRef:pull" } };
-  const publisher = await templateMutationFixture();
-  expect((await publisher.publish(privateImage)).status).toBe(403);
-  expect(await publisher.store.listTemplates(null)).toEqual([]);
-  const operator = await templateMutationFixture(["templates:write", "secrets:write"]);
+  {
+    await using publisher = await templateMutationFixture();
+    expect((await publisher.publish(privateImage)).status).toBe(403);
+    expect(await publisher.store.listTemplates(null)).toEqual([]);
+  }
+  await using operator = await templateMutationFixture(["templates:write", "secrets:write"]);
   expect((await operator.publish(privateImage)).status).toBe(201);
   expect((await operator.store.getTemplate("fixture-echo"))?.spec.imagePullSecret).toBe("secretRef:pull");
 });
@@ -223,15 +225,17 @@ test("binding a source issuer requires secrets administration", async () => {
       },
     },
   };
-  const publisher = await templateMutationFixture();
-  expect((await publisher.publish(privateSource)).status).toBe(403);
-  expect(await publisher.store.listTemplates(null)).toEqual([]);
-  const operator = await templateMutationFixture(["templates:write", "secrets:write"]);
+  {
+    await using publisher = await templateMutationFixture();
+    expect((await publisher.publish(privateSource)).status).toBe(403);
+    expect(await publisher.store.listTemplates(null)).toEqual([]);
+  }
+  await using operator = await templateMutationFixture(["templates:write", "secrets:write"]);
   expect((await operator.publish(privateSource)).status).toBe(201);
 });
 
 test("finite-process manifests publish and import with their exact canonical identity", async () => {
-  const f = await templateMutationFixture(["templates:write"], ["*"], ["*"], `egress@sha256:${"a".repeat(64)}`);
+  await using f = await templateMutationFixture(["templates:write"], ["*"], ["*"], `egress@sha256:${"a".repeat(64)}`);
   const path = join(import.meta.dir, "../../../../examples/workloads/finite-process.json");
   const manifest = await Bun.file(path).json();
   expect((await f.publish(manifest)).status).toBe(201);
@@ -245,7 +249,7 @@ test("finite-process manifests publish and import with their exact canonical ide
 });
 
 test("publishes an authored service workload without changing its immutable format", async () => {
-  const f = await templateMutationFixture(["templates:write"], ["*"], ["*"]);
+  await using f = await templateMutationFixture(["templates:write"], ["*"], ["*"]);
   const manifest = await Bun.file(join(import.meta.dir, "../../../../examples/workloads/finite-process.json")).json();
   manifest.spec.profile = "service";
   manifest.spec.operations.run.outputRoots = [];
