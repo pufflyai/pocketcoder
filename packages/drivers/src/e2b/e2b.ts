@@ -11,9 +11,8 @@ import { AuthenticationError, NotFoundError, Sandbox, SandboxError } from "e2b";
 import type { DockerInputProjectionOptions } from "../docker/docker-inputs";
 import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
-import { containerTools } from "../workloads/container-tools";
 import { workloadReference } from "../workloads/workload-reference";
-import { sandboxCommand, vmShell } from "./command";
+import { sandboxCommand } from "./command";
 import { stopJob } from "./engine";
 import { E2bInputs } from "./inputs";
 import { collectOutputs, type E2bOutput, e2bOutputs, markOutputsPending } from "./outputs";
@@ -213,12 +212,6 @@ export class E2bDriver implements WorkspaceDriver {
     await stopJob(run, { container, engine: ref.engine === true }, graceSeconds);
     const read = (path: string) => sandbox.files.read(path, { format: "bytes", user: "root" });
     await collectOutputs({ run, read }, outputs);
-  }
-
-  // Runs in the workload container through this controller's own connection to the VM.
-  async workspaceTools(ref: ProviderRef) {
-    const container = typeof ref.container === "string" ? ref.container : WORKLOAD;
-    return containerTools(vmShell(await this.connect(ref)), container);
   }
 
   async remove(ref: ProviderRef) {
