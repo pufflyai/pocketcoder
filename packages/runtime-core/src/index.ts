@@ -1,4 +1,5 @@
 export type {
+  AttachLeaseRow,
   InputBackingRef,
   InputByteWriter,
   InputClaim,
@@ -16,6 +17,7 @@ export type {
   ManagedStopResult,
   PublishedInputProjection,
   ReadStorageCapacity,
+  SessionTargetRow,
   StoredInput,
   WorkspaceLeasePurpose,
   WorkspaceLeaseRow,
@@ -110,6 +112,7 @@ export {
   type WorkspaceStoragePatch,
   type WorkspaceStorageRow,
   type WorkspaceStore,
+  type WorkspaceTools,
   type WorkspaceTransferRuntime,
 } from "./driver";
 export { issuePrincipalKey, keyResource } from "./keys/key-administration";

@@ -11,6 +11,7 @@ import {
 } from "@pstdio/pocketcoder-db/off-node";
 import {
   DockerDriver,
+  dockerStorageReclaim,
   E2bDriver,
   FileSecretResolver,
   FilesystemStorageDriver,
@@ -141,6 +142,7 @@ export function createStorageDriver(config: ServerConfig) {
     return new FilesystemStorageDriver({
       workspaceRoot: config.workspaceDataDir as string,
       checkpointRoot: config.checkpointDir as string,
+      ...(config.driverKind === "docker" ? { reclaim: dockerStorageReclaim() } : {}),
     });
   }
   return undefined;

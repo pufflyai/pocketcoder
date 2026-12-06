@@ -471,5 +471,17 @@
     "folderMillis": 1796342086000,
     "hash": "7c982771d69e7c7e752c8665a3bc3fc89ed2d8a0cc90bf9565644988479baca4",
     "name": "20261203235446_absent_freak"
+  },
+  {
+    "sql": [
+      "CREATE TABLE \"attach_leases\" (\n\t\"id\" uuid PRIMARY KEY,\n\t\"workspace_id\" uuid NOT NULL,\n\t\"incarnation_id\" text NOT NULL,\n\t\"principal_id\" uuid NOT NULL,\n\t\"key_id\" uuid NOT NULL,\n\t\"session\" text NOT NULL,\n\t\"root\" text NOT NULL,\n\t\"secret_digest\" bytea NOT NULL,\n\t\"created_at\" timestamp with time zone NOT NULL,\n\t\"expires_at\" timestamp with time zone NOT NULL,\n\t\"revoked_at\" timestamp with time zone\n);\n",
+      "\nCREATE TABLE \"managed_session_targets\" (\n\t\"principal_id\" uuid,\n\t\"session_id\" uuid,\n\t\"controller\" text NOT NULL,\n\t\"workspace_id\" uuid NOT NULL,\n\t\"incarnation_id\" text NOT NULL,\n\t\"root\" text NOT NULL,\n\t\"lease_id\" uuid NOT NULL,\n\t\"lease\" text NOT NULL,\n\t\"expires_at\" timestamp with time zone NOT NULL,\n\t\"attached_at\" timestamp with time zone NOT NULL,\n\tCONSTRAINT \"managed_session_targets_pkey\" PRIMARY KEY(\"principal_id\",\"session_id\")\n);\n",
+      "\nCREATE INDEX \"attach_leases_workspace\" ON \"attach_leases\" (\"workspace_id\");",
+      "\nALTER TABLE \"managed_session_targets\" ADD CONSTRAINT \"managed_session_targets_principal_id_principals_id_fkey\" FOREIGN KEY (\"principal_id\") REFERENCES \"principals\"(\"id\");"
+    ],
+    "bps": true,
+    "folderMillis": 1796438864000,
+    "hash": "8b9ff1fa790832e596498c2911587b0e367308447edf08ed5d3549a2ba87a474",
+    "name": "20261205024744_serious_sunfire"
   }
 ]

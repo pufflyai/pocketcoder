@@ -11,9 +11,11 @@ import { AuthenticationError, NotFoundError, Sandbox, SandboxError } from "e2b";
 import type { DockerInputProjectionOptions } from "../docker/docker-inputs";
 import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
+import { containerTools } from "../workloads/container-tools";
 import { workloadReference } from "../workloads/workload-reference";
-import { sandboxCommand } from "./command";
+import { sandboxCommand, vmShell } from "./command";
 import { E2bInputs } from "./inputs";
+import { collectOutputs, type E2bOutput, e2bOutputs, markOutputsPending } from "./outputs";
 import { selectE2bBuild, verifyE2bBuild } from "./recipe-pin";
 import { e2bTemplate, e2bTemplateBuild } from "./template-recipe";
 import { checkLaunch, launchWorkload, WORKLOAD, workspaceNetwork } from "./workload";
@@ -37,6 +39,7 @@ const BUILD = "pocketcoder-template-build";
 export class E2bDriver implements WorkspaceDriver {
   readonly kind = "e2b";
   private readonly inputs: E2bInputs;
+  private readonly stops = new Map<string, Promise<void>>();
 
   constructor(private readonly options: E2bDriverOptions) {
     this.inputs = new E2bInputs(options.inputs);
@@ -50,20 +53,26 @@ export class E2bDriver implements WorkspaceDriver {
   async create(launch: WorkspaceLaunch) {
     const { workspace } = launch;
     const timeoutMs = workspace.deadlineAt.getTime() - Date.now();
+    const outputs = e2bOutputs(launch);
     let template: Awaited<ReturnType<E2bDriver["builtTemplate"]>>;
     try {
       checkLaunch(launch);
       if (timeoutMs <= 0) throw new Error("Workspace deadline has passed.");
       template = await this.builtTemplate(launch);
+      await markOutputsPending(outputs);
     } catch (error) {
       throw new ProviderNotSubmittedError(error);
     }
+    // E2B kills the VM at its timeout. A VM with job outputs lives through the finalization
+    // window, so the controller can stop the job and copy the outputs first.
+    const limits = workspace.templateSnapshot.manifest?.spec.limits;
+    const finalizationMs = outputs.length && limits ? limits.finalizationSeconds * 1000 : 0;
     const sandbox = await Sandbox.create(template.selector, {
       ...this.connection(),
       idempotencyKey: `${this.options.namespace}-${workspace.id}-${workspace.launchAttempts}`,
       lifecycle: { onTimeout: "kill" },
       network: workspaceNetwork(launch),
-      timeoutMs,
+      timeoutMs: timeoutMs + finalizationMs,
       metadata: {
         [SCOPE]: this.options.namespace,
         [WORKSPACE]: workspace.id,
@@ -87,6 +96,7 @@ export class E2bDriver implements WorkspaceDriver {
         ...workloadReference(workspace),
         container,
         inputProjectionId: workspace.id,
+        outputs,
         artifact: { kind: "e2b-template", id: template.templateId, build: template.buildId },
       };
     } catch (error) {
@@ -175,12 +185,42 @@ export class E2bDriver implements WorkspaceDriver {
     await this.inputs.release(sandboxCommand(await this.connect(ref)), ref, manifestId);
   }
 
-  async stop(ref: ProviderRef) {
-    if (await this.info(ref)) await Sandbox.kill(ref.id, this.connection());
+  // The scheduler finalizes a slow termination again while the first stop may still copy
+  // outputs. A second stop joins the first, which ends with the VM removed.
+  stop(ref: ProviderRef, graceSeconds: number) {
+    let stop = this.stops.get(ref.id);
+    if (!stop) {
+      stop = this.stopOnce(ref, graceSeconds).finally(() => this.stops.delete(ref.id));
+      this.stops.set(ref.id, stop);
+    }
+    return stop;
+  }
+
+  private async stopOnce(ref: ProviderRef, graceSeconds: number) {
+    if (!(await this.info(ref))) return;
+    const outputs = (ref.outputs ?? []) as E2bOutput[];
+    if (outputs.length) await this.collectOutputs(ref, outputs, graceSeconds);
+    await Sandbox.kill(ref.id, this.connection());
+  }
+
+  // Stops the job first, so the copy sees its final files and no job process changes them.
+  private async collectOutputs(ref: ProviderRef, outputs: E2bOutput[], graceSeconds: number) {
+    const sandbox = await this.connect(ref);
+    const run = sandboxCommand(sandbox);
+    const container = typeof ref.container === "string" ? ref.container : WORKLOAD;
+    await run(["docker", "stop", "--time", String(graceSeconds), container], (graceSeconds + 30) * 1000);
+    const read = (path: string) => sandbox.files.read(path, { format: "bytes", user: "root" });
+    await collectOutputs({ run, read }, outputs);
+  }
+
+  // Runs in the workload container through this controller's own connection to the VM.
+  async workspaceTools(ref: ProviderRef) {
+    const container = typeof ref.container === "string" ? ref.container : WORKLOAD;
+    return containerTools(vmShell(await this.connect(ref)), container);
   }
 
   async remove(ref: ProviderRef) {
-    await this.stop(ref);
+    await this.stop(ref, 0);
   }
 
   async purgeInput(workspaceId: string) {

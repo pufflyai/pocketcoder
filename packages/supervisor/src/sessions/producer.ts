@@ -17,6 +17,8 @@ import {
   RecoveryRestoreGrantSchema,
   type RecoveryUploadGrant,
   RecoveryUploadGrantSchema,
+  type SessionTargetGrant,
+  SessionTargetGrantSchema,
   type WorkloadAcceptance,
   type WorkloadExecutionReference,
   WorkloadExecutionReferenceSchema,
@@ -39,6 +41,8 @@ export interface SessionRun {
   // Held in memory only: these one-use capabilities never reach the journal.
   recovery?: RecoveryUploadGrant;
   restore?: RecoveryRestoreGrant;
+  // The workspace on another controller this session's tools work in for this turn.
+  target?: SessionTargetGrant;
   emit(key: string, role: ConversationMessageInput["role"], parts: ConversationPart[], fact?: ConversationFact): void;
 }
 export type RecoveryPointReceipt = { id: string; archiveDigest: string };
@@ -73,6 +77,7 @@ export class SessionProducer {
     publicationPolicy?: unknown;
     recovery?: unknown;
     restore?: unknown;
+    target?: unknown;
   }) {
     const { acceptance, identity, execution, requestInputs, message } = parseSessionRequest(raw);
     const key = this.key(execution);
@@ -110,6 +115,7 @@ export class SessionProducer {
       publicationPolicy: policy,
       ...(raw.recovery ? { recovery: RecoveryUploadGrantSchema.parse(raw.recovery) } : {}),
       ...(raw.restore ? { restore: RecoveryRestoreGrantSchema.parse(raw.restore) } : {}),
+      ...(raw.target ? { target: SessionTargetGrantSchema.parse(raw.target) } : {}),
       ...(policy && publication
         ? {
             publishFile: (selection: PublicationSelection) => {

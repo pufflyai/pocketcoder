@@ -119,6 +119,20 @@ export interface WorkspaceDriver {
   list(): Promise<DiscoveredProvider[]>;
   listWarm(): Promise<DiscoveredWarmProvider[]>;
   cleanupWarmInput?(runtimeId: string): Promise<void>;
+  // File and shell access to a running workload, for agents attached from another controller.
+  // It runs with the workload's own user and environment and never hands out a provider credential.
+  workspaceTools?(ref: ProviderRef): Promise<WorkspaceTools>;
+}
+
+export interface WorkspaceTools {
+  exec(input: {
+    command: string;
+    cwd: string;
+    env?: Record<string, string>;
+    timeoutMs: number;
+  }): Promise<{ exitCode: number | null; timedOut: boolean; stdout: string; stderr: string }>;
+  read(path: string): Promise<Uint8Array>;
+  write(path: string, content: Uint8Array): Promise<void>;
 }
 
 // Runtime mount refs are internal driver-neutral capabilities. Docker consumes
@@ -176,6 +190,8 @@ export interface StorageAllocation {
   mounts: PersistenceMount[];
   uid: number;
   gid: number;
+  // The workload image. Its user owns what the workload writes, so a cleanup helper can run it.
+  image?: string;
 }
 
 export interface AllocatedStorage {

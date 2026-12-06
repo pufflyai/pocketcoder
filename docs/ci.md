@@ -102,3 +102,40 @@ when a required check remains blocked, and link evidence in its **Fix** and
 **Downsides** sections. Full qualification uses the `full-ci` label so workflow
 changes can be tested before merging. Never hide a failure with retries, skips,
 smaller workloads, or wider timeouts.
+
+## Run your own CI jobs in E2B VMs
+
+PocketCoder can also run a consumer's CI job, each in its own E2B VM. A
+`finite-process` template holds the job's image and command, and its
+`outputRoots` name the folders whose files you want back, such as test reports.
+The job's exit code and those files stay readable after the VM is removed. See
+[CI jobs on E2B](e2b-rivet.md#ci-jobs) for the controller settings and the API
+flow.
+
+A minimal job operation:
+
+```json
+"adapters": {
+  "main": { "kind": "process", "digest": "sha256:<adapter>", "protocol": "pocketcoder.process/v1",
+            "command": ["sh", "-c", "bun test --reporter=junit --reporter-outfile=/outputs/junit.xml"] }
+},
+"operations": {
+  "run": { "adapter": "main", "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+           "requiredCapabilities": [], "outputRoots": ["/outputs"] }
+}
+```
+
+Tested on a live E2B installation with `bun run example:e2e:e2b-ci-job`: four
+jobs at once, one VM each. A passing job reports exit code 0 and a failing job
+keeps its own exit code (3). A canceled job and a job past its 90-second
+deadline are stopped with `SIGTERM` and report no exit code. Every job's report
+is readable after its VM is gone, and no VM is left behind.
+
+Limits: the template's `exportBytes` and `exportFiles` bound the files you get
+back. Only regular files and folders come back.
+
+To test a private repository, add a `source` to the template and create each
+workspace with the revision to test. The supervisor checks it out before the job
+can start, and the Git credential is revoked first, so the job's own code never
+sees it. See [private source setup](private-source.md#versioned-v1-templates).
+Tested live with `bun run example:e2e:e2b-source`.

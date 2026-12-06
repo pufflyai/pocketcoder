@@ -1,3 +1,4 @@
+export * from "./attach/attach";
 export {
   ATTACHMENT_CHUNK_BYTES,
   ATTACHMENT_FAILURE_CODES,

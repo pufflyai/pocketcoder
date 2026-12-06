@@ -106,3 +106,15 @@ test.each(["command", "cwd", "environment", "code-root"])(
     expect(() => qualifyAdapters(spec, descriptor, [])).toThrow();
   },
 );
+
+test("a source template needs an image whose supervisor can check out sources", () => {
+  const { spec, descriptor } = fixture();
+  spec.source = {
+    kind: "git",
+    destinationMount: "worktree",
+    repositories: { app: { url: "https://git.example.test/app.git", credentialPolicy: "git-setup" } },
+  };
+  expect(() => qualifyAdapters(spec, descriptor, [])).toThrow("source-checkout");
+  descriptor.runtime.capabilities = ["source-checkout"];
+  expect(qualifyAdapters(spec, descriptor, []).main).toBeDefined();
+});

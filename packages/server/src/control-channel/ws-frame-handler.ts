@@ -30,7 +30,20 @@ async function handleServiceHealth(deps: WsDeps, frame: ServiceHealthFrame): Pro
 async function handleProcessState(deps: WsDeps, frame: ProcessStateFrame): Promise<void> {
   const row = await deps.store.getWorkspace(frame.workspace_id);
   if (!row || isTerminal(row.state) || row.state === "preserving") return;
-  if (row.runtimeRegistration) return;
+  // A v1 runtime reports only a failed setup this way. Its runtime is gone soon after, and a sweep
+  // then sees a lost provider. So record the cause before the slow provider stop, not after it
+  // as `fail` does. The `shutdown` sent after that record tells the supervisor it may exit.
+  if (row.runtimeRegistration) {
+    const step = frame.payload.phase === "exited" ? frame.payload.setup_step : undefined;
+    if (step)
+      await deps.scheduler.beginTermination(
+        row,
+        "failed",
+        step.startsWith("source") ? "source_resolution_failed" : "setup_failed",
+        new Date(),
+      );
+    return;
+  }
   if (frame.payload.phase === "running") {
     await maybeMarkReady(deps, row, row.health, row.networkState);
     return;

@@ -74,6 +74,7 @@ export async function sessionResponse(producer: SessionProducer, request: Reques
             publicationPolicy: z.unknown().optional(),
             recovery: z.unknown().optional(),
             restore: z.unknown().optional(),
+            target: z.unknown().optional(),
           })
           .parse(body),
       ),

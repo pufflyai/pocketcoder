@@ -1,5 +1,6 @@
 export type {
   AcceptedInputManifest,
+  AttachLease,
   BrowserAction,
   CheckpointResource,
   CheckpointState,
@@ -13,6 +14,7 @@ export type {
   ExportObjectReference,
   InputObjectReference,
   InstalledWorkload,
+  IssuedAttachLease,
   KeyIssueRequest,
   KeyIssueResponse,
   KeyListResponse,
@@ -32,6 +34,8 @@ export type {
   SecretPutRequest,
   SecretResource,
   ServerTerminalMessage,
+  SessionTarget,
+  SessionTargetView,
   StorageState,
   TerminalSession,
   ViewSessionOptions,
@@ -54,6 +58,7 @@ export type {
 export { managed, sessionTemplate } from "@pstdio/pocketcoder-contracts";
 export { PocketCoderClient } from "./client";
 export { AdministrationApi } from "./resources/admin/admin";
+export { AttachLeasesApi, SessionTargetsApi } from "./resources/attach/attach";
 export {
   type AttachmentDescriptor,
   AttachmentsApi,

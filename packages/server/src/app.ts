@@ -1,5 +1,4 @@
-import { OpenAPIHono } from "@hono/zod-openapi";
-import { ApiError } from "@pstdio/pocketcoder-contracts";
+import type { OpenAPIHono } from "@hono/zod-openapi";
 import {
   type AdmissionLimits,
   type ExecutionDispatcher,
@@ -22,6 +21,7 @@ import { registerKeyRotationRoutes } from "./administration/key-rotation-routes"
 import { registerKeyRoutes } from "./administration/keys-routes";
 import { registerPrincipalRoutes } from "./administration/principals-routes";
 import { registerOperatorRecoveryRoutes } from "./administration/recovery-routes";
+import { composeAttach } from "./attach/compose";
 import { createInputStorage, type InputStorage, type InputStorageOptions } from "./attachments/input-storage";
 import { storedInputPurge, workspaceInputPurge } from "./attachments/purge-inputs";
 import { type ControlActivity, controlActivity } from "./control-channel/activity";
@@ -37,6 +37,7 @@ import { composeDisplays } from "./displays/displays";
 import { registerScreenshotRoutes } from "./displays/screenshot-routes";
 import { createScreenshots, type ScreenshotOptions, type Screenshots } from "./displays/screenshots";
 import { composeExecutionDispatcher, composeRecoveryArchives } from "./execution-runtime";
+import { createApiApp } from "./http/api-app";
 import { journalGate } from "./http/journal-gate";
 import { type AppEnv, errorHandler, machineAuth, requestId, requestLogging, requireScope } from "./http/middleware";
 import { accountPurgeGate } from "./maintenance/account-purge";
@@ -95,6 +96,8 @@ export interface BuildDeps extends ManagedSessionDeps {
   limits: AdmissionLimits;
   workloadLimits?: SchedulerDeps["workloadLimits"];
   workspaceServerUrl: string;
+  // Controllers whose workspaces sessions may attach to, by name.
+  attachTargets?: Record<string, string>;
   // Where managed sessions' recovery archives are kept.
   recoveryDir?: string;
   instanceId?: string;
@@ -214,7 +217,8 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const producerStore = controlStore(store, deps.assertAccountAllowed);
   const liveTurns = new LiveTurns(producerStore);
   const recovery = composeRecoveryArchives(deps);
-  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery);
+  const attach = composeAttach(deps, service);
+  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery, attach.targets);
   const persistence = new PersistenceService({
     drainExecutions: (id) => executionDispatcher.drain(id),
     purgeInputs: workspaceInputPurge(store, inputs),
@@ -234,20 +238,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
 
   const { upgradeWebSocket, websocket } = createBunWebSocket<ServerWebSocket>();
 
-  const app = new OpenAPIHono<AppEnv>({
-    defaultHook: (result) => {
-      if (!result.success) {
-        const issue = result.error.issues[0];
-        if (issue?.path.some((segment) => String(segment).toLowerCase() === "idempotency-key")) {
-          throw new ApiError("validation.invalid", "Idempotency-Key header is required.");
-        }
-        throw new ApiError(
-          "validation.invalid",
-          issue ? `${issue.path.join(".") || "request"}: ${issue.message}` : "Invalid request.",
-        );
-      }
-    },
-  });
+  const app = createApiApp();
   app.onError(errorHandler(logger));
   const views = new ViewAdmission();
   const viewPolicy = new ViewPolicy(deps.publicViews);
@@ -291,6 +282,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     eventSigningKey: deps.eventSigningKey ?? pepper,
     logger,
     upgradeWebSocket,
+    targets: attach.registerAgent,
   });
   app.all("/v1/agent/*", (c) => c.notFound());
   app.all("/v1/internal/*", (c) => c.notFound());
@@ -305,6 +297,8 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
       description: "MIT-licensed control plane for coding agents in isolated workspaces.",
     },
   });
+
+  attach.registerHolder(app);
 
   app.use("/v1/*", machineAuth(store, pepper));
   app.use("/v1/*", journalGate(store));
@@ -329,6 +323,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   registerExportRoutes(app, store, service);
   registerLifetimeRoute(app, store, service);
   registerWorkspaceRoutes({ app, store, service });
+  attach.register(app);
   previews.register(app);
   displays.register(app);
   registerScreenshotRoutes(app, { store, service, screenshots });
