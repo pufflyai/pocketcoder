@@ -13,6 +13,7 @@ import { DockerWorkloads } from "../docker/docker-workloads";
 import type { EgressDriverOptions } from "../egress/egress";
 import { workloadReference } from "../workloads/workload-reference";
 import { sandboxCommand } from "./command";
+import { stopJob } from "./engine";
 import { E2bInputs } from "./inputs";
 import { collectOutputs, type E2bOutput, e2bOutputs, markOutputsPending } from "./outputs";
 import { selectE2bBuild, verifyE2bBuild } from "./recipe-pin";
@@ -96,6 +97,7 @@ export class E2bDriver implements WorkspaceDriver {
         container,
         inputProjectionId: workspace.id,
         outputs,
+        ...(workspace.templateSnapshot.manifest?.spec.containerEngine ? { engine: true } : {}),
         artifact: { kind: "e2b-template", id: template.templateId, build: template.buildId },
       };
     } catch (error) {
@@ -202,12 +204,12 @@ export class E2bDriver implements WorkspaceDriver {
     await Sandbox.kill(ref.id, this.connection());
   }
 
-  // Stops the job first, so the copy sees its final files and no job process changes them.
+  // Stops the job and its engine first, so the copy sees the final files and nothing changes them.
   private async collectOutputs(ref: ProviderRef, outputs: E2bOutput[], graceSeconds: number) {
     const sandbox = await this.connect(ref);
     const run = sandboxCommand(sandbox);
     const container = typeof ref.container === "string" ? ref.container : WORKLOAD;
-    await run(["docker", "stop", "--time", String(graceSeconds), container], (graceSeconds + 30) * 1000);
+    await stopJob(run, { container, engine: ref.engine === true }, graceSeconds);
     const read = (path: string) => sandbox.files.read(path, { format: "bytes", user: "root" });
     await collectOutputs({ run, read }, outputs);
   }
@@ -229,7 +231,7 @@ export class E2bDriver implements WorkspaceDriver {
       return { selector, templateId, buildId, buildTag: provider.build_tag, egressImage: provider.egress_image };
     }
     const egressImage = this.options.egressImage;
-    const { alias } = e2bTemplate(spec, egressImage);
+    const { alias } = e2bTemplate(workspace.templateSnapshot, egressImage);
     const build = await e2bTemplateBuild(alias, this.connection());
     if (!build)
       throw new Error(

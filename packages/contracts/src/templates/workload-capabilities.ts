@@ -28,6 +28,8 @@ export const WORKLOAD_CAPABILITIES = [
   "recovery-points",
   // The image has Git, and its supervisor checks out a template's source before services start.
   "source-checkout",
+  // The image has the Docker CLI and Compose plugin, so a job can use the container engine its template asks for.
+  "docker-client",
 ] as const;
 export const WorkloadCapabilitySchema = z.enum(WORKLOAD_CAPABILITIES);
 export type WorkloadCapability = z.infer<typeof WorkloadCapabilitySchema>;

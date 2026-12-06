@@ -43,6 +43,15 @@ function validateProfile(spec: Spec, issue: Issue) {
   }
 }
 
+// The engine can make the job root in its VM, where the in-VM egress companion would no longer hold.
+function validateContainerEngine(spec: Spec, issue: Issue) {
+  if (!spec.containerEngine) return;
+  if (spec.profile !== "finite-process")
+    issue(["containerEngine"], "a container engine requires the finite-process profile");
+  if (spec.network.mode !== "unrestricted")
+    issue(["containerEngine"], "a container engine requires unrestricted networking");
+}
+
 function validateSecurity(spec: Spec, issue: Issue) {
   if (!spec.security.readOnlyRoot || !spec.security.dropCapabilities.includes("ALL")) {
     issue(["security"], "workload profiles require a read-only root and all capabilities dropped");
@@ -185,6 +194,7 @@ export function validateWorkloadTemplate(manifest: WorkloadTemplate, ctx: z.Refi
   )
     issue(["lifecycle", "timeouts"], "Lifecycle timeouts exceed the workload limits.");
   validateProfile(spec, issue);
+  validateContainerEngine(spec, issue);
   validateSecurity(spec, issue);
   validateAdapters(spec, issue);
   validateProcessEnvironment(spec, issue);

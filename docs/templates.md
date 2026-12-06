@@ -153,6 +153,21 @@ issuance or grants; the existing lease owner implements that later gate.
 from, each with the setup issuer that leases its credential. See
 [private source setup](private-source.md#versioned-v1-templates).
 
+`containerEngine` is optional. A `finite-process` template with unrestricted
+networking can ask for its own Docker engine, for CI jobs whose tests start
+containers:
+
+```json
+"containerEngine": { "memory": "4Gi" }
+```
+
+`memory` is the engine's limit, beside `resources.memory`. The engine shares
+the VM disk with the job; the deployment sets its size. The image must declare the
+`docker-client` runtime capability: it ships the Docker CLI and Compose plugin.
+Only the E2B driver runs the engine; Docker and Kubernetes refuse the launch. See
+[a container engine for CI jobs](e2b-rivet.md#a-container-engine-for-ci-jobs)
+and [the security boundary](security.md#container-engines-for-ci-jobs).
+
 ## Alpha runtime reference
 
 The rest of this page describes the existing `v1alpha1` runtime. It is not a

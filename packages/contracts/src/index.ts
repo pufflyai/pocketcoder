@@ -268,6 +268,7 @@ export {
 } from "./templates/template-render";
 export * from "./templates/workload-admission";
 export * from "./templates/workload-capabilities";
+export * from "./templates/workload-container-engine";
 export * from "./templates/workload-format";
 export * from "./templates/workload-input-schema";
 export * from "./templates/workload-policy";

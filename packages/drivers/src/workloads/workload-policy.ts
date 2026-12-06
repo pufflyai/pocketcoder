@@ -105,6 +105,10 @@ export function qualifyAdapters(
   }
   if (spec.source && !descriptor.runtime.capabilities?.includes("source-checkout"))
     throw new Error("The installed image cannot check out the template's source: it does not declare source-checkout.");
+  if (spec.containerEngine && !descriptor.runtime.capabilities?.includes("docker-client"))
+    throw new Error(
+      "The installed image cannot use the template's container engine: it does not declare docker-client.",
+    );
   const bound = new Set(Object.values(spec.adapters).map((adapter) => adapter.service));
   if (
     Object.keys(spec.services).some((name) => !bound.has(name)) &&

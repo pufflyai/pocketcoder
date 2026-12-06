@@ -166,13 +166,24 @@ Tested on the GCE E2B test cluster from a separate Prompt Studio 0.50.1 client:
 - A small repository: pass (exit 0), fail (exit 4) with its report kept, run time limit
   (`timed_out`, exit 124), cancel (`canceled`, partial report kept). A reconnect after
   teardown returned the same failure, log digest and artifact digests. No VM was left.
-- Prompt Studio's own app end-to-end suite (`bun run test:e2e -- --runner app`, Chromium) did
-  not pass there. The cluster caps a VM at 4 GiB of memory (the orchestrator's hugepage
-  limit), so the job gets 3 GiB. With 3 GiB, install and build hit the memory limit and the
-  suite's web server is not ready within its 120 s limit. The same image with the same
-  hardening and 7 GiB on Docker started the server and ran the tests. Cancel and artifact
-  collection worked for these runs.
-- Not tested: arm64, macOS, Windows, and suites that need Docker inside the job (the E2B
-  driver gives the job no container engine).
+- Prompt Studio's own suites (revision `b67b9319`), with 4 vCPU and 12 GiB VMs (job 8 GiB,
+  container engine 3 GiB):
+  - A failing app E2E run (`--runner app --file .../startup.p1.spec.ts` on a branch that
+    breaks one check) failed for that check in about 9 minutes. A reconnect after teardown
+    returned the same result and all 35 artifacts (Playwright report, screenshot, trace).
+  - A cancel during the run reported `canceled` (exit 143) within 8 seconds.
+  - A Docker-dependent group (`pglite-container-lock.p1.integration.ts`: Docker Compose, bind
+    mounts, `docker kill`, volumes) passed with the job's own container engine in 73 seconds.
+  - The full P1 app suite (88 tests, one worker) ran 71 tests in 41 minutes, then one test hit
+    its 20-second timeout while deleting the projects earlier tests left. The job was at its
+    8 GiB memory limit for most of the run. With 6 vCPU and a 10 GiB job the same test failed
+    the same way after 71 passed (38 minutes), so it is not a memory or CPU limit.
+- Browser suites need a UTF-8 locale. The CI images set `LANG=C.UTF-8`; without it,
+  Chromium names a download `download` instead of `résumé.html`.
+- Size the controller's input storage (`POCKETCODER_INPUT_STORAGE`) for kept job outputs: one
+  job's outputs count against the workspace limit, and all of a client's kept outputs against
+  the principal and instance limits. A job whose outputs do not fit loses all of them
+  (`storage_capacity_exhausted`).
+- Not tested: arm64, macOS and Windows.
 - Use the `chromium` CI image base (`examples/e2e/e2b-ci-image.ts`) for browser suites.
   Playwright's own image (3.6 GB) stalls the E2B template build VM while it is pulled.
