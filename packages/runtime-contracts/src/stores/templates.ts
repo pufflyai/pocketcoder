@@ -1,4 +1,9 @@
-import type { RuntimeTemplatePolicy, TemplateManifest, WorkloadTemplate } from "@pstdio/pocketcoder-contracts";
+import type {
+  GitTemplateRecipe,
+  RuntimeTemplatePolicy,
+  TemplateManifest,
+  WorkloadTemplate,
+} from "@pstdio/pocketcoder-contracts";
 
 export const TEMPLATE_STATUSES = ["active", "available", "retired"] as const;
 
@@ -38,6 +43,7 @@ export interface TemplateStore {
   publishTemplate(
     actorKeyId: string,
     manifest: TemplateManifest | WorkloadTemplate,
+    recipe?: GitTemplateRecipe,
   ): Promise<{ row: TemplateRow; created: boolean }>;
   retireTemplate(actorKeyId: string, name: string, version: string): Promise<TemplateRow>;
   upsertTemplate(input: TemplateUpsert): Promise<UpsertResult>;

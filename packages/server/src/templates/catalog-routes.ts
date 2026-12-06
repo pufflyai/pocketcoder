@@ -10,6 +10,7 @@ import { type AppEnv, requireScope } from "../http/middleware";
 import { decodeStringCursor, encodeCursor } from "../http/pagination";
 import { COMMON_ERROR_RESPONSES } from "../http/shared-routes";
 import { templateAuthorized } from "../workspaces/service";
+import type { GitRecipeOptions } from "./git-recipe";
 import { safeTemplateItem } from "./template-item";
 import { registerTemplateMutations } from "./template-mutations";
 
@@ -17,12 +18,14 @@ export function registerCatalogRoutes({
   app,
   store,
   egressImage,
+  gitRecipes,
 }: {
   app: OpenAPIHono<AppEnv>;
   store: Store;
   egressImage?: string | null;
+  gitRecipes?: GitRecipeOptions;
 }) {
-  registerTemplateMutations(app, store, egressImage);
+  registerTemplateMutations(app, store, egressImage, gitRecipes);
   app.openapi(
     createRoute({
       method: "get",
