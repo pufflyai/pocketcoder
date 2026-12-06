@@ -42,6 +42,7 @@ export interface ServerConfig extends Partial<SessionConfig> {
   eventSinkUrl: string | null;
   egressImage: string | null;
   templateDir: string | null;
+  templateGitRepositories?: string[];
   driverKind: "docker" | "kubernetes" | "e2b";
   e2b?: ReturnType<typeof e2bConfig>;
   // Directory for workspace provider input files. When the server itself
@@ -337,6 +338,7 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
     eventSinkUrl: httpUrlEnv(env, "POCKETCODER_EVENT_SINK_URL", null),
     egressImage,
     templateDir: env.POCKETCODER_TEMPLATE_DIR ?? null,
+    templateGitRepositories: env.POCKETCODER_TEMPLATE_GIT_REPOSITORIES?.split(",").map((url) => url.trim()),
     driverKind,
     inputDir: env.POCKETCODER_INPUT_DIR ?? null,
     ...storage,

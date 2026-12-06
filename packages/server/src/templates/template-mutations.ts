@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   ApiError,
   ErrorEnvelopeSchema,
+  GitTemplateRequestSchema,
   runtimeTemplateDefinition,
   TemplateListItemSchema,
   TemplatePublishRequestSchema,
@@ -11,32 +12,40 @@ import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import { bodyLimit } from "hono/body-limit";
 import { type AppEnv, requireScope } from "../http/middleware";
 import { COMMON_ERROR_RESPONSES } from "../http/shared-routes";
-import { safeTemplateItem } from "./template-item";
+import { type GitRecipeOptions, resolveGitRecipe } from "./git-recipe";
+import { recipeItem, safeTemplateItem } from "./template-item";
 
-export function registerTemplateMutations(app: OpenAPIHono<AppEnv>, store: Store, egressImage?: string | null) {
-  app.use("/v1/templates", async (c, next) => {
-    if (c.req.method === "POST") return requireScope("templates:write")(c, next);
-    await next();
-  });
-  app.use(
-    "/v1/templates",
-    bodyLimit({
-      maxSize: 1_048_576,
-      onError: () => {
-        throw new ApiError("request.body_too_large", "Template request exceeds 1048576 bytes.");
-      },
-    }),
-  );
-  app.use("/v1/templates", async (c, next) => {
-    if (c.req.method === "POST") {
-      try {
-        await c.req.json();
-      } catch {
-        throw new ApiError("validation.invalid", "Template request must be valid JSON.");
+export function registerTemplateMutations(
+  app: OpenAPIHono<AppEnv>,
+  store: Store,
+  egressImage?: string | null,
+  gitRecipes?: GitRecipeOptions,
+) {
+  for (const path of ["/v1/templates", "/v1/templates/validate"]) {
+    app.use(path, async (c, next) => {
+      if (c.req.method === "POST") return requireScope("templates:write")(c, next);
+      await next();
+    });
+    app.use(
+      path,
+      bodyLimit({
+        maxSize: 1_048_576,
+        onError: () => {
+          throw new ApiError("request.body_too_large", "Template request exceeds 1048576 bytes.");
+        },
+      }),
+    );
+    app.use(path, async (c, next) => {
+      if (c.req.method === "POST") {
+        try {
+          await c.req.json();
+        } catch {
+          throw new ApiError("validation.invalid", "Template request must be valid JSON.");
+        }
       }
-    }
-    await next();
-  });
+      await next();
+    });
+  }
   const content = { "application/json": { schema: TemplateListItemSchema } };
   const errors = {
     ...COMMON_ERROR_RESPONSES,
@@ -64,13 +73,50 @@ export function registerTemplateMutations(app: OpenAPIHono<AppEnv>, store: Store
       },
     }),
     async (c) => {
-      const { manifest } = c.req.valid("json");
-      const definition = runtimeTemplateDefinition(manifest);
+      const request = c.req.valid("json");
+      if ("git" in request) {
+        const { manifest, recipe } = await resolveGitRecipe(store, c.get("principal"), request.git, gitRecipes);
+        const result = await store.publishTemplate(c.get("keyId"), manifest, recipe);
+        return c.json(safeTemplateItem(result.row), result.created ? 201 : 200);
+      }
+      const definition = runtimeTemplateDefinition(request.manifest);
       if (definition.policy.network.mode === "restricted" && !egressImage) {
         throw new ApiError("validation.invalid", "Restricted templates require a configured POCKETCODER_EGRESS_IMAGE.");
       }
-      const result = await store.publishTemplate(c.get("keyId"), manifest);
+      const result = await store.publishTemplate(c.get("keyId"), request.manifest);
       return c.json(safeTemplateItem(result.row), result.created ? 201 : 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/v1/templates/validate",
+      operationId: "validateGitTemplate",
+      tags: ["Templates"],
+      middleware: [requireScope("templates:write")] as const,
+      request: { body: { required: true, content: { "application/json": { schema: GitTemplateRequestSchema } } } },
+      responses: {
+        200: {
+          description: "Resolved Git recipe without publishing it",
+          content: { "application/json": { schema: TemplateListItemSchema.omit({ status: true }) } },
+        },
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { git } = c.req.valid("json");
+      const { manifest, recipe } = await resolveGitRecipe(store, c.get("principal"), git, gitRecipes);
+      const { digest } = runtimeTemplateDefinition(manifest);
+      return c.json(
+        {
+          name: manifest.metadata.name,
+          version: manifest.spec.version,
+          digest,
+          description: manifest.metadata.description,
+          recipe: recipeItem(recipe, manifest),
+        },
+        200,
+      );
     },
   );
   app.openapi(

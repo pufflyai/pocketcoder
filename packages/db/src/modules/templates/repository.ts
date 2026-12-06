@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
   ApiError,
+  canonicalJson,
+  type GitTemplateRecipe,
   normalizeTemplateSnapshot,
   RuntimeTemplatePolicySchema,
   runtimeTemplateDefinition,
@@ -11,11 +13,16 @@ import {
 import type { TemplateUpsert } from "@pstdio/pocketcoder-runtime-contracts";
 import { assertAuthorityScope } from "@pstdio/pocketcoder-runtime-core";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import type { DatabaseContext, Transaction } from "../../database/context";
+import { type DatabaseContext, lock, type Transaction } from "../../database/context";
 import { requiredRow } from "../../database/required-row";
 import { lockKeyAuthority } from "../auth/authority";
 
-export function createTemplates({ db, journal, tables: { templates, principals, machineKeys } }: DatabaseContext) {
+export function createTemplates({
+  db,
+  journal,
+  schema,
+  tables: { templates, principals, machineKeys },
+}: DatabaseContext) {
   const fromRow = (row: typeof templates.$inferSelect) => ({
     ...row,
     spec: row.manifest
@@ -37,12 +44,19 @@ export function createTemplates({ db, journal, tables: { templates, principals, 
     return authority;
   }
   async function upsert(tx: Transaction, input: TemplateUpsert) {
+    await lock(tx, `${schema}:template:${input.name}`, 7354);
     const [existing] = await tx
       .select()
       .from(templates)
       .where(and(eq(templates.name, input.name), eq(templates.version, input.version)))
       .for("update");
-    if (existing) return { row: fromRow(existing), created: false, conflict: existing.digest !== input.digest };
+    if (existing) {
+      const row = fromRow(existing);
+      const conflict =
+        row.digest !== input.digest ||
+        canonicalJson(row.spec.recipe ?? null) !== canonicalJson(input.spec.recipe ?? null);
+      return { row, created: false, conflict };
+    }
     await tx
       .update(templates)
       .set({ status: "available" })
@@ -57,7 +71,11 @@ export function createTemplates({ db, journal, tables: { templates, principals, 
     async upsertTemplate(input: TemplateUpsert) {
       return db.transaction((tx) => upsert(tx, input));
     },
-    async publishTemplate(actorKeyId: string, manifest: TemplateManifest | WorkloadTemplate) {
+    async publishTemplate(
+      actorKeyId: string,
+      manifest: TemplateManifest | WorkloadTemplate,
+      recipe?: GitTemplateRecipe,
+    ) {
       const parsed = runtimeTemplateDefinition(manifest);
       return db.transaction(async (tx) => {
         const { metadata } = parsed.manifest;
@@ -75,7 +93,7 @@ export function createTemplates({ db, journal, tables: { templates, principals, 
           version: spec.version,
           digest: parsed.digest,
           description: metadata.description ?? null,
-          spec,
+          spec: recipe ? { ...spec, recipe } : spec,
           manifest: parsed.workload,
         });
         if (result.conflict)

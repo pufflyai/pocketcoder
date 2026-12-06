@@ -1,4 +1,5 @@
 import {
+  type GitTemplateSource,
   type TemplateListItem,
   TemplateListItemSchema,
   type TemplateManifest,
@@ -9,6 +10,7 @@ import { type CursorListQuery, page, queryString } from "../../transport/common"
 import type { PocketCoderTransport, RequestOptions } from "../../transport/transport";
 
 export type TemplateSummary = TemplateListItem;
+export type { GitTemplateSource };
 
 export class TemplatesApi {
   constructor(private readonly transport: PocketCoderTransport) {}
@@ -38,6 +40,22 @@ export class TemplatesApi {
       ...options,
       method: "POST",
       body: JSON.stringify({ manifest }),
+    });
+  }
+
+  async validateGit(git: GitTemplateSource, options: RequestOptions = {}) {
+    return this.transport.request("/v1/templates/validate", TemplateListItemSchema.omit({ status: true }), {
+      ...options,
+      method: "POST",
+      body: JSON.stringify({ git }),
+    });
+  }
+
+  async publishGit(git: GitTemplateSource, options: RequestOptions = {}) {
+    return this.transport.request("/v1/templates", TemplateListItemSchema, {
+      ...options,
+      method: "POST",
+      body: JSON.stringify({ git }),
     });
   }
 
