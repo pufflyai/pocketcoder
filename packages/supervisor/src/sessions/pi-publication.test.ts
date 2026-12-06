@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sha256Hex } from "@pstdio/pocketcoder-contracts";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { piRunner } from "./pi";
 import { SessionProducer } from "./producer";
 
@@ -28,7 +29,7 @@ test("a native Pi subprocess publishes through the installed command without put
   `,
   );
   const producer = new SessionProducer(
-    join(directory, "requests"),
+    fileJournal(join(directory, "requests")),
     piRunner([process.execPath, fixture], join(directory, "pi")),
   );
   const input = { ...envelope(), publicationPolicy: { roots: [directory], bytes: 1024, files: 2 } };

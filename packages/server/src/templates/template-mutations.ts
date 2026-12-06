@@ -12,12 +12,14 @@ import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import { bodyLimit } from "hono/body-limit";
 import { type AppEnv, requireScope } from "../http/middleware";
 import { COMMON_ERROR_RESPONSES } from "../http/shared-routes";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import { type GitRecipeOptions, resolveGitRecipe } from "./git-recipe";
 import { recipeItem, safeTemplateItem } from "./template-item";
 
 export function registerTemplateMutations(
   app: OpenAPIHono<AppEnv>,
   store: Store,
+  provider: WorkspaceProvider,
   egressImage?: string | null,
   gitRecipes?: GitRecipeOptions,
 ) {
@@ -77,14 +79,14 @@ export function registerTemplateMutations(
       if ("git" in request) {
         const { manifest, recipe } = await resolveGitRecipe(store, c.get("principal"), request.git, gitRecipes);
         const result = await store.publishTemplate(c.get("keyId"), manifest, recipe);
-        return c.json(safeTemplateItem(result.row), result.created ? 201 : 200);
+        return c.json(safeTemplateItem(result.row, provider), result.created ? 201 : 200);
       }
       const definition = runtimeTemplateDefinition(request.manifest);
       if (definition.policy.network.mode === "restricted" && !egressImage) {
         throw new ApiError("validation.invalid", "Restricted templates require a configured POCKETCODER_EGRESS_IMAGE.");
       }
       const result = await store.publishTemplate(c.get("keyId"), request.manifest);
-      return c.json(safeTemplateItem(result.row), result.created ? 201 : 200);
+      return c.json(safeTemplateItem(result.row, provider), result.created ? 201 : 200);
     },
   );
   app.openapi(
@@ -114,6 +116,7 @@ export function registerTemplateMutations(
           digest,
           description: manifest.metadata.description,
           recipe: recipeItem(recipe, manifest),
+          provider: provider.summary(),
         },
         200,
       );
@@ -138,7 +141,7 @@ export function registerTemplateMutations(
     }),
     async (c) => {
       const { name, version } = c.req.valid("param");
-      return c.json(safeTemplateItem(await store.retireTemplate(c.get("keyId"), name, version)), 200);
+      return c.json(safeTemplateItem(await store.retireTemplate(c.get("keyId"), name, version), provider), 200);
     },
   );
 }

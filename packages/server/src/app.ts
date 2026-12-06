@@ -69,6 +69,7 @@ import { terminalCallbacks } from "./terminals/terminal-audit";
 import { terminalConnectValidator, terminalWsEvents } from "./terminals/terminal-ws";
 import { composeWorkspaceRuntime, workspaceSecretFactory } from "./workspace-runtime";
 import { registerLifetimeRoute } from "./workspaces/lifetime-route";
+import { workspaceProvider } from "./workspaces/provider-operations";
 import { WorkspaceService } from "./workspaces/service";
 import { registerWorkspaceRoutes } from "./workspaces/workspaces-routes";
 
@@ -250,8 +251,9 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   app.onError(errorHandler(logger));
   const views = new ViewAdmission();
   const viewPolicy = new ViewPolicy(deps.publicViews);
-  const previews = composePreviews({ store, service, hub, views, policy: viewPolicy });
-  const displays = composeDisplays({ store, service, hub, views, policy: viewPolicy });
+  const provider = workspaceProvider(driver);
+  const previews = composePreviews({ store, service, hub, views, policy: viewPolicy, provider });
+  const displays = composeDisplays({ store, service, hub, views, policy: viewPolicy, provider });
   app.use("*", accountPurgeGate(deps.assertAccountAllowed));
   app.use("*", displays.browser);
   app.use("*", previews.browser);
@@ -310,8 +312,8 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
 
   const vault = controllerVault(store, deps);
   if (vault) registerSecretRoutes(app, vault);
-  registerManagedSessionRoutes(app, { ...deps, store, executionDispatcher, inputs, previews, liveTurns });
-  registerCatalogRoutes({ app, store, egressImage: deps.egressImage, gitRecipes: deps.gitRecipes });
+  registerManagedSessionRoutes(app, { ...deps, store, executionDispatcher, inputs, previews, liveTurns, provider });
+  registerCatalogRoutes({ app, store, provider, egressImage: deps.egressImage, gitRecipes: deps.gitRecipes });
   registerPrincipalRoutes(app, store);
   registerKeyRoutes(app, store, pepper);
   registerKeyRotationRoutes(app, store, pepper);
@@ -331,7 +333,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   displays.register(app);
   registerScreenshotRoutes(app, { store, service, screenshots });
   registerDiagnosticRoutes({ app, store, service });
-  const terminalDeps = { store, hub, service };
+  const terminalDeps = { store, hub, service, provider };
   app.get(
     "/v1/workspaces/:id/terminal",
     requireScope("terminal:attach"),

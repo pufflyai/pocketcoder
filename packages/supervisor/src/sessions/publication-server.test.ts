@@ -3,6 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { SessionProducer, type SessionRun } from "./producer";
 import { publicationServer } from "./publication-server";
 
@@ -17,7 +18,7 @@ test("a conversation can start without publication, then publish for later reque
       headers: { authorization: `Bearer ${server.environment.POCKETCODER_PUBLICATION_TOKEN}` },
       body: JSON.stringify({ path: join(directory, name), name, mediaType: "text/plain" }),
     });
-  const producer = new SessionProducer(join(directory, "journal"), async (run) => {
+  const producer = new SessionProducer(fileJournal(join(directory, "journal")), async (run) => {
     active = run;
     const name = `${run.identity.request_id}.txt`;
     await writeFile(join(directory, name), name);

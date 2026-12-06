@@ -7,6 +7,7 @@ import {
   SourceDescriptorSchema,
 } from "../persistence/persistence";
 import { GitTemplateRecipeItemSchema } from "../templates/git-recipe";
+import { TemplateProviderSchema } from "../templates/provider-operations";
 import { ProviderArtifactSchema } from "./provider-artifact";
 
 // Workspace lifecycle. A workspace is one isolated coding-agent session
@@ -212,6 +213,7 @@ export const TemplateListItemSchema = z.object({
   digest: z.string(),
   description: z.string().optional(),
   status: z.enum(["active", "available", "retired"]),
+  provider: TemplateProviderSchema,
 });
 
 export type TemplateListItem = z.infer<typeof TemplateListItemSchema>;

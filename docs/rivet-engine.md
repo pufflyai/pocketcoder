@@ -3,8 +3,8 @@
 Lightweight workspaces run as Rivet actors. The Rivet Engine is the control plane:
 it places actors on worker nodes, wakes sleeping actors, routes requests, and
 stores actor data. Workers run our RivetKit code and connect out to the Engine.
-This page covers the Engine and its worker pools. PC-223 connects PocketCoder to
-them, and PC-224 covers workspace recovery and purge.
+This page covers the Engine, its worker pools, and how the PocketCoder
+controller uses them. PC-224 covers workspace recovery and purge.
 
 ## Tested pins
 
@@ -80,8 +80,9 @@ pods. For about 30 seconds some calls fail with `guard.actor_stopped_while_waiti
 Guests run inside agentOS in the worker process. They see their own virtual
 filesystem and environment, never the worker's. Worker pods mount no service
 account token. Their egress policy allows DNS, the Engine and public addresses
-only. The cloud metadata server and the Kubernetes API are blocked. Add the
-model gateway address explicitly when PC-223 connects Pi.
+only. The cloud metadata server and the Kubernetes API are blocked. Pi calls the
+model from the worker process, so add the model gateway address and the
+controller's agent listener explicitly when they are private.
 
 Engine peer traffic on port 6421 is unauthenticated. The network policy limits it
 to Engine pods.
@@ -182,6 +183,50 @@ objects every few seconds. After 15 hours of versions, RustFS failed to list the
 heartbeat prefix (`metacache element exceeds the 16777216 byte limit`), and the
 Engine fenced itself and restarted five times. On S3 or GCS, versioning needs a
 lifecycle rule that removes noncurrent versions within a day.
+
+## Connect PocketCoder
+
+Each workspace is one `workspace` actor, keyed by workspace ID and template
+digest. The actor dials the controller's agent listener with the workspace's
+one-use registration secret, like a VM supervisor. It runs Pi in one agentOS
+sandbox and keeps the session journal and Pi's conversations in actor storage.
+Model access stays an expiring lease that the actor writes into the sandbox.
+
+Set these on the controller:
+
+| Setting | Value |
+| --- | --- |
+| `POCKETCODER_DRIVER` | `rivet` |
+| `POCKETCODER_RIVET_ENDPOINT` | The Engine's HTTP origin, for example `http://rivet-engine.rivet:6420` |
+| `POCKETCODER_RIVET_NAMESPACE` | The Rivet namespace of the worker pool |
+| `POCKETCODER_RIVET_POOL` | The worker pool name |
+| `POCKETCODER_RIVET_TOKEN_FILE` | A file with the one-day client token (`rivet-client-token`) |
+| `POCKETCODER_WORKSPACE_SERVER_URL` | The agent listener origin the workers can reach |
+
+The controller reads the token file on every Engine call, so the operator's
+daily replacement needs no restart. Workers and workspaces never see it.
+
+Templates for this provider are `service` templates whose image and pins match
+the deployed worker. See [choose a runtime](templates.md#choose-a-runtime-rivet-or-e2b)
+for what Rivet workspaces support. Attachments, previews, terminals and displays
+return `409 operation.unsupported`, and templates with restricted networking are
+refused at launch. The sandbox has no network and Pi calls the model from the
+worker, so nothing could enforce an allowlist.
+
+Sibling sessions of one owner share one actor when the worker reports
+`parallel-conversations`. Each conversation keeps its own Pi state.
+
+When a worker crashes, the Engine keeps its actors marked connectable for
+minutes, so the actor record shows no loss. The first sign is the actor's
+dropped connection to the controller. Set a short
+`lifecycle.timeouts.disconnectGrace` (the tests use `15s`) so the controller
+replaces the workspace soon after. Sessions then continue on a new actor with
+their history.
+
+`bun run example:e2e:rivet-managed-sessions --image <E2B Rivet image@sha256:...>`
+checks managed sessions on this provider and on [self-hosted E2B](e2b-rivet.md)
+with one client installed from the packed SDK and CLI. It needs Docker for a
+local Engine and the E2B settings of `example:e2e:e2b-rivet`.
 
 ## Admission and overload
 

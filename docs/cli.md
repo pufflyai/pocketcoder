@@ -173,7 +173,7 @@ files and mounts. Supported types are `registry` and `setup-issuer`. See the
 pcd templates validate examples/templates/*.json # validate manifests offline, no server needed
 pcd templates render <manifest> --image <repo@sha256:digest> --out <directory> \
   [--set '<json-pointer>=<json-value>']...
-pcd templates list [--json]                      # versions the key may launch, through the REST API
+pcd templates list [--json]                      # versions the key may launch; --json adds the runtime provider
 pcd templates import <directory>                 # publish reviewed versions over HTTP
 pcd templates validate-git <url> <commit> <path>   # resolve a reviewed Git recipe without publishing
 pcd templates publish-git <url> <commit> <path>    # publish a resolved Git recipe

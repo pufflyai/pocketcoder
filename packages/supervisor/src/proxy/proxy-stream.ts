@@ -11,7 +11,7 @@ import {
 } from "@pstdio/pocketcoder-contracts";
 
 type SendFrame = (type: AgentFrame["type"], payload: unknown) => boolean;
-type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 interface BodyReader {
   read(): Promise<{ done: true; value?: undefined } | { done: false; value: Uint8Array }>;

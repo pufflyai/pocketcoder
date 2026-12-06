@@ -148,6 +148,44 @@ Delivery is a workspace-scoped expiring file, bounded by both the slot lifetime
 and the workspace's actual remaining lifetime. This schema does not implement
 issuance or grants; the existing lease owner implements that later gate.
 
+## Choose a runtime: Rivet or E2B
+
+The controller's `POCKETCODER_DRIVER` picks where every workspace runs. Templates
+cannot pick it. For managed sessions, two providers fit:
+
+| | Rivet (`rivet`) | E2B (`e2b`) |
+| --- | --- | --- |
+| Workspace | One Rivet actor in a shared worker process | One Firecracker VM with Docker inside |
+| Agent sandbox | An agentOS virtual machine: private files, no network | The template's container: full Linux, own network rules |
+| Start | A new actor is connectable in about 100 ms while a worker is connected | A VM boot plus the container start |
+| Use for | Lightweight chats with file and shell tools | Dev servers, test jobs, previews, anything that needs real Linux |
+| Setup | [Rivet Engine](rivet-engine.md#connect-pocketcoder) | [Self-hosted E2B](e2b-rivet.md) |
+
+Both run the same managed API: sessions, requests with request IDs, cancel,
+history replay after new compute, owner limits and model leases. They differ in
+the operations below.
+
+| Operation | Rivet | E2B |
+| --- | --- | --- |
+| Managed requests, history, cancel, close | yes | yes |
+| Expiring credential slots (model leases) | yes | yes |
+| Attachments (immutable input files) | no | yes |
+| Previews | no | yes |
+| Terminals and displays | no | not qualified |
+| Restricted outbound networking | no, refused at launch | yes |
+| Checkpoints, source checkout, finite processes | no | no |
+
+The template catalog shows the provider and the operations it lacks in each
+item's `provider` field. A request for one of them gets `409 operation.unsupported`
+before any state check. See [unsupported operations](api.md#unsupported-operations).
+
+A Rivet template is a `service` template whose `image` and pins match the
+deployed worker. The worker reports its image, descriptor and measured artifact
+digests, and the driver checks them like an image's `workload.json`. Pick the
+runner with the last word of the session command: `session pi` runs Pi in the
+agentOS sandbox. Templates with mounts, mounted secrets, a source checkout, a
+restore, a private image pull or restricted networking are refused before launch.
+
 ## Alpha runtime reference
 
 The rest of this page describes the existing `v1alpha1` runtime. It is not a
