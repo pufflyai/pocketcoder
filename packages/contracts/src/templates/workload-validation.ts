@@ -82,6 +82,18 @@ function validateProcessEnvironment(spec: Spec, issue: Issue) {
   }
 }
 
+// Package commands share one PATH, so two packages must never claim the same command.
+function validatePackages(spec: Spec, issue: Issue) {
+  const commands = new Set<string>();
+  for (const [name, pkg] of Object.entries(spec.packages ?? {})) {
+    validateEnv(spec, pkg.env, ["packages", name], issue);
+    for (const command of pkg.commands) {
+      if (commands.has(command)) issue(["packages", name, "commands"], `command ${command} is supplied twice`);
+      commands.add(command);
+    }
+  }
+}
+
 function validateEnv(spec: Spec, env: Record<string, string>, path: string[], issue: Issue) {
   for (const [key, value] of Object.entries(env)) {
     if (value.startsWith("credentialSlot:")) {
@@ -188,6 +200,7 @@ export function validateWorkloadTemplate(manifest: WorkloadTemplate, ctx: z.Refi
   validateSecurity(spec, issue);
   validateAdapters(spec, issue);
   validateProcessEnvironment(spec, issue);
+  validatePackages(spec, issue);
   validateOperations(spec, issue);
   validateServices(spec, issue);
   for (const [name, slot] of Object.entries(spec.credentialSlots)) {

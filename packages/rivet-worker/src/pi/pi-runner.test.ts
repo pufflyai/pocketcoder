@@ -136,3 +136,48 @@ test("an attached turn works in the target workspace and the session keeps its h
     await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+// A template package's CLI finds its API and its own session's token through the shell environment.
+test("the agent's shell gets the template's environment with each session's own lease paths", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-"));
+  const model = startModelFixture();
+  const workspace = await openSandbox();
+  const shellEnv = {
+    STAND_IN_API_URL: "https://api.example.com",
+    STAND_IN_TOKEN_FILE: "/run/pocketcoder/secrets/leases/cli",
+  };
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
+  const runner = await openPiRunner(
+    db,
+    workspace,
+    { url: model.url, model: "fixture", bearerFile: BEARER_FILE },
+    shellEnv,
+  );
+  const producer = new SessionProducer(await sqliteJournal(db), runner.run);
+  const [first, sibling] = [crypto.randomUUID(), crypto.randomUUID()];
+  const answer = async (session: string) => {
+    const request = acceptRequest(
+      crypto.randomUUID(),
+      "actor@1",
+      runPrompt("echo $STAND_IN_API_URL $STAND_IN_TOKEN_FILE"),
+      session,
+    );
+    await producer.accept(request);
+    return (await settled(producer, request)).outcome.finalResponse;
+  };
+  try {
+    for (const session of [first, sibling]) await workspace.leaseFiles.write(leaseOf(session), "lease");
+    expect(await answer(first)).toBe(
+      `Ran: https://api.example.com /run/pocketcoder/secrets/leases/sessions/${first}/cli\n`,
+    );
+    expect(await answer(sibling)).toBe(
+      `Ran: https://api.example.com /run/pocketcoder/secrets/leases/sessions/${sibling}/cli\n`,
+    );
+  } finally {
+    await runner.close();
+    await db.close();
+    await workspace.dispose();
+    await model.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);
