@@ -1,5 +1,19 @@
 # @pstdio/pocketcoder-sdk
 
+## 0.12.0
+
+### Minor Changes
+
+- [#213](https://github.com/pufflyai/pocketcoder/pull/213) [`38b09c8`](https://github.com/pufflyai/pocketcoder/commit/38b09c8bf5af99b6690267951e270536fd0dd672) Thanks [@au-re](https://github.com/au-re)! - Validate, publish, and list pinned Git workspace recipes with their resolved E2B builds.
+
+- [#196](https://github.com/pufflyai/pocketcoder/pull/196) [`39d3f4c`](https://github.com/pufflyai/pocketcoder/commit/39d3f4c5fc81902882ee0a70c64582968019ddef) Thanks [@au-re](https://github.com/au-re)! - Release a managed session's compute after a profile's `idleSeconds` warm period; the next message resumes the chat on new compute.
+
+- [#197](https://github.com/pufflyai/pocketcoder/pull/197) [`27b3761`](https://github.com/pufflyai/pocketcoder/commit/27b3761d922f78d384acf42311dbca8b4641b5a2) Thanks [@au-re](https://github.com/au-re)! - Add `POST /v1/sessions/{id}/purge` and `client.sessions.purge`, which close a managed session and delete every workspace it used, its saved files, attachments, generated files and history, with one retry-safe receipt.
+
+- [#192](https://github.com/pufflyai/pocketcoder/pull/192) [`0b7928a`](https://github.com/pufflyai/pocketcoder/commit/0b7928ad1a919a19c27b926885276e01e754aef9) Thanks [@au-re](https://github.com/au-re)! - The session conversation reports its last usable recovery point, and a failed file restore ends its request with `restore_failed`.
+
+- [#193](https://github.com/pufflyai/pocketcoder/pull/193) [`8a346e8`](https://github.com/pufflyai/pocketcoder/commit/8a346e871984b5ac8d2442d4a1d81a8311b48e03) Thanks [@au-re](https://github.com/au-re)! - Workspace details include `provider_artifact`, the exact provider build a workspace started from. E2B launches record their template build.
+
 ## 0.11.1
 
 ### Patch Changes
