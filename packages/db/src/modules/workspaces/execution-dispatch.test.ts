@@ -131,3 +131,49 @@ test("an unavailable producer cannot starve another accepted workspace", async (
     await f.dispose();
   }
 });
+
+test("a finite process stays running across scheduler ticks until it reports its exit", async () => {
+  // A finite process adapter cannot be asked whether it saw a request, so only an uncertain send may settle unknown.
+  const f = await executionFixture(undefined, {
+    capabilities: ["explicit-start", "exact-exit", "targeted-cancel", "stop-before-export"],
+  });
+  try {
+    const input = f.acceptance();
+    await f.store.executions.accept(input, new Date());
+    let sends = 0;
+    const dispatcher = new ExecutionDispatcher({
+      store: f.store,
+      inspect: async () => ({ exists: true, running: true, containerIdentity: f.runtime.incarnationId }),
+      transport: {
+        connected: () => true,
+        async accept() {
+          sends++;
+        },
+        async lookup() {
+          throw new Error("The process adapter cannot look up requests");
+        },
+        async cancel() {
+          throw new Error("Cancellation was not requested");
+        },
+        async acknowledge(record) {
+          await f.store.executions.acknowledge(record.acceptance.execution, record.acceptance.fingerprint, new Date());
+        },
+      },
+    });
+    const tick = async () => {
+      await dispatcher.tick();
+      await dispatcher.drain();
+    };
+    await tick();
+    // The next tick comes before the producer reports that the process started.
+    await tick();
+    expect((await f.store.executions.get(input.execution))?.phase).toBe("dispatching");
+    await f.store.executions.observe(input.execution, input.fingerprint, "running", 1, new Date());
+    await tick();
+    await tick();
+    expect((await f.store.executions.get(input.execution))?.phase).toBe("running");
+    expect(sends).toBe(1);
+  } finally {
+    await f.dispose();
+  }
+});
