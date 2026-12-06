@@ -1,5 +1,35 @@
 # @pstdio/pocketcoder-cli
 
+## 0.16.0
+
+### Minor Changes
+
+- [#203](https://github.com/pufflyai/pocketcoder/pull/203) [`b3fb7b2`](https://github.com/pufflyai/pocketcoder/commit/b3fb7b2f1a4789dd219113275d321db9aefd415f) Thanks [@au-re](https://github.com/au-re)! - Run finite process templates, such as CI jobs, on E2B. The controller copies each job's output folders out of its VM before removing it, so exit codes and artifacts stay available after teardown. Set `POCKETCODER_STORAGE_BACKEND=filesystem` on an E2B controller to keep them.
+
+- [#187](https://github.com/pufflyai/pocketcoder/pull/187) [`f83dc00`](https://github.com/pufflyai/pocketcoder/commit/f83dc00ef70895d0fef3262b10c13c4055272573) Thanks [@au-re](https://github.com/au-re)! - Run service workspaces on a private self-hosted E2B installation, with Rivet Sandbox Agent sessions and prebuilt VM templates.
+
+- [#213](https://github.com/pufflyai/pocketcoder/pull/213) [`38b09c8`](https://github.com/pufflyai/pocketcoder/commit/38b09c8bf5af99b6690267951e270536fd0dd672) Thanks [@au-re](https://github.com/au-re)! - Validate, publish, and list pinned Git workspace recipes with their resolved E2B builds.
+
+- [#189](https://github.com/pufflyai/pocketcoder/pull/189) [`c79d1e4`](https://github.com/pufflyai/pocketcoder/commit/c79d1e42565ff324fdde6e4bc2aaabd18f8228f4) Thanks [@au-re](https://github.com/au-re)! - Rivet sessions can publish generated files, so managed sessions on self-hosted E2B return downloadable results.
+
+- [#196](https://github.com/pufflyai/pocketcoder/pull/196) [`39d3f4c`](https://github.com/pufflyai/pocketcoder/commit/39d3f4c5fc81902882ee0a70c64582968019ddef) Thanks [@au-re](https://github.com/au-re)! - Release a managed session's compute after a profile's `idleSeconds` warm period; the next message resumes the chat on new compute.
+
+- [#197](https://github.com/pufflyai/pocketcoder/pull/197) [`27b3761`](https://github.com/pufflyai/pocketcoder/commit/27b3761d922f78d384acf42311dbca8b4641b5a2) Thanks [@au-re](https://github.com/au-re)! - Add `POST /v1/sessions/{id}/purge` and `client.sessions.purge`, which close a managed session and delete every workspace it used, its saved files, attachments, generated files and history, with one retry-safe receipt.
+
+- [#191](https://github.com/pufflyai/pocketcoder/pull/191) [`c20f43c`](https://github.com/pufflyai/pocketcoder/commit/c20f43c9ca3dc3b5fbff556bffea627f2488ec99) Thanks [@au-re](https://github.com/au-re)! - Managed sessions save their working directory after each completed turn and restore it on new compute.
+
+- [#192](https://github.com/pufflyai/pocketcoder/pull/192) [`0b7928a`](https://github.com/pufflyai/pocketcoder/commit/0b7928ad1a919a19c27b926885276e01e754aef9) Thanks [@au-re](https://github.com/au-re)! - The session conversation reports its last usable recovery point, and a failed file restore ends its request with `restore_failed`.
+
+- [#193](https://github.com/pufflyai/pocketcoder/pull/193) [`8a346e8`](https://github.com/pufflyai/pocketcoder/commit/8a346e871984b5ac8d2442d4a1d81a8311b48e03) Thanks [@au-re](https://github.com/au-re)! - Workspace details include `provider_artifact`, the exact provider build a workspace started from. E2B launches record their template build.
+
+### Patch Changes
+
+- [#203](https://github.com/pufflyai/pocketcoder/pull/203) [`b3fb7b2`](https://github.com/pufflyai/pocketcoder/commit/b3fb7b2f1a4789dd219113275d321db9aefd415f) Thanks [@au-re](https://github.com/au-re)! - A finite process that runs longer than one scheduler tick keeps its exit code and outputs instead of settling as `unknown`.
+
+- [#215](https://github.com/pufflyai/pocketcoder/pull/215) [`df18afc`](https://github.com/pufflyai/pocketcoder/commit/df18afc2aae5826c629199303926b08e7ae27797) Thanks [@au-re](https://github.com/au-re)! - Keep screencast frames at the configured pace during delivery.
+
+- [#190](https://github.com/pufflyai/pocketcoder/pull/190) [`903ce13`](https://github.com/pufflyai/pocketcoder/commit/903ce1341703fa9fad99642c89bb130491ce24db) Thanks [@au-re](https://github.com/au-re)! - Managed sessions keep their context when an agent restarts on the same compute: each request now carries the completed history, and interrupted, canceled or failed turns are no longer replayed as model context.
+
 ## 0.15.5
 
 ### Patch Changes
