@@ -6,6 +6,7 @@ import {
   ResolvedSourceSchema,
   SourceDescriptorSchema,
 } from "../persistence/persistence";
+import { GitTemplateRecipeItemSchema } from "../templates/git-recipe";
 import { TemplateProviderSchema } from "../templates/provider-operations";
 import { ProviderArtifactSchema } from "./provider-artifact";
 
@@ -135,6 +136,7 @@ export const WorkspaceCreateRequestSchema = z.object({
 export type WorkspaceCreateRequest = z.infer<typeof WorkspaceCreateRequestSchema>;
 
 export const TemplateRefSchema = z.object({
+  recipe: GitTemplateRecipeItemSchema.optional(),
   name: z.string(),
   version: z.string(),
   digest: z.string(),
@@ -205,6 +207,7 @@ export const WorkspaceListQuerySchema = z.object({
 });
 
 export const TemplateListItemSchema = z.object({
+  recipe: GitTemplateRecipeItemSchema.optional(),
   name: z.string(),
   version: z.string(),
   digest: z.string(),
