@@ -99,6 +99,67 @@ describe.skipIf(!helm)("Helm chart", () => {
     await expect(render(values)).rejects.toThrow(message);
   });
 
+  // Workspaces run as Firecracker VMs on a private E2B installation (deploy/e2b-kubernetes).
+  const e2b = {
+    ...postgres,
+    driver: "e2b",
+    e2b: {
+      apiUrl: "http://10.0.0.2:3000",
+      sandboxUrl: "http://10.0.0.2:3002",
+      namespace: "pocketcoder-prod",
+      apiKeySecret: { name: "e2b-team" },
+      agentClusterIP: "10.43.200.81",
+      workerCidrs: ["10.42.1.0/31"],
+      workloadLimits: { deadlineSeconds: 7200 },
+      inputStorage: { root: "/var/lib/pocketcoder/data/inputs" },
+    },
+    networkPolicy: { enabled: true },
+  };
+
+  test("E2B: VMs on a private installation, team key only in the controller, agent on one fixed Service IP", async () => {
+    const resources = await render(e2b);
+    const spec = pod(resources) as ReturnType<typeof pod> & {
+      volumes: { name: string; secret?: { secretName: string } }[];
+    };
+    const server = env(spec.containers[0]);
+    expect(server).toMatchObject({
+      POCKETCODER_DRIVER: "e2b",
+      POCKETCODER_E2B_API_URL: "http://10.0.0.2:3000",
+      POCKETCODER_E2B_SANDBOX_URL: "http://10.0.0.2:3002",
+      POCKETCODER_E2B_NAMESPACE: "pocketcoder-prod",
+      POCKETCODER_E2B_API_KEY_FILE: "/etc/pocketcoder/e2b/team-api-key",
+      POCKETCODER_WORKSPACE_SERVER_URL: "http://10.43.200.81:7081",
+      POCKETCODER_STORAGE_BACKEND: "disabled",
+      POCKETCODER_SECRET_PROVIDER: "disabled",
+      POCKETCODER_WORKLOAD_LIMITS: '{"deadlineSeconds":7200}',
+      POCKETCODER_INPUT_STORAGE: '{"root":"/var/lib/pocketcoder/data/inputs"}',
+    });
+    expect(server).not.toHaveProperty("POCKETCODER_KUBERNETES_NAMESPACE");
+    expect(spec.volumes.find((volume) => volume.name === "e2b-key")?.secret?.secretName).toBe("e2b-team");
+    // Without workspace Jobs the controller only writes the key Secrets of managed principals.
+    expect((find(resources, "Role", "pc-controller") as unknown as { rules: unknown[] }).rules).toEqual([
+      { apiGroups: [""], resources: ["secrets"], verbs: ["create", "get", "patch", "delete"] },
+    ]);
+    expect(resources.some((item) => item.kind === "ClusterRole")).toBe(false);
+    expect(resources.some((item) => item.metadata.name === "pocketcoder-workspace")).toBe(false);
+    expect(find(resources, "Service", "pocketcoder-agent").spec).toMatchObject({
+      type: "ClusterIP",
+      clusterIP: "10.43.200.81",
+      ports: [{ name: "agent", port: 7081 }],
+    });
+    expect(find(resources, "NetworkPolicy", "pc-controller").spec).toMatchObject({
+      ingress: [{ from: [{ ipBlock: { cidr: "10.42.1.0/31" } }], ports: [{ port: "agent" }] }],
+    });
+  });
+
+  test.each([
+    ["apiKeySecret", { apiKeySecret: { name: "" } }, "e2b.apiKeySecret.name is required"],
+    ["agentClusterIP", { agentClusterIP: "" }, "e2b.agentClusterIP is required"],
+    ["inputStorage", { inputStorage: {} }, "e2b.inputStorage is required"],
+  ])("E2B refuses a missing %s", async (_name, change, message) => {
+    await expect(render({ ...e2b, e2b: { ...e2b.e2b, ...change } })).rejects.toThrow(message);
+  });
+
   // A consumer install: values plus its own accounting sidecar, no forked templates.
   test("consumers extend the chart with values only", async () => {
     const resources = await render({

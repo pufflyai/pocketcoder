@@ -42,7 +42,7 @@ async function managedClient(baseUrl: string, keyFile: string) {
   return { api, consumer, settled, completed };
 }
 
-export async function e2bLiveFixture() {
+async function readE2bConfig() {
   const image = flag("--image");
   const {
     POCKETCODER_E2B_API_URL: apiUrl,
@@ -55,6 +55,13 @@ export async function e2bLiveFixture() {
       "Set POCKETCODER_E2B_API_URL, POCKETCODER_E2B_SANDBOX_URL, POCKETCODER_E2B_API_KEY_FILE and POCKETCODER_E2B_HOST_IP, and pass --image <published Rivet image@sha256:...>.",
     );
   const connection = { apiUrl, sandboxUrl, apiKey: (await Bun.file(keyFile).text()).trim() };
+  return { image, apiUrl, keyFile, hostIp, connection };
+}
+
+// issuerOnHost serves the model lease issuer on the host address, for a controller that runs
+// elsewhere, such as in the cluster.
+export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
+  const { image, apiUrl, keyFile, hostIp, connection } = await readE2bConfig();
   const runId = randomBytes(4).toString("hex");
   const namespace = `live-check-${runId}`;
   const tempDir = await mkdtemp(resolve(tmpdir(), "pocketcoder-e2b-"));
@@ -63,7 +70,11 @@ export async function e2bLiveFixture() {
   // Every model request, so a check can count how often the agent was asked to act.
   const modelRequests: ChatRequest[] = [];
   const model = startFakePiGateway(hostBearer, (body) => modelRequests.push(body));
-  const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer: hostBearer });
+  const lease = await startLeaseGateway({
+    upstreamUrl: `http://127.0.0.1:${model.port}`,
+    upstreamBearer: hostBearer,
+    issuerHost: issuerOnHost ? hostIp : undefined,
+  });
   let server: ReturnType<typeof Bun.spawn> | undefined;
 
   // Renders the published Rivet image as a service template whose model access is an expiring lease.
@@ -181,6 +192,7 @@ export async function e2bLiveFixture() {
     guestFiles: (sandboxId: string) => guestFiles(connection, sandboxId),
     gatewayAccepts: (credential: string) => gatewayAccepts(lease.url, credential),
     runId,
+    namespace,
     tempDir,
     lease,
     rivetManifest,

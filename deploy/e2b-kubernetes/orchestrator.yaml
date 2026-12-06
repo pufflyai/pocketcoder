@@ -61,6 +61,8 @@ spec:
             - { name: NODE_ID, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
             - { name: NODE_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
             - { name: CONTROL_IP, valueFrom: { configMapKeyRef: { name: e2b-cluster, key: CONTROL_IP } } }
+            # PocketCoder: sandboxes reach the PocketCoder agent listener and no other private address.
+            - { name: ALLOW_SANDBOX_INTERNAL_CIDRS, valueFrom: { configMapKeyRef: { name: e2b-cluster, key: ALLOW_SANDBOX_INTERNAL_CIDRS } } }
             - { name: ENVIRONMENT, value: local }
             - { name: GRPC_PORT, value: "5008" }
             - { name: PROXY_PORT, value: "5007" }

@@ -528,6 +528,16 @@ helm install pocketcoder oci://ghcr.io/pufflyai/charts/pocketcoder --version <re
 - **Workspaces.** `workspace.namespace`, `runtimeClassName`, `nodeSelector` and
   `tolerations`; the chart creates the workspace service account (no API token)
   and the controller's namespaced RBAC.
+- **E2B workspaces.** `driver: e2b` runs workspaces as Firecracker VMs on a
+  private self-hosted E2B installation instead of as Jobs. Set `e2b.apiUrl`,
+  `e2b.sandboxUrl`, `e2b.namespace`, `e2b.apiKeySecret` (the team key, mounted
+  only into the controller), `e2b.workloadLimits` and `e2b.inputStorage`. VMs
+  are outside the cluster network, so the agent Service gets one fixed address,
+  `e2b.agentClusterIP`. Allow only that address in the orchestrators'
+  `ALLOW_SANDBOX_INTERNAL_CIDRS`. With `networkPolicy.enabled`, only
+  `e2b.workerCidrs` may reach the agent port. The chart then creates no workspace
+  service account, and the controller Role only manages principal key Secrets.
+  See [E2B on Kubernetes workers](../deploy/e2b-kubernetes/README.md#pocketcoder-in-the-same-cluster).
 - **Principals.** `principals.config` is the [principal file](#gitops-bootstrap);
   `launchPolicy` wires an external admission hook.
 - **Extension points.** `sidecars`, `initContainers`, `extraEnv`, `extraVolumes`,

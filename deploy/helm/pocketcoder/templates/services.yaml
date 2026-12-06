@@ -33,6 +33,8 @@ spec:
       targetPort: http
 ---
 # Workspaces reconnect while the controller is live but not ready, such as during an admission outage.
+# E2B VMs are outside the cluster network. Their workers route a Service IP, so the VMs are
+# allowed this one fixed address, which exposes the agent port only.
 apiVersion: v1
 kind: Service
 metadata:
@@ -41,6 +43,9 @@ metadata:
     {{- include "pocketcoder.labels" . | nindent 4 }}
 spec:
   type: ClusterIP
+  {{- if eq .Values.driver "e2b" }}
+  clusterIP: {{ .Values.e2b.agentClusterIP }}
+  {{- end }}
   publishNotReadyAddresses: true
   selector:
     {{- include "pocketcoder.selector" . | nindent 4 }}

@@ -1,7 +1,9 @@
 // Cross-worker proof for the multi-worker E2B install: boot a sandbox on one worker, pause it,
 // then resume it after that worker is gone and compare file hashes. It runs on the control node
 // in the stack's node-e2b image (Node 22 strips the types); see README.md for the command.
-// Usage: cross-worker-proof.ts nodes | boot <node> | resume | kill
+// `ready <count>` is the admission check before production traffic or after a worker joins:
+// a DaemonSet rollout can finish while workers are still registering.
+// Usage: cross-worker-proof.ts nodes | ready <count> | boot <node> | resume | kill
 import { readFileSync, writeFileSync } from "node:fs";
 import { Sandbox } from "e2b";
 
@@ -51,6 +53,32 @@ if (phase === "nodes") {
   log("nodes", {
     nodes: (await nodes()).map(({ id, status, sandboxCount, version }) => ({ id, status, sandboxCount, version })),
   });
+} else if (phase === "ready") {
+  // Wait for the expected ready workers, then create a sandbox on each one and run a command.
+  const deadline = Date.now() + 600_000;
+  let ready = (await nodes()).filter((node) => node.status === "ready");
+  while (ready.length < Number(target) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    ready = (await nodes()).filter((node) => node.status === "ready");
+  }
+  if (ready.length < Number(target)) throw new Error(`${ready.length} of ${target} workers are ready`);
+  for (const node of ready) {
+    const others = ready.map(({ id }) => id).filter((id) => id !== node.id);
+    for (const other of others) await setStatus(other, "draining");
+    const started = Date.now();
+    const sandbox = await Sandbox.create("base", { timeoutMs: 300_000 }).finally(async () => {
+      for (const other of others) await setStatus(other, "ready");
+    });
+    const first = await sandbox.commands.run("echo ok");
+    const result = {
+      node: node.id,
+      placement: await placement(sandbox.sandboxId),
+      firstCommandMs: Date.now() - started,
+    };
+    await sandbox.kill();
+    log("worker-ready", result);
+    if (first.stdout.trim() !== "ok" || result.placement[0] !== node.id) process.exit(1);
+  }
 } else if (phase === "boot") {
   // Drain the other workers so the create lands on the target, then make them ready again.
   const others = (await nodes()).map((node) => node.id).filter((id) => id !== target);
@@ -83,5 +111,5 @@ if (phase === "nodes") {
   await Sandbox.kill(readState().sandboxId);
   log("killed", { sandboxId: readState().sandboxId });
 } else {
-  throw new Error("Usage: cross-worker-proof.ts nodes | boot <node> | resume | kill");
+  throw new Error("Usage: cross-worker-proof.ts nodes | ready <count> | boot <node> | resume | kill");
 }

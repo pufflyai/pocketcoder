@@ -13,3 +13,21 @@
 {{- if and (eq .Values.store.kind "postgres") (empty .Values.keys.secretName) }}
 {{- fail "keys.secretName is required with PostgreSQL: the auth pepper comes from it" }}
 {{- end }}
+{{- if not (has .Values.driver (list "kubernetes" "e2b")) }}
+{{- fail "driver must be kubernetes or e2b" }}
+{{- end }}
+{{- if eq .Values.driver "e2b" }}
+{{- range $name := list "apiUrl" "sandboxUrl" "namespace" "agentClusterIP" }}
+{{- if empty (get $.Values.e2b $name) }}
+{{- fail (printf "e2b.%s is required with driver e2b" $name) }}
+{{- end }}
+{{- end }}
+{{- if empty .Values.e2b.apiKeySecret.name }}
+{{- fail "e2b.apiKeySecret.name is required with driver e2b" }}
+{{- end }}
+{{- range $name := list "workloadLimits" "inputStorage" }}
+{{- if empty (get $.Values.e2b $name) }}
+{{- fail (printf "e2b.%s is required with driver e2b" $name) }}
+{{- end }}
+{{- end }}
+{{- end }}
