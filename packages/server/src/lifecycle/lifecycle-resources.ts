@@ -18,6 +18,7 @@ import {
   KubernetesSecretResolver,
   KubernetesSharedStorage,
   type RegistryResolver,
+  resolveE2bRecipeProvider,
 } from "@pstdio/pocketcoder-drivers";
 import {
   type DiscoveredProvider,
@@ -34,6 +35,7 @@ import { AccountPurgeRequiredError } from "../maintenance/account-purge";
 import { loadPurgeState } from "../maintenance/purge-state";
 import type { CheckpointTransferService } from "../persistence/checkpoint-transfer";
 import { createIssuerClient } from "../secrets/issuer-client";
+import type { GitRecipeOptions } from "../templates/git-recipe";
 import { dockerInputProjectionOptions, kubernetesInputSource } from "./input-storage-config";
 import type { ServerLog } from "./lifecycle";
 
@@ -79,7 +81,10 @@ export async function loadConfiguredTemplates(store: Store, templateDir: string 
 
 export async function requireEgressImageForRestrictedTemplates(store: Store, config: ServerConfig) {
   const restricted = (await store.listTemplates(null)).some(
-    (template) => template.status === "active" && template.spec.network.mode === "restricted",
+    (template) =>
+      template.status === "active" &&
+      template.spec.network.mode === "restricted" &&
+      !template.spec.recipe?.provider.egress_image,
   );
   if (restricted && !config.egressImage) {
     throw new Error("POCKETCODER_EGRESS_IMAGE is required when an active template uses restricted networking");
@@ -283,4 +288,16 @@ export async function reconcileCheckpointPreserves(
 
 export function configuredIssuer(config: ServerConfig) {
   return createIssuerClient(config.issuerCaFile ? { ca: readFileSync(config.issuerCaFile, "utf8") } : {});
+}
+
+export function configuredGitRecipes({
+  e2b,
+  egressImage,
+  templateGitRepositories,
+}: ServerConfig): GitRecipeOptions | undefined {
+  if (!templateGitRepositories) return undefined;
+  return {
+    repositories: templateGitRepositories,
+    resolveE2b: e2b ? (manifest) => resolveE2bRecipeProvider(manifest, e2b, egressImage) : undefined,
+  };
 }
