@@ -23,6 +23,7 @@ import {
   WorkloadRuntimePinSchema,
 } from "./workload-capabilities";
 import { WorkloadInputSchema } from "./workload-input-schema";
+import { WorkloadSourceSchema } from "./workload-source";
 import { validateWorkloadTemplate } from "./workload-validation";
 
 export const WorkloadAdapterSchema = z.strictObject({
@@ -61,6 +62,7 @@ export const WorkloadTemplateBaseSchema = z.strictObject({
     ),
     previews: PreviewsSchema,
     credentialSlots: z.record(WorkloadNameSchema, CredentialSlotSchema),
+    source: WorkloadSourceSchema.optional(),
     resources: ResourcesSchema.strict(),
     network: NetworkPolicySchema,
     security: SecuritySchema.strict(),

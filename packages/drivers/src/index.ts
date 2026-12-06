@@ -13,6 +13,7 @@ export {
   resolveDockerImage,
   WORKSPACE_LABEL,
 } from "./docker/docker";
+export { dockerStorageReclaim } from "./docker/docker-storage";
 export { E2bDriver, type E2bDriverOptions } from "./e2b/e2b";
 export { resolveE2bRecipeProvider } from "./e2b/recipe-pin";
 export { FilesystemInputStorage } from "./filesystem/filesystem-inputs";

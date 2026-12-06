@@ -257,10 +257,10 @@ after its VM is gone.
 ## Limits
 
 This driver supports fresh service workspaces, finite process templates and
-immutable input files. Workspace checkpoints, private image pulls, source
-checkout, warm pools and mounted secrets are not supported yet. A CI job
-cannot receive a Git revision from PocketCoder yet: put the source in the image
-or let the job fetch it. If a VM is lost before the controller stops it, its
+immutable input files. A workspace can start from a private Git revision; see
+[private source setup](private-source.md#versioned-v1-templates). Its checkout
+lives in a folder inside the VM. Workspace checkpoints, private image pulls,
+warm pools and mounted secrets are not supported yet. If a VM is lost before the controller stops it, its
 output files are lost too. The export then has no files, reports
 `outputs_lost` and is `lost`, even when the job had already exited. Managed sessions save only their
 session directory; other files in the VM leave with it. A canceled turn gives Pi

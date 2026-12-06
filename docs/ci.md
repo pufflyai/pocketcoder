@@ -132,6 +132,10 @@ deadline are stopped with `SIGTERM` and report no exit code. Every job's report
 is readable after its VM is gone, and no VM is left behind.
 
 Limits: the template's `exportBytes` and `exportFiles` bound the files you get
-back. Only regular files and folders come back. The job gets no Git revision
-from PocketCoder yet, so bake the source into the image or let the job fetch
-it.
+back. Only regular files and folders come back.
+
+To test a private repository, add a `source` to the template and create each
+workspace with the revision to test. The supervisor checks it out before the job
+can start, and the Git credential is revoked first, so the job's own code never
+sees it. See [private source setup](private-source.md#versioned-v1-templates).
+Tested live with `bun run example:e2e:e2b-source`.

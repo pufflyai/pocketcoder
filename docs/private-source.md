@@ -110,6 +110,53 @@ an acknowledged lease has proven expiry. Agent readiness also checks this in
 the database. A saved copy of the setup credential has no authority after this
 barrier. Runtime renewal uses the separate [runtime issuer flow](runtime-credentials.md).
 
+## Versioned (v1) templates
+
+A `pocketcoder.dev/v1` template declares its source with `spec.source`. Each
+repository names the controller's setup issuer secret in `credentialPolicy`,
+because v1 templates hold no secret references. The destination must be a
+`lifecycle.persistence` mount. That mount needs no checkpoint hook.
+
+```json
+"source": {
+  "kind": "git",
+  "destinationMount": "worktree",
+  "repositories": {
+    "app": { "url": "https://git.example/team/app.git", "credentialPolicy": "private-source" }
+  }
+},
+"lifecycle": {
+  "persistence": { "mounts": [{ "name": "worktree", "target": "/workspace", "maxBytes": 67108864, "maxFiles": 10000 }] }
+}
+```
+
+A v1 template runs no setup commands. The supervisor checks out the source
+itself, before any service starts:
+
+- It fetches every branch and tag with the setup credential, then checks out the
+  requested branch, tag or commit as a detached `HEAD`. `origin` points at the
+  repository URL.
+- Git receives the credential as an `http.extraHeader` bearer through its
+  environment. It never appears in argv, the remote URL or `.git/config`.
+- It checks the mount's byte and file limits and reports the resolved commit.
+  Services start only after the controller confirms that the issuer revoked
+  the lease.
+- A revision that does not exist or a refused credential fails the workspace.
+  No service starts.
+
+The image must have `git` and declare the `source-checkout` runtime capability
+in `/opt/pocketcoder/workload.json`. The session image writer
+(`deploy/image/write-session-image.ts`) declares it when the image has `git`.
+A workspace on an image without it fails when the controller checks the
+installed workload. On E2B, the checkout lives in a folder inside the VM and
+ends with it.
+
+Run `bun run example:e2e:e2b-source` against an E2B cluster to check a v1
+source workspace live. It uses the same host and registry as
+`example:e2e:e2b-ci-job`.
+
+## Live checks
+
 Run `bun run test:source:live` for real Docker and kind Git clones with a local
 HTTPS issuer. The fixture uses HTTP Git only for synthetic data on the local
 test network and verifies that a captured credential fails before agent startup.

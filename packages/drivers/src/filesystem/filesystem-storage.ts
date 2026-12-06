@@ -38,6 +38,7 @@ interface FilesystemRef extends StorageRef {
   root: string;
   uid?: number;
   gid?: number;
+  image?: string;
 }
 
 interface StorageMetadata {
@@ -57,6 +58,8 @@ const MANIFEST_FILE = "manifest.json";
 export interface FilesystemStorageDriverOptions {
   workspaceRoot: string;
   checkpointRoot: string;
+  // Removes the storage root's content with the rights of the workload image's user.
+  reclaim?: (root: string, image: string) => Promise<void>;
 }
 
 function assertSafeRoot(value: string, name: string): string {
@@ -87,8 +90,10 @@ export class FilesystemStorageDriver implements WorkspaceStorageDriver {
   readonly kind = "filesystem";
   private readonly workspaceRoot: string;
   private readonly checkpointRoot: string;
+  private readonly reclaim?: FilesystemStorageDriverOptions["reclaim"];
 
   constructor(options: FilesystemStorageDriverOptions) {
+    this.reclaim = options.reclaim;
     this.workspaceRoot = assertSafeRoot(options.workspaceRoot, "workspaceRoot");
     this.checkpointRoot = assertSafeRoot(options.checkpointRoot, "checkpointRoot");
     if (this.workspaceRoot === this.checkpointRoot) {
@@ -149,6 +154,7 @@ export class FilesystemStorageDriver implements WorkspaceStorageDriver {
       root,
       uid: input.uid,
       gid: input.gid,
+      ...(input.image ? { image: input.image } : {}),
     };
     return { ref, mounts: await this.runtimeMounts(ref, input.mounts) };
   }
@@ -301,7 +307,20 @@ export class FilesystemStorageDriver implements WorkspaceStorageDriver {
 
   async deleteStorage(ref: StorageRef): Promise<void> {
     const storage = this.storageRef(ref);
-    await deleteStorageRoot(storage.root);
+    try {
+      await deleteStorageRoot(storage.root);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EACCES" && code !== "EPERM") throw error;
+      // Without a helper, name the cause. The workspace keeps retrying its cleanup until then.
+      if (!this.reclaim || !storage.image)
+        throw new Error(
+          `Workspace storage ${storage.root} holds files of user ${storage.uid} that this controller cannot delete. Run the controller as root or as that user.`,
+          { cause: error },
+        );
+      await this.reclaim(storage.root, storage.image);
+      await deleteStorageRoot(storage.root);
+    }
   }
 
   readExports(ref: StorageRef, mounts: string[], limits: { bytes: number; files: number }, signal: AbortSignal) {

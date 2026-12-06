@@ -5,6 +5,7 @@ import { workloadCredentialReferences } from "./runtime-credentials";
 import { parseTemplateManifest } from "./template";
 import { RuntimeTemplatePolicySchema, ServiceSchema } from "./template-alpha-schema";
 import { isWorkloadTemplate } from "./workload-format";
+import { workloadSourcePolicy } from "./workload-source";
 import { parseWorkloadTemplate, type WorkloadTemplate } from "./workload-template";
 
 // The authored manifest remains the immutable identity. Lifecycle owners share
@@ -50,6 +51,7 @@ export function workloadLifecycle(manifest: WorkloadTemplate) {
       ...lifecycle?.persistence,
       mounts: [...(lifecycle?.persistence.mounts ?? []), ...finiteOutputMounts(spec)],
     },
+    source: spec.source ? workloadSourcePolicy(spec.source) : null,
     checkpointHook: lifecycle?.checkpointHook,
     maxLaunchInputBytes: lifecycle?.maxLaunchInputBytes,
   });
@@ -81,7 +83,11 @@ export function runtimeTemplateDefinition(input: unknown) {
     if (!SecretNameSchema.safeParse(slot.policyRef).success)
       throw new ApiError("validation.invalid", "A fixed-scope credential slot must name an issuer secret.");
   }
-  if (spec.lifecycle?.persistence.mounts.length && !spec.lifecycle.checkpointHook)
+  // A source checkout holds plain files, so only other persistent mounts need the image to quiesce them.
+  const checkpointed = spec.lifecycle?.persistence.mounts.filter(
+    (mount) => mount.name !== spec.source?.destinationMount,
+  );
+  if (checkpointed?.length && !spec.lifecycle?.checkpointHook)
     throw new ApiError("validation.invalid", "Persistent service workloads require an image-owned checkpoint hook.");
   return { ...parsed, policy: workloadLifecycle(parsed.manifest), workload: parsed.manifest };
 }
