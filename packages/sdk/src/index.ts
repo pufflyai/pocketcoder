@@ -71,7 +71,7 @@ export type { SessionEventOptions } from "./resources/sessions/events";
 export { SessionFilesApi } from "./resources/sessions/files";
 export { SessionRequestsApi } from "./resources/sessions/requests";
 export { type SessionPreviewOptions, SessionsApi, type StopReceipt } from "./resources/sessions/sessions";
-export { type TemplateSummary, TemplatesApi } from "./resources/templates/templates";
+export { type GitTemplateSource, type TemplateSummary, TemplatesApi } from "./resources/templates/templates";
 export {
   TerminalConnection,
   type TerminalConnectOptions,

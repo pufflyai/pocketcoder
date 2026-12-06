@@ -114,6 +114,7 @@
     "ci:test": "bun --no-env-file test --timeout 10000 scripts/ci",
     "inventory": "bun --no-env-file scripts/inventory/index.ts",
     "inventory:test": "bun --no-env-file test --timeout 10000 scripts/inventory",
+    "example:e2e:e2b-git-recipes": "bun --no-env-file examples/e2e/e2b-git-recipes.ts",
     "example:e2e:e2b-rivet": "bun --no-env-file examples/e2e/e2b-rivet.ts",
     "example:e2e:e2b-managed-sessions": "bun --no-env-file examples/e2e/e2b-managed-sessions.ts",
     "example:e2e:e2b-controller-restart": "bun --no-env-file examples/e2e/e2b-controller-restart.ts",
