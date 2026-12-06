@@ -68,6 +68,8 @@ export function finiteProcess(source: { spec: Record<string, unknown> }) {
 // A local stand-in for the self-hosted E2B control API. It records sandbox creates and refuses them.
 // A failed build can keep its alias and its default tag.
 export function fakeE2bApi(build: "missing" | "failed" | "built", createStatus = 507) {
+  const tags: Record<string, string> = { default: buildId };
+  let aliasLookups = 0;
   const creates: Record<string, unknown>[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -75,13 +77,16 @@ export function fakeE2bApi(build: "missing" | "failed" | "built", createStatus =
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (path.startsWith("/templates/aliases/")) {
+        aliasLookups++;
         return build === "missing"
           ? Response.json({ code: 404, message: "not found" }, { status: 404 })
           : Response.json({ templateID: "template", public: false });
       }
       // E2B tags a build when it is requested, so a failed build still has the "default" tag.
       if (path === "/templates/template/tags") {
-        return Response.json([{ tag: "default", buildID: buildId, createdAt: new Date().toISOString() }]);
+        return Response.json(
+          Object.entries(tags).map(([tag, buildID]) => ({ tag, buildID, createdAt: new Date().toISOString() })),
+        );
       }
       if (path === `/templates/template/builds/${buildId}/status`) {
         const status = build === "built" ? "ready" : "error";
@@ -96,5 +101,5 @@ export function fakeE2bApi(build: "missing" | "failed" | "built", createStatus =
       return new Response(null, { status: 404 });
     },
   });
-  return { server, creates };
+  return { server, creates, tags, aliasLookups: () => aliasLookups };
 }

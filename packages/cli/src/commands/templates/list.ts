@@ -13,7 +13,8 @@ export function addListCommand(parser: Argv) {
       if (flags.json) console.log(JSON.stringify(items, null, 2));
       else {
         for (const item of items) {
-          console.log(`${item.name}@${item.version}\t${item.status}\t${item.digest.slice(0, 19)}...`);
+          const recipe = item.recipe ? `\t${item.recipe.provider.kind}\t${item.recipe.source.revision}` : "";
+          console.log(`${item.name}@${item.version}\t${item.status}\t${item.digest.slice(0, 19)}...${recipe}`);
         }
       }
     },
