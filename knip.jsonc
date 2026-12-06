@@ -33,6 +33,7 @@
         "examples/e2e/installed-client/*.ts",
         // Bundled into the stand-in agentOS package by stand-in-package.ts.
         "examples/local/stand-in-cli.ts",
+        "examples/recipes/e2b/custom-tool/recipe-tool.ts",
         "examples/**/*.test.ts"
       ]
     },

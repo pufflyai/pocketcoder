@@ -4,12 +4,13 @@ import { ApiClient, ConnectionConfig, type ConnectionOpts, Template } from "e2b"
 
 // Change RECIPE whenever the build steps change, so every workload gets a fresh E2B build.
 const RECIPE = "pocketcoder-e2b-docker/v1";
-const BASE_IMAGE = "ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391";
+export const E2B_BASE_IMAGE = "ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391";
 // Self-hosted E2B runs x86_64 KVM workers.
 const DOCKER = {
   url: "https://download.docker.com/linux/static/stable/x86_64/docker-29.10.1.tgz",
   sha256: "061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962",
 };
+export const E2B_BUILD_TAG_FILE = "/etc/pocketcoder-build-tag";
 const PINNED_IMAGE = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
 const DOCKER_READY = "for i in $(seq 1 60); do docker info >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1";
 
@@ -25,22 +26,27 @@ const even = (value: number) => 2 * Math.ceil(value / 2);
 export function e2bVmResources({ cpu, memory }: Pick<RuntimeTemplatePolicy["resources"], "cpu" | "memory">) {
   const cores = cpu.endsWith("m") ? Number(cpu.slice(0, -1)) / 1000 : Number(cpu);
   const mebibytes = memory.endsWith("Gi") ? Number(memory.slice(0, -2)) * 1024 : Number(memory.slice(0, -2));
-  return { cpuCount: even(cores), memoryMB: even(mebibytes + 1024) } satisfies E2bVmResources;
+  const cpuCount = even(cores);
+  const memoryMB = even(mebibytes + 1024);
+  if (cores <= 0 || mebibytes <= 0 || !Number.isSafeInteger(cpuCount) || !Number.isSafeInteger(memoryMB))
+    throw new Error("E2B CPU and memory must be positive and fit in whole VM units.");
+  return { cpuCount, memoryMB } satisfies E2bVmResources;
 }
 
-export function e2bTemplateAlias(images: string[], resources: E2bVmResources) {
+export function e2bTemplateAlias(images: string[], resources: E2bVmResources, gitRecipe = false) {
   if (!images.length || images.some((image) => !PINNED_IMAGE.test(image)))
     throw new Error("E2B templates need digest-pinned images.");
-  const identity = JSON.stringify([RECIPE, BASE_IMAGE, DOCKER, [...new Set(images)].sort(), resources]);
+  const recipe = gitRecipe ? `${RECIPE}-verified` : RECIPE;
+  const identity = JSON.stringify([recipe, E2B_BASE_IMAGE, DOCKER, [...new Set(images)].sort(), resources]);
   return `pocketcoder-${createHash("sha256").update(identity).digest("hex").slice(0, 20)}`;
 }
 
-export function e2bTemplate(spec: RuntimeTemplatePolicy, egressImage?: string) {
+export function e2bTemplate(spec: RuntimeTemplatePolicy, egressImage?: string, gitRecipe = false) {
   if (spec.network.mode === "restricted" && !egressImage)
     throw new Error("Restricted E2B workspaces need POCKETCODER_EGRESS_IMAGE.");
   const images = spec.network.mode === "restricted" ? [spec.image, egressImage as string] : [spec.image];
   const resources = e2bVmResources(spec.resources);
-  return { images, resources, alias: e2bTemplateAlias(images, resources) };
+  return { images, resources, alias: e2bTemplateAlias(images, resources, gitRecipe) };
 }
 
 // E2B creates the alias and its "default" tag when a build is requested, even if that
@@ -60,10 +66,11 @@ export async function e2bTemplateBuild(alias: string, connection: ConnectionOpts
 
 // The VM boots with Docker running and the workload images already loaded,
 // so a launch starts containers without pulling from a registry.
-export function e2bTemplateRecipe(images: string[]) {
-  const pulls = images.map((image) => `docker pull --quiet '${image}'`).join(" && ");
-  return Template()
-    .fromImage(BASE_IMAGE)
+export function e2bTemplateRecipe(images: string[], buildTag?: string) {
+  const shellString = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  const pulls = images.map((image) => `docker pull --quiet ${shellString(image)}`).join(" && ");
+  const recipe = Template()
+    .fromImage(E2B_BASE_IMAGE)
     .setUser("root")
     .aptInstall(["ca-certificates", "curl", "iptables"])
     .runCmd(
@@ -82,6 +89,8 @@ export function e2bTemplateRecipe(images: string[]) {
         'kill "$(cat /var/run/docker.pid)"',
         "while [ -e /var/run/docker.pid ]; do sleep 1; done",
       ].join(" && "),
-    )
-    .setStartCmd("dockerd >/var/log/dockerd.log 2>&1", "docker info >/dev/null");
+    );
+  // Keep the unique stamp after the image pulls so E2B can reuse their cached layers.
+  if (buildTag) recipe.runCmd(`printf '%s' ${shellString(buildTag)} > ${E2B_BUILD_TAG_FILE}`);
+  return recipe.setStartCmd("dockerd >/var/log/dockerd.log 2>&1", "docker info >/dev/null");
 }
