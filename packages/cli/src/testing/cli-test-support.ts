@@ -1,6 +1,6 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 interface CliResult {
   exitCode: number;
@@ -37,6 +37,7 @@ export async function runCli(args: readonly string[], options: RunCliOptions = {
   const env: Record<string, string | undefined> = { ...Bun.env, NO_COLOR: "1" };
   delete env.FORCE_COLOR;
   for (const key of Object.keys(env)) if (key.startsWith("POCKETCODER_")) delete env[key];
+  env.POCKETCODER_CREDENTIAL_FILE = join(dirname(emptyEnvironmentFile), "device.json");
   Object.assign(env, options.env);
   // A caller-supplied cwd controls discovery already, and may hold its own `.env`.
   const isolateEnvironment = options.cwd === undefined && !controlsEnvironment(args);

@@ -1,0 +1,30 @@
+{
+  "name": "@pstdio/pocketcoder-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Optional authentication gateway for PocketCoder.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pufflyai/pocketcoder.git",
+    "directory": "packages/gateway"
+  },
+  "scripts": {
+    "start": "bun --no-env-file src/server.ts",
+    "test": "bun --no-env-file test --timeout 20000",
+    "typecheck": "tsc --project ./tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "jose": "^6.3.0",
+    "openid-client": "^6.9.1",
+    "zod": "^4.0.0",
+    "@pstdio/pocketcoder-contracts": "workspace:*"
+  },
+  "nx": {
+    "tags": [
+      "scope:gateway",
+      "type:app"
+    ]
+  }
+}

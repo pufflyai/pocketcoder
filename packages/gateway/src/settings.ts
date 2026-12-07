@@ -1,0 +1,84 @@
+import { SCOPES } from "@pstdio/pocketcoder-contracts";
+import { z } from "zod";
+
+export const httpsOrigin = z.url({ protocol: /^https$/ }).refine((value) => new URL(value).origin === value);
+const issuerUrl = z.url({ protocol: /^https$/ }).refine((value) => {
+  const url = new URL(value);
+  return !url.username && !url.password && !url.search && !url.hash;
+});
+const controllerOrigin = z.url({ protocol: /^https?$/ }).refine((value) => new URL(value).origin === value);
+
+export const machineScopes = [
+  "templates:read",
+  "workspaces:create",
+  "workspaces:read",
+  "workspaces:cancel",
+  "conversations:read",
+  "logs:read",
+] as const;
+
+const grant = z.strictObject({
+  controller: controllerOrigin,
+  principalId: z.uuid(),
+  templates: z
+    .array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/))
+    .min(1)
+    .max(100),
+  issuerKey: z.string().regex(/^pkt_[A-Za-z0-9_-]+$/),
+  scopes: z
+    .array(z.enum(SCOPES).exclude(["admin", "principals:admin", "keys:write"]))
+    .min(1)
+    .default([...machineScopes]),
+});
+const tenant = grant
+  .extend({
+    subject: z.string().min(1).max(255).optional(),
+    email: z
+      .email()
+      .transform((value) => value.toLowerCase())
+      .optional(),
+  })
+  .refine((value) => value.subject !== undefined || value.email !== undefined);
+const machine = grant.extend({
+  tokenDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  expiresAt: z.iso.datetime(),
+});
+const settings = z
+  .strictObject({
+    issuer: issuerUrl.optional(),
+    clientId: z.string().min(1).max(255).optional(),
+    publicOrigin: httpsOrigin.optional(),
+    tenants: z.array(tenant),
+    machines: z.array(machine).default([]),
+  })
+  .refine(
+    (value) => Boolean(value.issuer && value.clientId) || (!value.issuer && !value.clientId && !value.tenants.length),
+  );
+
+export const connection = z.object({
+  endpoint: controllerOrigin,
+  token: z.string().regex(/^pkt_[A-Za-z0-9_-]+$/),
+  expiresAt: z.iso.datetime(),
+});
+
+export type Connection = z.infer<typeof connection>;
+export type Grant = z.infer<typeof grant>;
+export const deviceLogin = connection.extend({ sessionToken: z.string().regex(/^pds_[A-Za-z0-9_-]{43}$/) });
+
+export function parseSettings(input: unknown) {
+  const result = settings.safeParse(input);
+  if (!result.success) {
+    throw new Error(`Invalid enrollment configuration at ${result.error.issues[0]?.path.join(".") || "root"}.`);
+  }
+  const { issuer, clientId, publicOrigin, tenants, machines } = result.data;
+  const bindings = new Map(tenants.map((entry) => [entry.subject ?? `email:${entry.email}`, entry]));
+  const machineBindings = new Map(machines.map((entry) => [entry.tokenDigest, entry]));
+  const enrolledEmails = tenants.flatMap((entry) => entry.email ?? []);
+  if (bindings.size !== tenants.length || new Set(enrolledEmails).size !== enrolledEmails.length) {
+    throw new Error("An identity may have only one account binding.");
+  }
+  if (machineBindings.size !== machines.length) throw new Error("A machine token may have only one account binding.");
+  return { issuer, clientId, publicOrigin, bindings, machineBindings };
+}
+
+export type EnrollmentSettings = ReturnType<typeof parseSettings>;

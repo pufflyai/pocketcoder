@@ -5,6 +5,7 @@ import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import { PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { databaseLocation, storeKind } from "@pstdio/pocketcoder-server/store-config";
 import { parse as parseDotenv } from "dotenv";
+import { deviceSessionClient } from "./device-session";
 
 export interface Flags {
   [key: string]: unknown;
@@ -66,10 +67,12 @@ export function loadProjectEnvironment(flags: Flags): void {
 }
 
 export function controlPlaneClient() {
-  const url = process.env.POCKETCODER_URL ?? "http://127.0.0.1:8090";
+  const url = process.env.POCKETCODER_URL;
   const apiKey = process.env.POCKETCODER_KEY;
-  if (!apiKey) fail("POCKETCODER_KEY is required for this command");
-  return new PocketCoderClient({ baseUrl: url, apiKey });
+  if (apiKey) return new PocketCoderClient({ baseUrl: url ?? "http://127.0.0.1:8090", apiKey });
+  const session = deviceSessionClient(url);
+  if (session) return session;
+  fail("POCKETCODER_KEY is required for this command. You can also sign in to a service that issues a device session.");
 }
 
 // Folder backups, off-node backups and folder recovery copy the embedded data folder.
