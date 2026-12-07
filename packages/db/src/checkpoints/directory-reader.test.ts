@@ -18,6 +18,21 @@ function descriptors() {
   return readdirSync("/dev/fd").length;
 }
 
+// open() takes the lowest free slot. Keep lower slots occupied until the original is reused.
+function reopenDirectoryDescriptor(root: string, original: number) {
+  const lower: number[] = [];
+  try {
+    let descriptor = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY);
+    while (descriptor < original) {
+      lower.push(descriptor);
+      descriptor = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY);
+    }
+    return descriptor;
+  } finally {
+    for (const descriptor of lower) closeSync(descriptor);
+  }
+}
+
 test("native directory iteration reads a wide real directory one name at a time", async () => {
   await fixture(async (root) => {
     for (let i = 0; i < 2048; i++) writeFileSync(join(root, `file-${i}`), "");
@@ -100,7 +115,7 @@ test("closed readers refuse before touching a reused native descriptor", async (
     const directory = openCheckpointDirectory(root, () => {});
     const original = directory.descriptor;
     directory.close();
-    const replacement = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY);
+    const replacement = reopenDirectoryDescriptor(root, original);
     try {
       expect(replacement).toBe(original);
       expect(() => directory.read()).toThrow("closed");
@@ -115,21 +130,30 @@ test("closed readers refuse before touching a reused native descriptor", async (
 test("close from an authority check refuses even when the actual descriptor is reused", async () => {
   await fixture(async (root) => {
     let armed = false;
+    let lower: number | undefined = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY);
     let replacement: number | undefined;
-    const directory = openCheckpointDirectory(root, () => {
-      if (!armed) return;
-      armed = false;
-      directory.close();
-      replacement = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY);
-    });
     try {
-      armed = true;
-      expect(() => directory.validate()).toThrow("closed");
-      expect(replacement).toBe(directory.descriptor);
-      if (replacement === undefined) throw new Error("Expected real replacement descriptor");
-      expect(fstatSync(replacement).isDirectory()).toBe(true);
+      const directory = openCheckpointDirectory(root, () => {
+        if (!armed) return;
+        armed = false;
+        directory.close();
+        if (lower === undefined) throw new Error("Expected lower descriptor");
+        closeSync(lower);
+        lower = undefined;
+        replacement = reopenDirectoryDescriptor(root, directory.descriptor);
+      });
+      try {
+        expect(lower).toBeLessThan(directory.descriptor);
+        armed = true;
+        expect(() => directory.validate()).toThrow("closed");
+        expect(replacement).toBe(directory.descriptor);
+        if (replacement === undefined) throw new Error("Expected real replacement descriptor");
+        expect(fstatSync(replacement).isDirectory()).toBe(true);
+      } finally {
+        directory.close();
+      }
     } finally {
-      directory.close();
+      if (lower !== undefined) closeSync(lower);
       if (replacement !== undefined) closeSync(replacement);
     }
   });
