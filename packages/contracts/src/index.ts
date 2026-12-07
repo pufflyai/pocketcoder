@@ -253,6 +253,7 @@ export {
   GitTemplateSourceSchema,
   type RecipeProvider,
 } from "./templates/git-recipe";
+export * from "./templates/provider-operations";
 export * from "./templates/runtime-credentials";
 export { sessionTemplate } from "./templates/session-template";
 export * from "./templates/template";

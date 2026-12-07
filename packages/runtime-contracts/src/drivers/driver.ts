@@ -4,6 +4,7 @@ import type {
   PersistenceMount,
   PoolProviderInput,
   ProviderInput,
+  ProviderOperation,
   TemplateSnapshot,
 } from "@pstdio/pocketcoder-contracts";
 import type { WorkspaceRow } from "../types";
@@ -81,6 +82,8 @@ export interface WorkspaceDriver {
   readonly kind: string;
   // Input storage profiles this deployment can qualify. Omitted means the Docker controller-readonly profile.
   readonly inputStorageProfiles?: readonly InputProjectionStorage["profile"][];
+  // Operations this provider cannot serve. The API refuses them with operation.unsupported.
+  readonly unsupportedOperations?: readonly ProviderOperation[];
   create(launch: WorkspaceLaunch): Promise<ProviderRef>;
   createWarm(launch: WarmRuntimeLaunch): Promise<ProviderRef>;
   uncommittedWarmProvider?(runtime: { id: string; templateDigest: string }): Promise<ProviderRef>;

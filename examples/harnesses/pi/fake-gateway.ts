@@ -54,6 +54,7 @@ function lastUserPrompt(body: ChatRequest): string {
 // The managed producer tells Pi where returned files go; the fixture reads it back from there.
 const OUTPUT_DIR = /Save every file you want to return to the user in (\S+)\. /;
 const WRITE_PROMPT = /^Write (\S+) containing: (.+)$/s;
+const WRITE_READ_PROMPT = /^Write (\S+) containing: (.+), then read it back\.$/s;
 const PUBLISH_PROMPT = /^Publish (\S+) containing: (.+)$/s;
 // A side effect that takes a while, so a check can restart the controller in the middle of it
 // and then count the appended lines to prove the command ran once.
@@ -81,6 +82,19 @@ function publishCompletion(body: ChatRequest, name: string, text: string) {
       command: `pocketcoder-supervisor session publish-file --file ${path} --media-type text/plain`,
     });
   return { delta: { role: "assistant", content: `Published ${name}` }, finishReason: "stop" as const };
+}
+
+// Writes the file, reads it back, then quotes what the read returned.
+function writeReadCompletion(body: ChatRequest, path: string, text: string) {
+  const messages = body.messages ?? [];
+  const results = messages.slice(messages.findLastIndex((message) => message.role === "user") + 1);
+  const read = results.filter((message) => message.role === "tool");
+  if (read.length === 0) return toolCall("call_write_file", "write", { path, content: text });
+  if (read.length === 1) return toolCall("call_read_file", "read", { path });
+  return {
+    delta: { role: "assistant", content: `Read back: ${textOf(read[1]?.content)}` },
+    finishReason: "stop" as const,
+  };
 }
 
 function writeCompletion(body: ChatRequest, name: string, text: string) {
@@ -119,6 +133,8 @@ function completion(body: ChatRequest): {
       timeout: 120,
     });
   }
+  const writeRead = WRITE_READ_PROMPT.exec(asked);
+  if (writeRead?.[1] && writeRead[2]) return writeReadCompletion(body, writeRead[1], writeRead[2]);
   const write = WRITE_PROMPT.exec(asked);
   if (write?.[1] && write[2]) return writeCompletion(body, write[1], write[2]);
   const token = /^Reply with exactly this diagnostic token: (pocketcoder-doctor-[\da-f-]+)$/.exec(
@@ -181,6 +197,11 @@ function heldReply(model: string, created: number): Response {
     },
   });
   return new Response(stream, { headers: EVENT_STREAM_HEADERS });
+}
+
+// How many turns started with this prompt: a turn's later calls carry its tool results.
+export function turnStarts(requests: ChatRequest[], prompt: string) {
+  return requests.filter((body) => lastUserPrompt(body) === prompt && !hasToolResult(body)).length;
 }
 
 // `observe` sees every authorized completion request, so tests can count model calls.

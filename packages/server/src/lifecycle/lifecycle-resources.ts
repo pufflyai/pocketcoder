@@ -18,6 +18,7 @@ import {
   KubernetesSecretResolver,
   KubernetesSharedStorage,
   type RegistryResolver,
+  RivetDriver,
   resolveE2bRecipeProvider,
 } from "@pstdio/pocketcoder-drivers";
 import {
@@ -105,6 +106,10 @@ export function createWorkspaceDriver(
     const inputs = dockerInputProjectionOptions(config);
     if (!config.e2b || !inputs) throw new Error("E2B workspace driver is missing its deployment settings.");
     return new E2bDriver({ ...config.e2b, ...egress, inputs });
+  }
+  if (config.driverKind === "rivet") {
+    if (!config.rivet) throw new Error("Rivet workspace driver is missing its deployment settings.");
+    return new RivetDriver(config.rivet);
   }
   if (config.driverKind === "kubernetes") {
     if (config.inputStorage?.projection) throw new Error("Daemon-host input projection is supported by Docker only.");

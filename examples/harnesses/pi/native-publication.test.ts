@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { digestOf, sha256Hex } from "@pstdio/pocketcoder-contracts";
-import { piRunner, SessionProducer, supervisorEntrypoint } from "@pstdio/pocketcoder-supervisor/testing";
+import { fileJournal, piRunner, SessionProducer, supervisorEntrypoint } from "@pstdio/pocketcoder-supervisor/testing";
 import { writeModelConfig } from "./starter/src/model-route";
 
 test("the pinned Pi CLI publishes a generated report using its real Bash tool", async () => {
@@ -78,7 +78,7 @@ test("the pinned Pi CLI publishes a generated report using its real Bash tool", 
   `,
   );
   const producer = new SessionProducer(
-    join(root, "requests"),
+    fileJournal(join(root, "requests")),
     piRunner([process.execPath, wrapper], join(root, "sessions")),
   );
   const execution = {

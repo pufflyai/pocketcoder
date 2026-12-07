@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { envelopeWithFiles } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { SessionProducer } from "./producer";
 
 test.each([
@@ -16,7 +17,7 @@ test.each([
     const directory = await mkdtemp(join(tmpdir(), "pc-retained-metadata-"));
     const input = envelopeWithFiles(["earlier.txt", "new.txt"]);
     const files = input.acceptance.inputs.objects;
-    const producer = new SessionProducer(directory, async ({ acceptance, emit }) => {
+    const producer = new SessionProducer(fileJournal(directory), async ({ acceptance, emit }) => {
       emit("inventory", "assistant", [
         { type: "text", text: acceptance.inputs.objects.map((file) => file.name).join(",") },
       ]);
@@ -48,7 +49,7 @@ test.each([
 ])("$name metadata cannot select files outside the frozen request inventory", async ({ ids }) => {
   const directory = await mkdtemp(join(tmpdir(), "pc-input-selection-"));
   const input = envelopeWithFiles(["accepted.txt"]);
-  const producer = new SessionProducer(directory, async () => {});
+  const producer = new SessionProducer(fileJournal(directory), async () => {});
   try {
     const request = { ...input, requestInputIds: ids(input.acceptance.inputs.objects[0]!.fileId) };
     await expect(producer.accept(request)).rejects.toThrow("Invalid request input IDs");

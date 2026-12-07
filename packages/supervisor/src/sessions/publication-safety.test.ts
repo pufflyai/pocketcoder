@@ -3,6 +3,7 @@ import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { SessionProducer, type SessionRun } from "./producer";
 
 test.each([
@@ -34,7 +35,7 @@ test.each([
   await symlink(directory, join(directory, "root-link"));
   await link(join(directory, "secret.txt"), join(output, "hard-link"));
   expect(Bun.spawnSync(["mkfifo", join(output, "pipe")]).exitCode).toBe(0);
-  const producer = new SessionProducer(join(directory, "journal"), async (run) => {
+  const producer = new SessionProducer(fileJournal(join(directory, "journal")), async (run) => {
     if (!run.publishFile) throw new Error("Missing publication capability");
     // Preserve '..' so the selected input reaches the boundary unchanged.
     const selection = { path: `${directory}/${path}`, name: filename, mediaType: "text/plain" };
@@ -59,7 +60,7 @@ test("a stopped native request cannot publish again and keeps its selected bytes
   const path = join(directory, "report.txt");
   await writeFile(path, "done");
   let publish: SessionRun["publishFile"];
-  const producer = new SessionProducer(join(directory, "journal"), async (run) => {
+  const producer = new SessionProducer(fileJournal(join(directory, "journal")), async (run) => {
     publish = run.publishFile;
     if (!publish) throw new Error("Missing publication capability");
     publish({ path, mediaType: "text/plain" });
