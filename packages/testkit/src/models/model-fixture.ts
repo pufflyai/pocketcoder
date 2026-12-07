@@ -2,14 +2,17 @@
 // write tool call, then a read tool call, then a final message that quotes what the read returned.
 // Asked what it was told to write earlier, it answers from the history it was sent. Asked to read a
 // file back, it calls read and quotes the result, so a test sees which files a workspace holds.
+// Asked to run a command, it calls bash and quotes the output.
 
 type Message = { role: string; content?: unknown };
 type Request = { authorization: string | null; messages: Message[] };
 
 const WRITE = /^Write (\S+) containing: (.+), then read it back\.$/s;
 const READ = /^Read (\S+) back\.$/;
+const RUN = /^Run `(.+)`\.$/s;
 export const RECALL_PROMPT = "What did I ask you to write earlier?";
 export const readBackPrompt = (path: string) => `Read ${path} back.`;
+export const runPrompt = (command: string) => `Run \`${command}\`.`;
 
 function textOf(content: unknown) {
   if (typeof content === "string") return content;
@@ -33,6 +36,11 @@ function reply(messages: Message[]) {
   if (read) {
     if (results.length === 0) return toolCall("read", { path: read[1] });
     return { content: `Read back: ${textOf(results[0]?.content)}` };
+  }
+  const run = RUN.exec(prompt);
+  if (run) {
+    if (results.length === 0) return toolCall("bash", { command: run[1] });
+    return { content: `Ran: ${textOf(results[0]?.content)}` };
   }
   if (prompt === RECALL_PROMPT) {
     const earlier = JSON.stringify(messages.slice(0, last + 1)).match(/Write (\S+) containing: ([^,]+), then read/);

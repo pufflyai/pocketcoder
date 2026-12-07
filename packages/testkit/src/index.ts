@@ -7,7 +7,7 @@ export {
   fixtureTemplateSleep,
   fixtureTemplateTerminal,
 } from "./fixtures/fixtures";
-export { RECALL_PROMPT, readBackPrompt, startModelFixture } from "./models/model-fixture";
+export { RECALL_PROMPT, readBackPrompt, runPrompt, startModelFixture } from "./models/model-fixture";
 export {
   registerStoreContract,
   type StoreContractHarness,
