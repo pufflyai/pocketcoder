@@ -51,6 +51,10 @@ export async function confirmCredential(
   if (!deps.workspaceLeases || !(await activeConnectionWorkspace(deps, connection))) return;
   try {
     await deps.workspaceLeases.completeRenewal(connection.workspaceId, payload.previous_lease_id, payload.lease_id);
+    // The renewed lease is installed now. Without this, session recovery would see an unconfirmed
+    // lease, mark the session as provisioning, and mint and install it all over again.
+    connection.installedLeases ??= new Set();
+    connection.installedLeases.add(payload.lease_id);
     await deps.assertAccountAllowed?.();
     if (await activeConnectionWorkspace(deps, connection))
       deps.hub.send(connection, "credential_installed_ack", payload);

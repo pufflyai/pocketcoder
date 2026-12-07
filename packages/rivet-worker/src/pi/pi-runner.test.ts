@@ -9,6 +9,7 @@ import { openSandbox } from "../sandbox/agentos-sandbox";
 import { sqliteJournal } from "../storage/sqlite-journal";
 import { acceptRequest } from "../testing/requests";
 import { startTargetServer } from "../testing/target-server";
+import { modelGatewayOf } from "./model-gateway";
 import { openPiRunner } from "./pi-runner";
 
 const BEARER_FILE = "/run/pocketcoder/secrets/leases/model-gateway";
@@ -29,7 +30,13 @@ test("Pi edits and reads a file in the workspace sandbox and keeps each conversa
   const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-"));
   const model = startModelFixture();
   const workspace = await openSandbox();
-  const gateway = { url: model.url, model: "fixture", bearerFile: BEARER_FILE };
+  const instructions = "Use the template's finance tools to find the company before proposing a change.";
+  const gateway = modelGatewayOf({
+    PI_GATEWAY_URL: model.url,
+    PI_GATEWAY_MODEL: "fixture",
+    PI_GATEWAY_BEARER_FILE: BEARER_FILE,
+    PI_AGENT_INSTRUCTIONS: instructions,
+  });
   const workspaceId = crypto.randomUUID();
   const [first, sibling] = [crypto.randomUUID(), crypto.randomUUID()];
   const turn = (conversation: string, message: string) => acceptRequest(workspaceId, "actor@1", message, conversation);
@@ -45,6 +52,8 @@ test("Pi edits and reads a file in the workspace sandbox and keeps each conversa
     const done = await settled(producer, write);
     expect(done.outcome.status, JSON.stringify(done)).toBe("completed");
     expect(done.outcome.finalResponse).toContain("Read back: orbit-42");
+    const system = model.requests[0]?.messages.filter((message) => ["system", "developer"].includes(message.role));
+    expect(JSON.stringify(system)).toContain(instructions);
     const tools = done.messages?.flatMap((message) => message.parts ?? []).filter((part) => part.type === "tool");
     expect(tools?.map((part) => [part.name, part.status])).toEqual([
       ["write", "completed"],
@@ -134,6 +143,51 @@ test("an attached turn works in the target workspace and the session keeps its h
     target.stop();
     await rm(directory, { recursive: true, force: true });
     await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// A template package's CLI finds its API and its own session's token through the shell environment.
+test("the agent's shell gets the template's environment with each session's own lease paths", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-"));
+  const model = startModelFixture();
+  const workspace = await openSandbox();
+  const shellEnv = {
+    STAND_IN_API_URL: "https://api.example.com",
+    STAND_IN_TOKEN_FILE: "/run/pocketcoder/secrets/leases/cli",
+  };
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
+  const runner = await openPiRunner(
+    db,
+    workspace,
+    { url: model.url, model: "fixture", bearerFile: BEARER_FILE },
+    shellEnv,
+  );
+  const producer = new SessionProducer(await sqliteJournal(db), runner.run);
+  const [first, sibling] = [crypto.randomUUID(), crypto.randomUUID()];
+  const answer = async (session: string) => {
+    const request = acceptRequest(
+      crypto.randomUUID(),
+      "actor@1",
+      runPrompt("echo $STAND_IN_API_URL $STAND_IN_TOKEN_FILE"),
+      session,
+    );
+    await producer.accept(request);
+    return (await settled(producer, request)).outcome.finalResponse;
+  };
+  try {
+    for (const session of [first, sibling]) await workspace.leaseFiles.write(leaseOf(session), "lease");
+    expect(await answer(first)).toBe(
+      `Ran: https://api.example.com /run/pocketcoder/secrets/leases/sessions/${first}/cli\n`,
+    );
+    expect(await answer(sibling)).toBe(
+      `Ran: https://api.example.com /run/pocketcoder/secrets/leases/sessions/${sibling}/cli\n`,
+    );
+  } finally {
+    await runner.close();
+    await db.close();
+    await workspace.dispose();
+    await model.stop();
+    await rm(directory, { recursive: true, force: true });
   }
 }, 60_000);
 

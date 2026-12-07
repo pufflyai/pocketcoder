@@ -3,14 +3,19 @@
 import { createProvider, type Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 
-export type ModelGateway = { url: string; model: string; bearerFile?: string };
+export type ModelGateway = { url: string; model: string; bearerFile?: string; instructions?: string };
 
 // The template names the service's env keys; the controller replaces the credential slot with its lease path.
 export function modelGatewayOf(env: Record<string, string>): ModelGateway {
   const url = env.PI_GATEWAY_URL;
   const model = env.PI_GATEWAY_MODEL;
   if (!url || !model) throw new Error("A Pi session needs PI_GATEWAY_URL and PI_GATEWAY_MODEL.");
-  return { url, model, ...(env.PI_GATEWAY_BEARER_FILE ? { bearerFile: env.PI_GATEWAY_BEARER_FILE } : {}) };
+  return {
+    url,
+    model,
+    bearerFile: env.PI_GATEWAY_BEARER_FILE,
+    instructions: env.PI_AGENT_INSTRUCTIONS,
+  };
 }
 
 export const providerOf = (sessionId: string) => `session-${sessionId}`;
