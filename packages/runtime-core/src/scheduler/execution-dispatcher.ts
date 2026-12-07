@@ -51,6 +51,8 @@ export class ExecutionDispatcher {
   private readonly retries = new Map<string, { failures: number; dueAt: number }>();
   // Claimed requests whose input publication waited for capacity: nothing reached the producer yet.
   private readonly capacityWaits = new Map<string, number>();
+  // The connection epoch each request was sent on.
+  private readonly sent = new Map<string, number>();
 
   constructor(
     private readonly deps: {
@@ -162,6 +164,7 @@ export class ExecutionDispatcher {
       if (!keys.has(identity) && !this.ordinary.has(identity) && !this.controls.has(identity)) this.settled(key);
     }
     for (const key of this.capacityWaits.keys()) if (!keys.has(key)) this.capacityWaits.delete(key);
+    for (const key of this.sent.keys()) if (!keys.has(key)) this.sent.delete(key);
   }
 
   private clock() {
@@ -328,12 +331,13 @@ export class ExecutionDispatcher {
         throw error;
       }
       this.capacityWaits.delete(key);
+      this.sent.set(key, workspace.connectionEpoch);
     } else if (this.canReconcile(workspace, record)) {
       if ((await this.deps.transport.lookup(record, workspace)) === "absent") {
         const latest = await this.replayable(record.acceptance.execution, workspace.connectionEpoch);
         if (latest && this.allowed()) await this.dispatch(latest, false, workspace.connectionEpoch);
       }
-    } else await this.unknown(record, workspace, now);
+    } else if (!this.awaitsExit(workspace, record, key)) await this.unknown(record, workspace, now);
   }
 
   // A refused request is settled, never resent. A producer that can look it up reports whether a refused
@@ -361,6 +365,13 @@ export class ExecutionDispatcher {
   private capabilities(workspace: WorkspaceRow, record: ExecutionRecord) {
     const operation = workspace.runtimeRegistration?.template?.manifest.spec.operations[record.acceptance.operation];
     return operation ? (workspace.runtimeRegistration?.producer?.adapters[operation.adapter]?.capabilities ?? []) : [];
+  }
+  // A finite process reports its exit on the connection it was sent on, so a later scan
+  // leaves it alone. A producer without exact exits never reports, so its request is unknown.
+  private awaitsExit(workspace: WorkspaceRow, record: ExecutionRecord, key: string) {
+    return (
+      this.capabilities(workspace, record).includes("exact-exit") && this.sent.get(key) === workspace.connectionEpoch
+    );
   }
   private canReconcile(workspace: WorkspaceRow, record: ExecutionRecord) {
     const caps = this.capabilities(workspace, record);
