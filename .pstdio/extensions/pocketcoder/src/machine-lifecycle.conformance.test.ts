@@ -4,8 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
+import { createInstances as createHarnessInstances } from "harness-pocketcoder/client";
+import { createMachineHarness } from "harness-pocketcoder/harness";
 import { qualifySessionTemplate } from "../../../../examples/local/session-template";
-import { createMachineHarness } from "./agent";
+import { controllerTargetFiles } from "./harness-test-context";
 import { createInstances } from "./instances";
 import { createMachineCommands } from "./machine-commands";
 import { createMachineLifecycleActions } from "./machine-lifecycle-actions";
@@ -31,8 +33,9 @@ test("relaunch starts fresh; resume restores a real checkpoint with fresh launch
   const instances = createInstances(root);
   const actions = createMachineLifecycleActions(() => instances);
   const machines = createMachineCommands(() => instances);
-  const harness = createMachineHarness(() => instances);
+  const harness = createMachineHarness(() => createHarnessInstances(root));
   const ctx = {
+    targetFiles: controllerTargetFiles,
     ...makeCommandContext({
       params: {},
       projectId: randomUUID(),

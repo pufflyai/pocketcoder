@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { HarnessEventSink, JsonPatch, ResourceAnchor } from "@pstdio/sdk/extensions";
 import { createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
+import { createInstances as createHarnessInstances } from "harness-pocketcoder/client";
+import { createMachineHarness } from "harness-pocketcoder/harness";
 import { buildLocalImage } from "../../../../examples/local/runtime";
 import { qualifySessionTemplate } from "../../../../examples/local/session-template";
-import { createMachineHarness } from "./agent";
+import { controllerTargetFiles } from "./harness-test-context";
 import { createInstances } from "./instances";
 import { createLabCommands } from "./lab-commands";
-import { createMachineProvider, machinePath, machineRef } from "./machines";
+import { createMachineProvider, machineRef } from "./machines";
 
 const repo = resolve(import.meta.dir, "../../../..");
 const command = async (args: string[]) => {
@@ -64,10 +66,11 @@ test("launches a Docker agent in a selected instance, connects, follows up, and 
   const root = await mkdtemp(join(tmpdir(), "pocketcoder-agent-flow-"));
   const instances = createInstances(join(root, "instances"));
   const provider = createMachineProvider(() => instances);
-  const harness = createMachineHarness(() => instances);
+  const harness = createMachineHarness(() => createHarnessInstances(join(root, "instances")));
   const { ctx, anchors } = machineContext();
   const stateValues = createMemoryStorage();
   const harnessCtx = {
+    targetFiles: controllerTargetFiles,
     ...ctx,
     logger: console,
     state: {

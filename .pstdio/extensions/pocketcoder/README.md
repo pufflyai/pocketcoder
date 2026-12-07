@@ -2,22 +2,22 @@
 
 Launch local PocketCoder instances, create agent machines for an instance, and connect through native Prompt Studio sessions. Machines are controller records, separate from Prompt Studio workspaces. This repo extension replaces `pocketcoder-monitor`.
 
-For normal workspace provisioning, install [PocketCoder Workspaces](../pocketcoder-workspaces/README.md). It uses a host-managed controller connection and one configured template version. Both extensions work independently. Lab keeps the existing `pocketcoder.pocketcoder` identity, CLI namespace and existing provider references so existing test machines and sessions still resolve.
+For normal workspace provisioning, install [PocketCoder Workspaces](../pocketcoder-workspaces/README.md). It uses a host-managed controller connection and one configured template version. Lab keeps the `pocketcoder.pocketcoder` identity and existing machine references. **Connect to agent** opens a session with the standalone harness and loads the machine's retained conversation.
 
 ## Setup
 
-Use Prompt Studio extension API 0.4.0, Docker Engine, the repository-pinned Bun version, and the PocketCoder executable built from this checkout. This extension pins SDK 0.47.0-nightly.20261109030238, matching the tested host. The file-aware request routes require this implementation; use the executable built below.
+Use Prompt Studio extension API 0.6.3, Docker Engine, the repository-pinned Bun version, and the PocketCoder executable built from this checkout. Install the [PocketCoder harness](../harness-pocketcoder/README.md) in the same project to connect to a machine from Sessions.
 
 From the integration checkout:
 
 ```sh
-bun install
-bun install --cwd .pstdio/extensions/pocketcoder
+bun install --frozen-lockfile
 bun run lab:prepare
+pst extensions add .pstdio/extensions/harness-pocketcoder
 pst extensions dev .pstdio/extensions/pocketcoder
 ```
 
-The extension keeps its own dependencies and `bun.lock`. Install them before the root typecheck or tests. `lab:prepare` builds the native executable and SDK, then installs a self-contained SDK copy in the extension’s own `node_modules`. The host can load that copy without following workspace links. Run it again after SDK changes or dependency installation.
+The root lockfile pins the extension dependencies. `lab:prepare` builds the native executable and SDK, then installs a self-contained SDK copy in the Lab's `node_modules`. Run it again after SDK changes or dependency installation.
 
 Leave the executable field blank to use this project's `out/native/pocketcoder`. Lab tries `PATH` if there is no local build. An explicit executable path is also supported; relative paths use the project folder. Run `bun run build:native` if neither exists. Lab validates the executable before saving an instance.
 

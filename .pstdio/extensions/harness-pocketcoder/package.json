@@ -1,0 +1,33 @@
+{
+  "name": "harness-pocketcoder",
+  "version": "0.1.0",
+  "displayName": "PocketCoder",
+  "description": "Chat with agents running in PocketCoder machines.",
+  "publisher": "pocketcoder",
+  "main": "./extension.ts",
+  "engines": {
+    "pstdio": "^0.6.3"
+  },
+  "pstdio": {
+    "scope": "repo"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun --no-env-file test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pstdio/pocketcoder-sdk": "0.11.1",
+    "@pstdio/sdk": "0.50.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  },
+  "icon": "bot",
+  "exports": {
+    "./harness": "./src/agent.ts",
+    "./client": "./src/instance-client.ts"
+  }
+}
