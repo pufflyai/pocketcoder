@@ -12,7 +12,8 @@ import {
   type WorkloadExecutionReference,
 } from "@pstdio/pocketcoder-contracts";
 import type { WorkspaceRow } from "@pstdio/pocketcoder-runtime-contracts";
-import { eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { requiredRow } from "../../database/required-row";
 import { requireProcessCapacity } from "../budgets/process-capacity";
@@ -26,6 +27,19 @@ import { settleExecutionFailure } from "./execution-failure";
 import { requireExecutionInputs } from "./execution-inputs";
 import { lockExecutionSession, managedExecutionOwner, readExecution, writeExecution } from "./execution-owners";
 import { executionConflict, validateExecution } from "./execution-validation";
+
+// Leave uncertain or incompletely released executions for the existing dispatch checks.
+function mayNeedDispatch(record: AnyPgColumn) {
+  return and(
+    isNotNull(record),
+    or(
+      notInArray(sql<string>`${record}->>'phase'`, ["terminal", "canceled"]),
+      isNull(sql`${record}->>'acknowledgedAt'`),
+      isNull(sql`${record}->>'finalizedAt'`),
+      eq(sql<string>`${record}->'collection'->>'cleanupState'`, "pending"),
+    ),
+  );
+}
 
 export function createExecutionDispatch(context: DatabaseContext) {
   const {
@@ -60,11 +74,11 @@ export function createExecutionDispatch(context: DatabaseContext) {
       const rows = await db
         .select({ record: workspaces.processExecution })
         .from(workspaces)
-        .where(isNotNull(workspaces.processExecution));
+        .where(mayNeedDispatch(workspaces.processExecution));
       const requests = await db
         .select({ record: conversationRequests.execution })
         .from(conversationRequests)
-        .where(isNotNull(conversationRequests.execution));
+        .where(mayNeedDispatch(conversationRequests.execution));
       return [...rows, ...requests]
         .map((r) => requiredRow(r.record))
         .filter(
