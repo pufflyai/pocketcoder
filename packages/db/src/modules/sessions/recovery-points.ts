@@ -147,6 +147,11 @@ export function createManagedRecoveryPoints(context: DatabaseContext): ManagedRe
     async forget(ids) {
       if (ids.length) await db.delete(points).where(and(inArray(points.id, ids), eq(points.state, "retired")));
     },
+    async known(ids) {
+      if (!ids.length) return [];
+      const rows = await db.select({ id: points.id }).from(points).where(inArray(points.id, ids));
+      return rows.map((row) => row.id);
+    },
   };
 }
 

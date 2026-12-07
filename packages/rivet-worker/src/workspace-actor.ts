@@ -37,10 +37,10 @@ export const workspace = actor({
   onWake: (c) => {
     const input = launches.get(c.actorId);
     launches.delete(c.actorId);
-    // A restarted actor has no launch input and its registration secret is spent, so it stays idle
-    // and the controller treats the workspace as lost. Its conversations reach new compute through
-    // the controller's history.
-    if (!input) return;
+    // A restarted actor has no launch input and its registration secret is spent, so it can never
+    // serve its workspace again. It destroys itself, which deletes the old conversations in its
+    // storage. Its sessions continue on new compute from the controller's history and saved files.
+    if (!input) return c.destroy();
     c.keepAwake(
       (async () => {
         // Kept while it starts, so a destroy during start still ends it once it is up.

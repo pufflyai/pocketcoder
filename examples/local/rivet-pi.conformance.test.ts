@@ -9,7 +9,7 @@ import { dockerAvailable, startRivetEngine, startRivetWorker } from "@pstdio/poc
 import { type managed, PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { loadConfig } from "@pstdio/pocketcoder-server/config";
 import { startPocketCoderServer } from "@pstdio/pocketcoder-server/lifecycle";
-import { RECALL_PROMPT, startModelFixture } from "@pstdio/pocketcoder-testkit";
+import { RECALL_PROMPT, readBackPrompt, startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
 import { startLeaseGateway } from "./lease-gateway";
 
@@ -33,7 +33,7 @@ async function waitFor<T>(probe: () => Promise<T | null | undefined | false>, ms
 }
 
 test.skipIf(!dockerAvailable)(
-  "a managed Pi turn edits and reads a file in the actor's sandbox, and its history survives a worker restart",
+  "a managed Pi turn edits and reads a file in the actor's sandbox, and its history and files survive a worker restart",
   async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pc-rivet-pi-")));
     const upstreamBearer = randomUUID();
@@ -138,9 +138,12 @@ test.skipIf(!dockerAvailable)(
         new Set([`Bearer ${upstreamBearer}`]),
       );
 
-      // A crashed worker loses the workspace; the session's history reaches its next compute.
+      // A crashed worker loses the workspace; the session's history and saved files reach its next compute.
       await worker.restart();
       expect((await completed(a.sessionId, RECALL_PROMPT, "turn after worker restart")).finalResponse).toBe(RECALLED);
+      expect((await completed(a.sessionId, readBackPrompt("note.txt"), "files after restart")).finalResponse).toBe(
+        "Read back: orbit-42",
+      );
     } catch (error) {
       console.error(
         logs

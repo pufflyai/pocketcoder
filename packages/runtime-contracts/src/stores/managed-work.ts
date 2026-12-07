@@ -172,4 +172,6 @@ export interface ManagedRecoveryPointStore {
   // Retired points, and points that never committed once their grant expired.
   sweep(at: Date): Promise<{ id: string; archiveName: string | null }[]>;
   forget(ids: string[]): Promise<void>;
+  // Which of these point IDs still have a row.
+  known(ids: string[]): Promise<string[]>;
 }

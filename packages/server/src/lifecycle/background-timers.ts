@@ -27,6 +27,7 @@ export function startBackgroundTimers(
     executionDispatcher: import("../app").BuiltServer["executionDispatcher"];
     sessionRecovery: { tick(): Promise<void> };
     sessionPurge: { tick(): Promise<void> };
+    hub: { closeSilent(now: Date): string[] };
     recovery?: { sweep(): Promise<number> };
     maintenance: Maintenance;
     log: ServerLog;
@@ -58,6 +59,13 @@ export function startBackgroundTimers(
     start(config.schedulerIntervalMs, () => closeEndedTurns(deps), "conversation sweep failed"),
     start(config.schedulerIntervalMs, () => deps.sessionRecovery.tick(), "session placement failed"),
     start(config.schedulerIntervalMs, () => deps.sessionPurge.tick(), "session purge failed"),
+    start(
+      config.schedulerIntervalMs,
+      async () => {
+        for (const id of deps.hub.closeSilent(new Date())) log(`ws ${id}: closed after missed heartbeats`);
+      },
+      "silent connection sweep failed",
+    ),
     start(
       60_000,
       async () => {
@@ -117,6 +125,7 @@ export function builtTimerDeps(built: import("../app").BuiltServer) {
     executionDispatcher: built.executionDispatcher,
     sessionRecovery: built.sessionRecovery,
     sessionPurge: built.sessionPurge,
+    hub: built.hub,
     recovery: built.recovery,
   };
 }

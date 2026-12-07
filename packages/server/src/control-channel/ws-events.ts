@@ -10,12 +10,12 @@ import type { WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 import type { WSContext, WSEvents } from "hono/ws";
 import { activeConnectionWorkspace } from "./connection-authority";
 import { type LiveConnection, MAX_CONTROL_RELAY, MAX_INFLIGHT_RELAY } from "./hub";
+import { HEARTBEAT_SECONDS } from "./hub-connection";
 import { workspaceCredentialsFor } from "./workspace-credentials";
 import { execSpecOf, sourceCredentialFor } from "./ws-auth";
 import { handleConnectedFrame } from "./ws-frame-handler";
 import type { CloseProtocol, WsAuth, WsDeps } from "./ws-types";
 
-const HEARTBEAT_SECONDS = 15;
 const LOG_CHUNK_BYTES = 65_536;
 
 function interruptedRestore(deps: WsDeps, auth: WsAuth, row: Awaited<ReturnType<WsDeps["store"]["getWorkspace"]>>) {
@@ -132,6 +132,7 @@ async function registerConnection(
   await deps.assertAccountAllowed?.();
   const connection = deps.hub.attach(row.id, frame.connection_id, epoch, ws, auth.protocolVersion);
   connection.lastSeqIn = frame.seq;
+  connection.lastSeenAt = new Date();
   connection.registered = row.state !== "resuming";
   try {
     const restoreMode = deps.checkpointTransfers ? "controller_archive" : "provider_installed";
@@ -222,6 +223,7 @@ async function processMessage(
     return await registerConnection(deps, auth, ws, frame as RegisteredFrame, closeProtocol);
   }
   connection.lastSeqIn = frame.seq;
+  connection.lastSeenAt = new Date();
   await handleConnectedFrame(deps, connection, ws, frame, closeProtocol);
   return connection;
 }
