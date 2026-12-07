@@ -21,6 +21,8 @@ export function createManagedRecovery(context: DatabaseContext): ManagedRecovery
   const transition = (id: ManagedSessionIdentity, state: managed.Session["state"], reason: string | null) =>
     db.transaction(async (tx) => {
       const row = await writer.read(tx, id);
+      if (state === "ready" && row.binding && row.resumeRequestedAt)
+        await tx.update(sessions).set({ resumeRequestedAt: null }).where(writer.where(id));
       if ((row.session.state === state && row.session.reasonCode === reason) || row.session.state === "closed")
         return row.session;
       return writer.update(tx, id, row.session.revision, state, reason);
@@ -77,7 +79,7 @@ export function createManagedRecovery(context: DatabaseContext): ManagedRecovery
       }
       return candidates;
     },
-    // Resume records a desire for compute; it never names or reuses a physical workspace.
+    // The controller decides whether to wake the current workspace or place a replacement.
     async resume(keyId, sessionId, at) {
       return db.transaction(async (tx) => {
         const { id, row } = await authorize(tx, keyId, sessionId, "sessions:write");

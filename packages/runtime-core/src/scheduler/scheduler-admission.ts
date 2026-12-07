@@ -111,7 +111,7 @@ export class SchedulerAdmission {
     }
   }
 
-  private async authorized(row: WorkspaceRow): Promise<boolean> {
+  async authorized(row: WorkspaceRow): Promise<boolean> {
     if (!this.context.deps.authorizeLaunch) return true;
     try {
       const decision = await this.context.deps.authorizeLaunch(row);

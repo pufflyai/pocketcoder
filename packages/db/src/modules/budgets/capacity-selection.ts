@@ -12,7 +12,7 @@ export function sharedCandidate(available: Capacity[], workspaces: Workspace[], 
       !w.terminalAt &&
       !w.purgeRequestedAt &&
       !w.runtimeRegistration?.endedAt &&
-      ["queued", "provisioning", "connected", "ready"].includes(w.state) &&
+      ["queued", "provisioning", "connected", "ready", "paused", "resuming"].includes(w.state) &&
       parallel(w.runtimeRegistration?.producer) &&
       r.record.sessions.filter((s) => !s.stoppedAt).length < limit
     );
@@ -22,7 +22,7 @@ export function sharedCandidate(available: Capacity[], workspaces: Workspace[], 
 export function launchingCandidate(available: Capacity[], workspaces: Workspace[]) {
   return available.some((r) => {
     const w = workspaces.find((w) => w.id === r.workspaceId);
-    return !w || (!w.terminalAt && ["queued", "provisioning", "connected"].includes(w.state));
+    return !w || (!w.terminalAt && ["queued", "provisioning", "connected", "pausing", "resuming"].includes(w.state));
   });
 }
 export function idleVictim(
@@ -34,7 +34,7 @@ export function idleVictim(
 ) {
   const idle = owned.filter(
     (r) =>
-      workspaces.some((w) => w.id === r.workspaceId && w.state === "ready") &&
+      workspaces.some((w) => w.id === r.workspaceId && ["ready", "paused"].includes(w.state)) &&
       !r.record.drainingAt &&
       !requests.some((q) => q.workspaceId === r.workspaceId && q.execution && !q.execution.finalizedAt),
   );

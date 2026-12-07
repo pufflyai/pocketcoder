@@ -86,10 +86,11 @@ export async function sessionResponse(producer: SessionProducer, request: Reques
   return new Response("Not found", { status: 404 });
 }
 
-function publishMessage(message: ConversationMessageInput) {
+async function publishMessage(message: ConversationMessageInput) {
   try {
-    process.stdout.write(`POCKETCODER_CONVERSATION ${JSON.stringify(message)}\n`);
+    await Bun.write(Bun.stdout, `POCKETCODER_CONVERSATION ${JSON.stringify(message)}\n`);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error;
+    return false;
   }
 }
