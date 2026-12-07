@@ -12,8 +12,15 @@ import { freePort } from "./local-process";
 
 type Lease = Awaited<ReturnType<typeof startLeaseGateway>>;
 
-// names get one principal and key each; scopes adds to their session scopes.
-export async function rivetController(directory: string, lease: Lease, names: string[], scopes: string[]) {
+// names get one principal and key each; scopes adds to their session scopes. env adds controller
+// settings, such as attach targets.
+export async function rivetController(
+  directory: string,
+  lease: Lease,
+  names: string[],
+  scopes: string[],
+  env: Record<string, string> = {},
+) {
   await mkdir(resolve(directory, "templates"), { recursive: true });
   const engine = await startRivetEngine();
   const worker = await startRivetWorker(engine).catch(async (error) => {
@@ -53,6 +60,7 @@ export async function rivetController(directory: string, lease: Lease, names: st
       POCKETCODER_RIVET_NAMESPACE: engine.namespace,
       POCKETCODER_RIVET_POOL: engine.pool,
       POCKETCODER_RIVET_TOKEN_FILE: tokenFile,
+      ...env,
     }),
     { log: (line) => logs.push(line) },
   );

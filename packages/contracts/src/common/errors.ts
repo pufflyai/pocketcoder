@@ -88,6 +88,10 @@ export const ERROR_CODES = {
   "events.cursor_invalid": 400,
   "events.cursor_expired": 410,
   "runtime.unavailable": 503,
+  // An attached session's tool calls. See docs/api.md#attach-a-session-to-a-workspace.
+  "target.detached": 409,
+  "target.lease_ended": 401,
+  "target.gone": 410,
   "internal.error": 500,
 } as const;
 

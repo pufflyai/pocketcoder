@@ -7,6 +7,7 @@ import { createWorkspaceWaiter } from "./database/workspace-changes";
 import type { JournalSnapshot } from "./journal/acknowledgement";
 import { createJournalAcknowledgement } from "./journal/acknowledgement";
 import { createManagedRuntime } from "./managed-runtime";
+import { createAttachLeases, createSessionTargets } from "./modules/attach/attach";
 import { createAuth } from "./modules/auth/repository";
 import { createConversations } from "./modules/conversations/repository";
 import { createLogs } from "./modules/logs/repository";
@@ -42,6 +43,8 @@ export class DatabaseStore implements Store {
   readonly executions: Store["executions"];
   readonly exports: Store["exports"];
   readonly previewGrants: Store["previewGrants"];
+  readonly attachLeases: Store["attachLeases"];
+  readonly sessionTargets: Store["sessionTargets"];
   readonly inputs: Store["inputs"];
   readonly checkpointTransfers: ReturnType<typeof createCheckpointTransfers>;
   readonly binaryOutputs: ReturnType<typeof createBinaryOutputs>;
@@ -71,6 +74,8 @@ export class DatabaseStore implements Store {
     this.executions = createExecutionDispatch(context);
     this.exports = createRetainedExports(context);
     this.previewGrants = createPreviewGrants(context);
+    this.attachLeases = createAttachLeases(context);
+    this.sessionTargets = createSessionTargets(context);
     this.inputs = { ...createInputObjects(context), ...createInputManifests(context) };
     this.checkpointTransfers = createCheckpointTransfers(context);
     this.binaryOutputs = createBinaryOutputs(context);

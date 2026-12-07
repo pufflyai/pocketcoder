@@ -8,8 +8,10 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import type { PriorMessage, RecoveryRestoreGrant } from "@pstdio/pocketcoder-contracts";
 import { type SessionRun, SessionRunError } from "@pstdio/pocketcoder-supervisor/embedded";
+import type { Sandbox } from "@rivet-dev/sandbox-adapter";
 import { sandboxEnv } from "@rivet-dev/sandbox-adapter/pi";
 import { WORKSPACE_ROOT, type WorkspaceSandbox } from "../sandbox/agentos-sandbox";
+import { remoteSandbox } from "../sandbox/remote-sandbox";
 import { installSessionFolder, saveSessionFolder } from "../sandbox/session-folders";
 import { type ModelGateway, providerOf, sessionProvider } from "./model-gateway";
 import { emitTurn, readTurnEntries } from "./turn-events";
@@ -20,12 +22,19 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
   const models = createModels();
   const registry = createRegistry();
   registry.install(CodingTools);
+  // Conversations whose current turn works in a workspace on another controller. Pi builds a
+  // conversation's environment at each use, so each turn picks its own target.
+  const attached = new Map<ConversationId, Sandbox>();
   const harness = await Harness.open(
     await SqliteStorage.open(db, { prefix: "pi_" }),
     {
       models,
       registry,
-      env: ({ cwd }) => sandboxEnv(async () => workspace.sandbox, { id: "workspace", root: WORKSPACE_ROOT, cwd }),
+      env: ({ conversationId, cwd }) => {
+        const remote = attached.get(conversationId);
+        if (remote) return sandboxEnv(async () => remote, { id: "target", root: remote.cwd });
+        return sandboxEnv(async () => workspace.sandbox, { id: "workspace", root: WORKSPACE_ROOT, cwd });
+      },
     },
     context,
   );
@@ -83,6 +92,8 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     const id = run.identity.conversation_id;
     models.setProvider(sessionProvider(gateway, id, (path) => workspace.sandbox.readFile(path)));
     const conversation = await conversationOf(id, run);
+    if (run.target) attached.set(conversation.id, remoteSandbox(run.target));
+    else attached.delete(conversation.id);
     const abort = () => void conversation.abort(context).catch(() => {});
     run.signal.addEventListener("abort", abort, { once: true });
     try {

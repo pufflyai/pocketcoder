@@ -2,6 +2,8 @@
 // E2E. It asks the real remote Pi agent to use its read tool, then returns the
 // fixture contents after Pi supplies the tool result.
 
+import { toolPromptReply } from "./tool-prompts";
+
 export const PI_FIXTURE_CONTENT = "PocketCoder remote workspace fixture: ORBIT-7319";
 
 // The interrupt E2E sends this prompt. Its reply never finishes, so the turn
@@ -23,6 +25,16 @@ export interface ChatRequest {
   model?: string;
   stream?: boolean;
   messages?: ChatMessage[];
+}
+
+// This turn's tool results, oldest first.
+function turnResults(body: ChatRequest) {
+  const messages = body.messages ?? [];
+  const lastUser = messages.findLastIndex((message) => message.role === "user");
+  return messages
+    .slice(lastUser + 1)
+    .filter((message) => message.role === "tool")
+    .map((message) => textOf(message.content));
 }
 
 // Only this turn counts: a session's earlier turns also carry tool results.
@@ -152,6 +164,9 @@ function completion(body: ChatRequest): {
   const asked = lastUserPrompt(body);
   const recovery = recoveryCompletion(body, asked);
   if (recovery) return recovery;
+  const tool = toolPromptReply(asked, turnResults(body));
+  if (tool && "call" in tool) return toolCall(`call_${tool.call.name}`, tool.call.name, tool.call.args);
+  if (tool) return { delta: { role: "assistant", content: tool.content }, finishReason: "stop" };
   const publish = PUBLISH_PROMPT.exec(asked);
   if (publish?.[1] && publish[2]) return publishCompletion(body, publish[1], publish[2]);
   const append = APPEND_PROMPT.exec(asked);

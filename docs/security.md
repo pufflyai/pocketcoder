@@ -149,6 +149,7 @@ for the permission model, content inventory, and backup replay rules.
 | Workspace registration secret | Supervisor | Single-use, spent at connect |
 | Reconnect credential | Supervisor | Memory-only, never touches the workspace filesystem |
 | Git/source setup lease (`secretRef:`) | Setup process | Bound to the workspace, template and repository; at most five minutes; revoked before the harness starts |
+| Attach lease (`pal_...`) | The agent session's controller, never a workspace | Bound to one agent session, one workspace generation and the issuing key; 30 seconds to one hour, and never past the workspace deadline; ends when the workspace stops, is replaced or purged |
 | Runtime issuer credential | Workspace memory storage | Per-workspace, at most five minutes or the earlier workspace deadline; renewed only while active, revoked at cleanup |
 
 ## Model access is a gateway concern
@@ -285,6 +286,29 @@ leases for its new generation; the old generation's leases are revoked at the
 issuer. An actor that the Engine restarts without its launch input, or whose
 reconnect the controller refuses, destroys itself and its storage, so a stale
 actor cannot keep or replay a session.
+
+## Attach leases
+
+An attach lease lets one agent session on another controller work in one workspace's checkout.
+It is the same authority as a terminal: issuing one needs `terminal:attach`, and the issuing
+key must still hold that permission on every call.
+
+- **Who holds it.** Only the agent session's controller. It stores the token and sends each
+  turn's tool calls with it. The agent's workspace gets a grant that works only for its session's
+  current turn on its current compute, and only through its own controller. The target workspace
+  never sees the lease. The target controller stores only a digest.
+- **What it reaches.** One workspace generation and paths inside its source checkout. Commands
+  run as the workload user in the workload container, with the workload's own environment.
+  Provider credentials, such as the E2B API key, stay on the target controller.
+- **When it ends.** At its expiry (at most an hour, and never past the workspace deadline or the
+  issuing key's expiry), when it is revoked, when the session detaches or attaches elsewhere, and
+  as soon as the workspace stops, is replaced or purged. A replacement machine is a new
+  generation and needs a new lease. Every call checks all of this again.
+- **Another tenant.** It cannot see the workspace or the session, so it cannot issue a lease or
+  attach. A lease issued for one session does not work for another.
+
+An attached agent can do what a terminal user can in that checkout, including reading files the
+workload can read. Attach agents only to dev machines whose contents they may see.
 
 ## Managed session authority and capacity
 
