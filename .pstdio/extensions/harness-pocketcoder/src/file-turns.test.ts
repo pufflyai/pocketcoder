@@ -6,11 +6,10 @@ import { join } from "node:path";
 import type { HarnessContext, HarnessEventSink } from "@pstdio/sdk/extensions";
 import { createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
 import { reconnectFileTurn, resumeFileTurn, startFileTurn, supportsFileTurns } from "./file-turns";
-import { createInstances } from "./instances";
+import { createInstances } from "./instance-client";
 
 async function fixture(handle: (request: Request) => Response | Promise<Response>) {
   const server = Bun.serve({
-    hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
@@ -40,6 +39,11 @@ async function fixture(handle: (request: Request) => Response | Promise<Response
     }),
     name: "fixture",
     logger: console,
+    targetFiles: {
+      async readText() {
+        throw new Error("Machine turns should read through the controller");
+      },
+    },
     state: {
       get: (key) => state.get(key),
       set: (key, value) => state.set(key, value),

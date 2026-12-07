@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { JsonPatch } from "@pstdio/sdk/extensions";
 import { createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
+import { createInstances as createHarnessInstances } from "harness-pocketcoder/client";
+import { createMachineHarness } from "harness-pocketcoder/harness";
 import { qualifySessionTemplate } from "../../../../examples/local/session-template";
-import { createMachineHarness } from "./agent";
+import { controllerTargetFiles } from "./harness-test-context";
 import { createInstances } from "./instances";
 import { createLabCommands } from "./lab-commands";
 import { createMachineCommands } from "./machine-commands";
@@ -35,9 +37,10 @@ test.each([
     const watchRoot = await mkdtemp(join(tmpdir(), "pocketcoder-watch-proxy-"));
     const image = `pocketcoder-local-agent:test-${randomUUID()}`;
     const instances = createInstances(root);
-    const harness = createMachineHarness(() => instances);
+    const harness = createMachineHarness(() => createHarnessInstances(root));
     const provider = createMachineProvider(() => instances);
     const ctx = {
+      targetFiles: controllerTargetFiles,
       ...makeCommandContext({
         storage: createMemoryStorage(),
         params: {},

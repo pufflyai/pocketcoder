@@ -8,7 +8,7 @@ import type {
   HarnessStartInput,
   SessionMessage,
 } from "@pstdio/sdk/extensions";
-import { type createInstances, PocketCoderHttpError } from "./instances";
+import { type createInstances, PocketCoderHttpError } from "./instance-client";
 import { readSessionMessages } from "./session-messages";
 
 type Instances = ReturnType<typeof createInstances>;
@@ -245,16 +245,16 @@ export async function resumeFileTurn(
 ): Promise<HarnessSession> {
   const pending = await ctx.state.get<Pending>(key(input.sessionId));
   if (!pending) return startFileTurn(ctx, input, ref);
-  let current = await reconnectFileTurn(ctx, input, ref);
-  if (!current) throw new Error("Pending request disappeared");
-  if (!input.prompt.trim() || input.prompt === pending.request.message) return current;
-  const recovered = current;
+  const recovered = await reconnectFileTurn(ctx, input, ref);
+  if (!recovered) throw new Error("Pending request disappeared");
+  if (!input.prompt.trim() || input.prompt === pending.request.message) return recovered;
+  let current = recovered;
   let stopped = false;
   return {
     ...recovered,
     async stop() {
       stopped = true;
-      await current!.stop();
+      await current.stop();
     },
     done: (async () => {
       const result = await recovered.done;

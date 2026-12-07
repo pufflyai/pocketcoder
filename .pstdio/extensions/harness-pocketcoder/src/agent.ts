@@ -2,12 +2,13 @@ import {
   defineHarness,
   type HarnessContext,
   type HarnessStartInput,
+  l10n,
   reconcileMessageHistory,
 } from "@pstdio/sdk/extensions";
 import { fileTurnMessages, reconnectFileTurn, resumeFileTurn, startFileTurn, supportsFileTurns } from "./file-turns";
 import { createHarnessRuns } from "./harness-runs";
-import { instancesFor } from "./instances";
-import { isTerminal, type Machine, machinePath, machineRef } from "./machines";
+import { instancesFor } from "./instance-client";
+import { isTerminal, type Machine, machinePath, machineRef } from "./machine-target";
 
 export function createMachineHarness(getInstances = instancesFor) {
   const runs = createHarnessRuns();
@@ -23,7 +24,7 @@ export function createMachineHarness(getInstances = instancesFor) {
     if (!ctx.projectId) throw new Error("Choose a PocketCoder project.");
     const instances = getInstances(ctx.projectId);
     let ref: { instanceId: string; machineId: string; conversationId?: string };
-    if (execution?.kind === "remote" && execution.providerId === `${ctx.extensionId}.workspace-type.machine`) {
+    if (execution?.kind === "remote" && execution.providerId === "pocketcoder.pocketcoder.workspace-type.machine") {
       ref = machineRef(execution.providerRef);
     } else if (input.sessionId) {
       ref = await instances.sessionTarget(input.sessionId).catch((error) => {
@@ -68,7 +69,7 @@ export function createMachineHarness(getInstances = instancesFor) {
   };
   return defineHarness({
     id: "agent",
-    label: "PocketCoder agent",
+    label: l10n("harnesses.pocketcoder", "PocketCoder agent"),
     cwdRequirement: "optional",
     capabilities: () => ["SessionReattach", "Attachments"],
     start: (ctx, input) => runs.run(ctx, input, (active) => send(ctx, active)),
