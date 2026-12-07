@@ -86,7 +86,10 @@ export async function openPiRunner(
     const cwd = `${WORKSPACE_ROOT}/${id}`;
     const restored = await prepareFolder(cwd, run.restore, run.signal);
     const conversation = await harness.createConversation(
-      { ownership: { kind: "ownerless" }, agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd } },
+      {
+        ownership: { kind: "ownerless" },
+        agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd, instructions: gateway.instructions },
+      },
       context,
     );
     const priorMessages = restored ? run.restorePriorMessages : run.priorMessages;

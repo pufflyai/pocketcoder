@@ -9,6 +9,7 @@ import { openSandbox } from "../sandbox/agentos-sandbox";
 import { sqliteJournal } from "../storage/sqlite-journal";
 import { acceptRequest } from "../testing/requests";
 import { startTargetServer } from "../testing/target-server";
+import { modelGatewayOf } from "./model-gateway";
 import { openPiRunner } from "./pi-runner";
 
 const BEARER_FILE = "/run/pocketcoder/secrets/leases/model-gateway";
@@ -29,7 +30,13 @@ test("Pi edits and reads a file in the workspace sandbox and keeps each conversa
   const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-"));
   const model = startModelFixture();
   const workspace = await openSandbox();
-  const gateway = { url: model.url, model: "fixture", bearerFile: BEARER_FILE };
+  const instructions = "Use the template's finance tools to find the company before proposing a change.";
+  const gateway = modelGatewayOf({
+    PI_GATEWAY_URL: model.url,
+    PI_GATEWAY_MODEL: "fixture",
+    PI_GATEWAY_BEARER_FILE: BEARER_FILE,
+    PI_AGENT_INSTRUCTIONS: instructions,
+  });
   const workspaceId = crypto.randomUUID();
   const [first, sibling] = [crypto.randomUUID(), crypto.randomUUID()];
   const turn = (conversation: string, message: string) => acceptRequest(workspaceId, "actor@1", message, conversation);
@@ -45,6 +52,8 @@ test("Pi edits and reads a file in the workspace sandbox and keeps each conversa
     const done = await settled(producer, write);
     expect(done.outcome.status, JSON.stringify(done)).toBe("completed");
     expect(done.outcome.finalResponse).toContain("Read back: orbit-42");
+    const system = model.requests[0]?.messages.filter((message) => ["system", "developer"].includes(message.role));
+    expect(JSON.stringify(system)).toContain(instructions);
     const tools = done.messages?.flatMap((message) => message.parts ?? []).filter((part) => part.type === "tool");
     expect(tools?.map((part) => [part.name, part.status])).toEqual([
       ["write", "completed"],

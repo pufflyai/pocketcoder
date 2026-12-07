@@ -241,6 +241,8 @@ template's network rules apply to the agent's tools in the sandbox, which never
 reach private, loopback or link-local addresses, so `allowPrivate` rules are
 refused at launch. A template can add pinned CLI packages to the agent's shell;
 see [add a CLI to a Rivet workspace](templates.md#add-a-cli-to-a-rivet-workspace).
+Set `PI_AGENT_INSTRUCTIONS` on a Pi service to carry the consumer's agent
+instructions into each conversation.
 
 Sibling sessions of one owner share one actor when the worker reports
 `parallel-conversations`. Each conversation keeps its own Pi state.
