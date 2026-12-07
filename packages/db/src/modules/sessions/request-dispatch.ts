@@ -6,7 +6,7 @@ import {
   PARALLEL_CONVERSATION_CAPABILITIES,
 } from "@pstdio/pocketcoder-contracts";
 import type { ManagedBinding } from "@pstdio/pocketcoder-runtime-contracts";
-import { and, asc, eq, isNotNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { requireProcessCapacity } from "../budgets/process-capacity";
 import { validateConversationExecution } from "../conversations/execution-acceptance";
@@ -39,15 +39,18 @@ import { workAuthority } from "./work-authority";
 
 export async function prepareManagedRequests(context: DatabaseContext, at: Date, seedBytes = 1048576) {
   const table = context.tables.conversationRequests;
-  const rows = await context.db.select().from(table).where(isNotNull(table.managed)).orderBy(asc(table.acceptedAt));
+  const rows = await context.db
+    .select()
+    .from(table)
+    .where(and(isNotNull(table.managed), sql`${table.managed}->>'queueReleased' IS DISTINCT FROM 'true'`))
+    .orderBy(asc(table.acceptedAt));
   const seen = new Set<string>();
-  for (const row of rows
-    .filter((row) => row.managed && !row.managed.queueReleased)
-    .sort((a, b) => (a.managed?.sequence ?? 0) - (b.managed?.sequence ?? 0))) {
+  for (const row of rows.sort((a, b) => (a.managed?.sequence ?? 0) - (b.managed?.sequence ?? 0))) {
+    if (!row.managed) continue;
     const sessionKey = `${row.principalId}:${row.conversationId}`;
     if (seen.has(sessionKey)) continue;
     seen.add(sessionKey);
-    if (row.execution || !row.managed) continue;
+    if (row.execution) continue;
     const acceptingKey = row.managed.keyId;
     await context.db
       .transaction(async (tx) => {
@@ -99,7 +102,7 @@ export async function prepareManagedRequests(context: DatabaseContext, at: Date,
           true,
         );
         await pinExecutionInputs(context, tx, acceptance, at);
-        const trimmed = await firstTurnTrimmed(context, tx, rows, current, workspace.id, capabilities, seedBytes);
+        const trimmed = await firstTurnTrimmed(context, tx, current, workspace.id, capabilities, seedBytes);
         const execution: ExecutionRecord = {
           acceptance,
           requestInputIds: current.managed.input.attachments,
@@ -212,21 +215,27 @@ export async function expireRequest(
 async function firstTurnTrimmed(
   context: DatabaseContext,
   tx: Transaction,
-  rows: DatabaseContext["tables"]["conversationRequests"]["$inferSelect"][],
   current: DatabaseContext["tables"]["conversationRequests"]["$inferSelect"],
   workspaceId: string,
   capabilities: readonly string[],
   seedBytes: number,
 ) {
   if (!capabilities.includes("history-seed")) return false;
-  const hasRun = rows.some(
-    (q) =>
-      q.principalId === current.principalId &&
-      q.conversationId === current.conversationId &&
-      q.requestId !== current.requestId &&
-      q.execution?.acceptance.execution.workspaceId === workspaceId &&
-      q.execution.producerSendClaimedAt,
-  );
+  const requests = context.tables.conversationRequests;
+  const [hasRun] = await tx
+    .select({ requestId: requests.requestId })
+    .from(requests)
+    .where(
+      and(
+        eq(requests.principalId, current.principalId),
+        eq(requests.conversationId, current.conversationId),
+        ne(requests.requestId, current.requestId),
+        isNotNull(requests.managed),
+        sql`${requests.execution}->'acceptance'->'execution'->>'workspaceId' = ${workspaceId}`,
+        sql`${requests.execution}->>'producerSendClaimedAt' <> ''`,
+      ),
+    )
+    .limit(1);
   if (hasRun) return false;
   return (await sessionHistorySeed(context, tx, current.principalId, current.conversationId, seedBytes)).trimmed;
 }
