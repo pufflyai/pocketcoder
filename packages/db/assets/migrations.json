@@ -161,7 +161,9 @@
     "name": "20260922062201_brave_the_spike"
   },
   {
-    "sql": ["ALTER TABLE \"machine_keys\" ADD COLUMN \"template_names\" text[];"],
+    "sql": [
+      "ALTER TABLE \"machine_keys\" ADD COLUMN \"template_names\" text[];"
+    ],
     "bps": true,
     "folderMillis": 1791218323000,
     "hash": "6ebb210423167072a49617739b25bf5755593ce1e86456c024d3f356b6885155",
@@ -231,7 +233,9 @@
     "name": "20261009131616_small_purple_man"
   },
   {
-    "sql": ["ALTER TABLE \"checkpoint_controller_state\" ADD COLUMN \"journal\" jsonb;"],
+    "sql": [
+      "ALTER TABLE \"checkpoint_controller_state\" ADD COLUMN \"journal\" jsonb;"
+    ],
     "bps": true,
     "folderMillis": 1791593063000,
     "hash": "7c1239881affddc9b9a2015526c2f501b44cb56bc0a8db836ce4180c38293c0f",
@@ -320,7 +324,9 @@
     "name": "20261029002853_bumpy_darkstar"
   },
   {
-    "sql": ["ALTER TABLE \"templates\" ADD COLUMN \"manifest\" jsonb;"],
+    "sql": [
+      "ALTER TABLE \"templates\" ADD COLUMN \"manifest\" jsonb;"
+    ],
     "bps": true,
     "folderMillis": 1793256391000,
     "hash": "2ddc93a716e182d8f7855134ccdbd3b4ae0d53fcc7fd7403cf89728a82ab4d81",
@@ -459,14 +465,18 @@
     "name": "20261203131024_pretty_tomas"
   },
   {
-    "sql": ["ALTER TABLE \"managed_profiles\" ADD COLUMN \"idle_seconds\" integer;"],
+    "sql": [
+      "ALTER TABLE \"managed_profiles\" ADD COLUMN \"idle_seconds\" integer;"
+    ],
     "bps": true,
     "folderMillis": 1796340739000,
     "hash": "14a6189a6dd7560ef83bc0a7917d5d41c96ea10c0ca3cbd834ee8a639978ae8b",
     "name": "20261203233219_mighty_triton"
   },
   {
-    "sql": ["ALTER TABLE \"managed_sessions\" ADD COLUMN \"purge\" jsonb;"],
+    "sql": [
+      "ALTER TABLE \"managed_sessions\" ADD COLUMN \"purge\" jsonb;"
+    ],
     "bps": true,
     "folderMillis": 1796342086000,
     "hash": "7c982771d69e7c7e752c8665a3bc3fc89ed2d8a0cc90bf9565644988479baca4",
@@ -483,5 +493,17 @@
     "folderMillis": 1796438864000,
     "hash": "8b9ff1fa790832e596498c2911587b0e367308447edf08ed5d3549a2ba87a474",
     "name": "20261205024744_serious_sunfire"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"workspace_state_history\" DROP CONSTRAINT \"workspace_state_history_from_check\", ADD CONSTRAINT \"workspace_state_history_from_check\" CHECK (\"from_state\" IS NULL OR \"from_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));",
+      "\nALTER TABLE \"workspace_state_history\" DROP CONSTRAINT \"workspace_state_history_to_check\", ADD CONSTRAINT \"workspace_state_history_to_check\" CHECK (\"to_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));",
+      "\nALTER TABLE \"workspaces\" DROP CONSTRAINT \"workspaces_state_check\", ADD CONSTRAINT \"workspaces_state_check\" CHECK (\"state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));",
+      "\nALTER TABLE \"workspaces\" DROP CONSTRAINT \"workspaces_terminal_intent_check\", ADD CONSTRAINT \"workspaces_terminal_intent_check\" CHECK (\"terminal_intent\" IS NULL OR \"terminal_intent\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));"
+    ],
+    "bps": true,
+    "folderMillis": 1796633978000,
+    "hash": "a1129186b74f20aaf4346fad9890c2df3e213c6865f72a67e202fcd173ffe172",
+    "name": "20261207085938_slippery_marten_broadcloak"
   }
 ]

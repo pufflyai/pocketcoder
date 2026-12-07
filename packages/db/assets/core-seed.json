@@ -2,8 +2,8 @@
   "app": "pocketcoder",
   "pgliteVersion": "0.5.8",
   "postgresVersion": "18.3",
-  "checksum": "62714654d063d6ca93093e04029093dbd69895b9800807b8625fab8547b3b5eb",
-  "sourceChecksum": "a98c97bf533f9b3f11aaef016bd13bba107872fc7f54a8b77a4977475502f4c1",
+  "checksum": "4975fe8e3e31984fde7026bde1d05c0e46d10bd215c6e4ff7d715e74145751f6",
+  "sourceChecksum": "f3d06585bbb5137ca3ce5e59902e2baa0f298ddcc644606b02de9037564368ee",
   "engine": {
     "wasm": {
       "checksum": "ce6af6ff027cbf1f22da3f5bbc8b0b30082123e2826f38a27fb91847cd16046f",
@@ -134,6 +134,10 @@
     {
       "name": "20261205024744_serious_sunfire",
       "hash": "8b9ff1fa790832e596498c2911587b0e367308447edf08ed5d3549a2ba87a474"
+    },
+    {
+      "name": "20261207085938_slippery_marten_broadcloak",
+      "hash": "a1129186b74f20aaf4346fad9890c2df3e213c6865f72a67e202fcd173ffe172"
     }
   ]
 }

@@ -18,6 +18,9 @@ export const WORKSPACE_STATES = [
   "provisioning",
   "connected",
   "ready",
+  "pausing",
+  "paused",
+  "resuming",
   "preserving",
   "terminating",
   "succeeded",
@@ -28,6 +31,16 @@ export const WORKSPACE_STATES = [
 ] as const;
 
 export type WorkspaceState = (typeof WORKSPACE_STATES)[number];
+
+export const ACTIVE_WORKSPACE_STATES = [
+  "provisioning",
+  "connected",
+  "ready",
+  "pausing",
+  "resuming",
+  "preserving",
+  "terminating",
+] as const satisfies readonly WorkspaceState[];
 
 export function isWorkspaceState(value: string): value is WorkspaceState {
   return WORKSPACE_STATES.some((state) => state === value);
@@ -45,7 +58,10 @@ const TRANSITIONS: Record<WorkspaceState, readonly WorkspaceState[]> = {
   // only legal before a provider object exists (enforced by the scheduler).
   provisioning: ["connected", "queued", "terminating", "failed", "canceled", "expired"],
   connected: ["ready", "preserving", "terminating", "failed", "canceled", "expired"],
-  ready: ["preserving", "terminating", "succeeded", "failed", "canceled", "expired"],
+  ready: ["pausing", "preserving", "terminating", "succeeded", "failed", "canceled", "expired"],
+  pausing: ["paused", "terminating"],
+  paused: ["resuming", "terminating"],
+  resuming: ["ready", "terminating"],
   preserving: ["terminating", "preserved", "failed"],
   terminating: ["succeeded", "failed", "canceled", "expired"],
   succeeded: [],

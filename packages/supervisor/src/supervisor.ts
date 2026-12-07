@@ -259,7 +259,7 @@ class Supervisor {
   private async registered(frame: Extract<ServerFrame, { type: "registered_ack" }>) {
     this.connection.setEpoch(frame.payload.epoch);
     try {
-      await this.credentials.install(frame.payload.credentials);
+      await this.credentials.install(frame.payload.credentials, { reconcileSessions: true });
     } catch {
       await this.gracefulShutdown();
       return;
