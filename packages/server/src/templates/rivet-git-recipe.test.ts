@@ -10,7 +10,13 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
   const { manifest } = parseWorkloadTemplate(
     await Bun.file(join(import.meta.dir, "../../../../examples/templates/rivet-pi.json")).json(),
   );
-  const file = (version: string, digest: string, memory: string, commands = ["fixture-tool"]) =>
+  const file = (
+    version: string,
+    digest: string,
+    memory: string,
+    commands = ["fixture-tool"],
+    services = manifest.spec.services,
+  ) =>
     JSON.stringify({
       provider: "rivet",
       manifest: {
@@ -18,6 +24,7 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
         spec: {
           ...manifest.spec,
           version,
+          services,
           network: { mode: "restricted", allow: [] },
           resources: { cpu: "1", memory },
           packages: {
@@ -81,6 +88,22 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
         packages: [{ version: "2.0.0", digest: newDigest, commands: ["another-tool"] }],
       });
       await expect(requireEgressImageForRestrictedTemplates(f.store, loadConfig({}))).resolves.toBeUndefined();
+
+      const services = manifest.spec.services;
+      const invalid = await git.revise({
+        "recipe.json": file("3.0.0", newDigest, "512Mi", undefined, {
+          ...services,
+          extra: { ...services.session!, baseUrl: "http://127.0.0.1:3285" },
+        }),
+      });
+      for (const route of ["/v1/templates/validate", "/v1/templates"]) {
+        expect(await (await send(route, invalid)).json()).toMatchObject({
+          error: { code: "template.provider_unsupported", message: "Rivet requires one session service." },
+        });
+      }
+      expect((await f.store.listTemplates(null)).map((row) => row.digest)).toEqual(
+        catalog.items.map((row) => row.digest),
+      );
     }
     await using disabled = await templateMutationFixture(["templates:write"], ["*"], ["*"], undefined, {
       repositories: [git.url],
