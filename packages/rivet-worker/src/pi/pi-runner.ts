@@ -91,7 +91,11 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
       const seed = history?.length && !(await conversation.entries({}, 1, undefined, context)).items.length;
       run.signal.throwIfAborted();
       const submission = await conversation.submit(
-        { type: "input", content: prompt(run, seed ? history : undefined), requestId: run.acceptance.execution.requestId },
+        {
+          type: "input",
+          content: prompt(run, seed ? history : undefined),
+          requestId: run.acceptance.execution.requestId,
+        },
         context,
       );
       if (run.signal.aborted) await conversation.abort(context);
