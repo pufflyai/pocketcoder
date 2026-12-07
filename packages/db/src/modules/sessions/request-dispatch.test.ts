@@ -4,6 +4,7 @@ import type { Logger } from "drizzle-orm";
 import { drizzle as postgres } from "drizzle-orm/bun-sql";
 import { drizzle as pglite } from "drizzle-orm/pglite";
 import { managedFixture, provision } from "../managed/fixture.test";
+import { createExecutionDispatch } from "../workspaces/execution-dispatch";
 import { sessionHistorySeed } from "./history-seed";
 import { prepareManagedRequests } from "./request-dispatch";
 import { sessionWorkFixture } from "./work-fixture.test";
@@ -80,6 +81,23 @@ test("a settled request already sent to this workspace still counts as its first
       state: "waiting",
       reasonCode: null,
     });
+
+    const queried: { query: string; params: unknown[] }[] = [];
+    const logger: Logger = { logQuery: (query, params) => void queried.push({ query, params }) };
+    const db =
+      context.driver === "pglite"
+        ? pglite({ client: context.client, logger })
+        : postgres({ client: context.client, logger });
+    const pending = await createExecutionDispatch({ ...context, db }).pending();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.conversationIdentity?.request_id).toBe(next.requestId);
+    const scan = queried.find(({ query }) => query.includes(`from "${context.schema}"."conversation_requests"`));
+    if (!scan) throw new Error("Execution scan was not recorded");
+    const rows = await context.sql.query<{ execution: { conversationIdentity: { request_id: string } } }>(
+      scan.query,
+      scan.params,
+    );
+    expect(rows.map(({ execution }) => execution.conversationIdentity.request_id)).toEqual([next.requestId]);
   } finally {
     await fixture.dispose();
   }
