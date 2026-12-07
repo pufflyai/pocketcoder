@@ -152,7 +152,10 @@ A controller restart leaves the VMs running. Their supervisors reconnect, and a
 request that was running settles once, with the outcome the VM reports.
 `bun run example:e2e:e2b-controller-restart --image <Rivet image@sha256:...>`
 checks this on a live installation. It covers a turn after a restart, a retried
-request ID, a command running during a restart, and a turn after a cancel.
+request ID, a command running during a restart, and a queued turn after a cancel.
+Use `--cancel-repeats 10` to run the cancel check ten times on that VM. Pass
+`--keep-failed-vms` to keep this check's VMs available for inspection on failure.
+The command prints their IDs. E2B removes them when their deadlines expire.
 
 To return a generated file, the agent runs `pocketcoder-supervisor session
 publish-file`, as with native Pi. The Rivet image ships that command, and the
