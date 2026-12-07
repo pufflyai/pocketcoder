@@ -1,4 +1,4 @@
-import { type AdmissionReason, TERMINAL_STATES } from "@pstdio/pocketcoder-contracts";
+import { ACTIVE_WORKSPACE_STATES, type AdmissionReason, TERMINAL_STATES } from "@pstdio/pocketcoder-contracts";
 import type { ActiveCounts, WorkspaceAdmissionClaim } from "@pstdio/pocketcoder-runtime-contracts";
 import { and, count, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { type DatabaseContext, lock, notifyChange, type QueryContext } from "../../database/context";
@@ -6,6 +6,7 @@ import { requiredRow } from "../../database/required-row";
 import { capacityAdmission, reserveCapacityAdmission } from "../budgets/capacity-admission";
 import { appendTransition } from "./events";
 import { workspaceFromRow } from "./mapping";
+import { transitionWorkspace } from "./transitions";
 
 export function createAdmission(context: DatabaseContext) {
   const {
@@ -17,7 +18,7 @@ export function createAdmission(context: DatabaseContext) {
     return query
       .select({ principalId: workspaces.principalId, templateName: workspaces.templateName, n: count() })
       .from(workspaces)
-      .where(inArray(workspaces.state, ["provisioning", "connected", "ready", "preserving", "terminating"]))
+      .where(inArray(workspaces.state, ACTIVE_WORKSPACE_STATES))
       .groupBy(workspaces.principalId, workspaces.templateName);
   }
   function prepareActive() {
@@ -95,6 +96,23 @@ export function createAdmission(context: DatabaseContext) {
       });
       if (workspace) notifyChange(context, workspace.id);
       return workspace;
+    },
+    async claimWorkspaceResume(id: string, limits: WorkspaceAdmissionClaim["limits"], at: Date) {
+      const workspace = await db.transaction(async (tx) => {
+        await lock(tx, `${schema}:workspace-admission`, 7351);
+        if (!(await capacityAdmission(context, tx, id, at))) return null;
+        const [current] = await tx.select().from(workspaces).where(eq(workspaces.id, id)).for("update");
+        if (current?.state !== "paused" || current.purgeRequestedAt || at >= current.deadlineAt) return null;
+        if (!admissionRoom(await countActive(tx), current, limits)) return null;
+        return transitionWorkspace(context, tx, id, {
+          from: ["paused"],
+          to: "resuming",
+          at,
+          patch: { disconnectedAt: at },
+        });
+      });
+      if (workspace) notifyChange(context, id);
+      return workspace !== null;
     },
   };
 }

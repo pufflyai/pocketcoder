@@ -7,6 +7,7 @@ export {
   type SecretFactory,
 } from "./scheduler-base";
 
+import type { WorkspaceRow } from "../types";
 import { SchedulerAdmission } from "./scheduler-admission";
 import type { SchedulerDeps } from "./scheduler-base";
 import { SchedulerContext } from "./scheduler-base";
@@ -49,6 +50,12 @@ export class Scheduler {
   async drain(): Promise<void> {
     await this.context.activeTick;
     while (this.context.finalizers.size) await Promise.allSettled([...this.context.finalizers]);
+  }
+
+  async resumeIdle(row: WorkspaceRow) {
+    const { store, limits, admissionFenced } = this.context.deps;
+    if (!(await this.admission.authorized(row)) || admissionFenced?.()) return;
+    await store.claimWorkspaceResume(row.id, limits, this.context.now());
   }
 
   private async runPendingTicks(): Promise<void> {

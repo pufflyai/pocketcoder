@@ -40,8 +40,12 @@ export class WorkspaceCredentials {
     return expiry.length ? new Date(Math.min(...expiry)).toISOString() : null;
   }
 
-  install(values: WorkspaceCredential[]) {
+  install(values: WorkspaceCredential[], options: { reconcileSessions?: boolean } = {}) {
     return this.serialize(async () => {
+      if (options.reconcileSessions) {
+        const current = new Set(values.map((value) => value.path));
+        for (const [path, { value }] of this.files) if (value.session_id && !current.has(path)) this.forget(path);
+      }
       for (const value of values) {
         const previous = this.files.get(value.path)?.value;
         await this.write(value);
@@ -136,7 +140,10 @@ export class WorkspaceCredentials {
     const lease = this.files.get(path)?.value;
     this.directories.get(folder)?.remove(basename(path));
     this.files.delete(path);
-    if (lease) this.confirmations.delete(lease.lease_id);
+    if (lease)
+      for (const [previous, confirmation] of this.confirmations)
+        if (previous === lease.lease_id || confirmation.lease_id === lease.lease_id)
+          this.confirmations.delete(previous);
     if ([...this.files.keys()].some((other) => dirname(other) === folder)) return;
     this.directories.get(folder)?.close();
     this.directories.delete(folder);
