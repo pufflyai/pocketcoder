@@ -29,7 +29,8 @@ export async function probeGatewayImage(directory: string, image: string) {
     const endpoint = `http://${address}`;
     for (let attempt = 0; attempt < 30; attempt++) {
       const health = await fetch(`${endpoint}/healthz`, { signal: AbortSignal.timeout(1000) }).catch(() => undefined);
-      if (health?.ok && (await health.json()).status === "ok") {
+      const payload = health?.ok ? await health.json() : undefined;
+      if (payload && typeof payload === "object" && "status" in payload && payload.status === "ok") {
         const templates = await fetch(`${endpoint}/v1/templates`, { signal: AbortSignal.timeout(1000) });
         if (templates.status !== 401) throw new Error("Gateway image granted anonymous workspace access.");
         return { result: "passed", unauthenticatedStatus: templates.status };

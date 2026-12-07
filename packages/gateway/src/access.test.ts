@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { openDeviceSessions } from "./device-sessions";
 import { createEnrollment } from "./enrollment";
@@ -77,6 +80,7 @@ test("a machine uses its own expiring grant without a browser session", async ()
           controller: tenant.controller,
           principalId,
           templates: tenant.templates,
+          scopes: ["workspaces:read"],
           issuerKey: tenant.issuerKey,
           tokenDigest: createHash("sha256").update(machineToken).digest("hex"),
           expiresAt: new Date(now + 600_000).toISOString(),
@@ -102,18 +106,95 @@ test("a machine uses its own expiring grant without a browser session", async ()
       },
     },
   );
-  const templates = (key: string) =>
+  const workspaces = (key: string) =>
     enrollment(
-      new Request("https://gateway.example.com/v1/templates", {
+      new Request("https://gateway.example.com/v1/workspaces", {
         headers: { authorization: `Bearer ${key}` },
       }),
     );
-  expect((await templates(machineToken)).status).toBe(200);
-  expect((await templates(`pdm_${"x".repeat(43)}`)).status).toBe(401);
+  expect((await workspaces(machineToken)).status).toBe(200);
+  expect((await workspaces(machineToken)).status).toBe(200);
+  expect((await workspaces(`pdm_${"x".repeat(43)}`)).status).toBe(401);
   now += 600_001;
-  expect((await templates(machineToken)).status).toBe(401);
+  expect((await workspaces(machineToken)).status).toBe(401);
   expect(calls).toEqual([
     `${tenant.controller}/v1/principals/${principalId}/keys`,
-    `${tenant.controller}/v1/templates`,
+    `${tenant.controller}/v1/workspaces`,
+    `${tenant.controller}/v1/workspaces`,
   ]);
+});
+
+test("machine and developer bindings cannot share a controller principal", () => {
+  expect(() =>
+    parseSettings({
+      issuer,
+      clientId,
+      publicOrigin: "https://gateway.example.com",
+      tenants: [tenant],
+      machines: [
+        {
+          controller: tenant.controller,
+          principalId,
+          templates: tenant.templates,
+          issuerKey: tenant.issuerKey,
+          tokenDigest: "a".repeat(64),
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      ],
+    }),
+  ).toThrow("dedicated controller principal");
+});
+
+test("the gateway reloads a rotated controller issuer key without restarting", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "gateway-key-"));
+  const issuerKeyFile = join(directory, "issuer");
+  const machineToken = `pdm_${"m".repeat(43)}`;
+  let now = Date.now();
+  const issuerCredentials: string[] = [];
+  try {
+    const enrollment = createEnrollment(
+      parseSettings({
+        publicOrigin: "https://gateway.example.com",
+        tenants: [],
+        machines: [
+          {
+            controller: tenant.controller,
+            principalId,
+            templates: tenant.templates,
+            issuerKeyFile,
+            tokenDigest: createHash("sha256").update(machineToken).digest("hex"),
+            expiresAt: new Date(now + 7_200_000).toISOString(),
+          },
+        ],
+      }),
+      {
+        sessions: openDeviceSessions(":memory:"),
+        now: () => now,
+        requestController: async (_url, init) => {
+          if (init.method !== "POST") return Response.json({ items: [] });
+          issuerCredentials.push(new Headers(init.headers).get("authorization") ?? "");
+          const body = JSON.parse(String(init.body));
+          return Response.json({
+            token: "pkt_machine-fixture",
+            key: { principal_id: principalId, expires_at: body.expires_at },
+          });
+        },
+      },
+    );
+    const workspaces = () =>
+      enrollment(
+        new Request("https://gateway.example.com/v1/workspaces", {
+          headers: { authorization: `Bearer ${machineToken}` },
+        }),
+      );
+    expect((await workspaces()).status).toBe(502);
+    await writeFile(issuerKeyFile, "pkt_first-issuer\n", { mode: 0o600 });
+    expect((await workspaces()).status).toBe(200);
+    await writeFile(issuerKeyFile, "pkt_second-issuer\n");
+    now += 3_600_000;
+    expect((await workspaces()).status).toBe(200);
+    expect(issuerCredentials).toEqual(["Bearer pkt_first-issuer", "Bearer pkt_second-issuer"]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

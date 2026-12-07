@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type JWTVerifyGetKey, jwtVerify } from "jose";
+import { readFile } from "node:fs/promises";
+import type { JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 import { type DeviceSessions, sessionDigest } from "./device-sessions";
-import { type Connection, connection, type EnrollmentSettings, type Grant } from "./settings";
+import { verifyIdentity } from "./oidc";
+import { type Connection, connection, controllerKey, type EnrollmentSettings, type Grant } from "./settings";
 import { forwardWorkspaceRequest, isWorkspaceRequest, workspaceJson as json } from "./workspace-gateway";
 
 const keyResult = z.object({
@@ -13,7 +15,7 @@ const deviceLifetimeSeconds = 60 * 60;
 
 type Binding = NonNullable<ReturnType<EnrollmentSettings["bindings"]["get"]>>;
 type Issuance = { key: Connection } | { error: "sign_in_again" | "controller_unavailable"; status: 409 | 502 };
-type Access = Issuance | { error: "sign_in_again"; status: 401 };
+type Access = Issuance | { error: "sign_in_again" | "invalid_machine_token"; status: 401 };
 
 export function createEnrollment(
   settings: EnrollmentSettings,
@@ -46,10 +48,13 @@ export function createEnrollment(
   async function issue(binding: Grant, requestId: string, issuedAt: number, expiry = Infinity): Promise<Issuance> {
     const expiresAt = new Date(Math.min((issuedAt + deviceLifetimeSeconds) * 1000, expiry)).toISOString();
     try {
+      const issuerKey = binding.issuerKeyFile
+        ? controllerKey.parse((await readFile(binding.issuerKeyFile, "utf8")).trim())
+        : binding.issuerKey;
       const response = await requestController(`${binding.controller}/v1/principals/${binding.principalId}/keys`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${binding.issuerKey}`,
+          Authorization: `Bearer ${issuerKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -84,9 +89,10 @@ export function createEnrollment(
     ).unref();
   }
 
-  async function currentKey(digest: string, binding: Grant, expiry = Infinity): Promise<Issuance> {
+  async function currentKey(digest: string, binding: Grant, expiry: number, probe: boolean): Promise<Issuance> {
     const cached = cachedKeys.get(digest);
     if (cached && Date.parse(cached.expiresAt) > now() + 60_000) {
+      if (!probe) return { key: cached };
       try {
         const response = await requestController(`${binding.controller}/v1/templates?limit=1`, {
           method: "GET",
@@ -104,16 +110,16 @@ export function createEnrollment(
     return issue(binding, randomUUID(), Math.floor(now() / 1000), expiry);
   }
 
-  function getKey(digest: string, binding: Grant, expiry = Infinity) {
+  function getKey(digest: string, binding: Grant, expiry = Infinity, probe = false) {
     let renewal = pending.get(digest);
     if (!renewal) {
-      renewal = currentKey(digest, binding, expiry).finally(() => pending.delete(digest));
+      renewal = currentKey(digest, binding, expiry, probe).finally(() => pending.delete(digest));
       pending.set(digest, renewal);
     }
     return renewal;
   }
 
-  async function refresh(digest: string): Promise<Access> {
+  async function refresh(digest: string, probe = false): Promise<Access> {
     const session = sessions.active(digest, now());
     if (!session) return { error: "sign_in_again", status: 401 };
     const binding = settings.bindings.get(session.subject);
@@ -123,23 +129,48 @@ export function createEnrollment(
       return { error: "sign_in_again", status: 401 };
     }
 
-    const result = await getKey(digest, binding);
+    const result = await getKey(digest, binding, Infinity, probe);
     if ("error" in result) return result;
     if (!sessions.extend(digest, now())) return { error: "sign_in_again", status: 401 };
     if (cachedKeys.get(digest) !== result.key) cache(digest, result.key);
     return result;
   }
 
-  async function forwardMachine(request: Request, credential: string) {
-    const digest = sessionDigest(credential);
+  async function forwardAuthorized(
+    request: Request,
+    digest: string,
+    current: Connection,
+    authorise: () => Promise<Access>,
+  ) {
+    const retry = request.clone();
+    const response = await forwardWorkspaceRequest(request, current, requestController);
+    if (response.status !== 401) {
+      void retry.body?.cancel();
+      return response;
+    }
+    await response.body?.cancel();
+    if (cachedKeys.get(digest) === current) cachedKeys.delete(digest);
+    const fresh = await authorise();
+    if ("error" in fresh) return json({ error: fresh.error }, fresh.status);
+    return forwardWorkspaceRequest(retry, fresh.key, requestController);
+  }
+
+  async function machineAccess(digest: string): Promise<Access> {
     const machine = settings.machineBindings.get(digest);
     const expiry = machine && Date.parse(machine.expiresAt);
-    if (!machine || !expiry || expiry <= now()) return json({ error: "invalid_machine_token" }, 401);
+    if (!machine || !expiry || expiry <= now()) return { error: "invalid_machine_token", status: 401 };
     const result = await getKey(digest, machine, expiry);
-    if ("error" in result) return json({ error: result.error }, result.status);
-    if (expiry <= now()) return json({ error: "invalid_machine_token" }, 401);
+    if ("error" in result) return result;
+    if (expiry <= now()) return { error: "invalid_machine_token", status: 401 };
     if (cachedKeys.get(digest) !== result.key) cache(digest, result.key);
-    return forwardWorkspaceRequest(request, result.key, requestController);
+    return result;
+  }
+
+  async function forwardMachine(request: Request, credential: string) {
+    const digest = sessionDigest(credential);
+    const access = await machineAccess(digest);
+    if ("error" in access) return json({ error: access.error }, access.status);
+    return forwardAuthorized(request, digest, access.key, () => machineAccess(digest));
   }
 
   async function deviceRequest(
@@ -154,47 +185,16 @@ export function createEnrollment(
       cachedKeys.delete(digest);
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
-    const result = await refresh(digest);
+    const result = await refresh(digest, action === "refresh");
     if ("error" in result) return json({ error: result.error }, result.status);
-    if (action === "workspace") return forwardWorkspaceRequest(request, result.key, requestController);
+    if (action === "workspace") return forwardAuthorized(request, digest, result.key, () => refresh(digest));
     return json(result.key);
-  }
-
-  async function verifyIdentity(credential: string) {
-    if (!keys || !settings.issuer || !settings.clientId) return undefined;
-    const { payload } = await jwtVerify(credential, keys, {
-      issuer: settings.issuer,
-      audience: settings.clientId,
-      algorithms: ["RS256"],
-      requiredClaims: ["sub", "iat", "exp", "nonce"],
-      maxTokenAge: "5 minutes",
-      clockTolerance: 5,
-    });
-    const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    if (
-      audience.length !== 1 ||
-      (payload.azp !== undefined && payload.azp !== settings.clientId) ||
-      typeof payload.nonce !== "string" ||
-      !/^[A-Za-z0-9_-]{22,256}$/.test(payload.nonce) ||
-      typeof payload.sub !== "string" ||
-      !payload.sub ||
-      typeof payload.iat !== "number" ||
-      !Number.isSafeInteger(payload.iat)
-    )
-      return undefined;
-    return {
-      subject: payload.sub,
-      email:
-        payload.email_verified === true && typeof payload.email === "string" ? payload.email.toLowerCase() : undefined,
-      nonce: payload.nonce,
-      issuedAt: payload.iat,
-    };
   }
 
   async function signIn(credential: string | undefined) {
     if (!credential || credential.length > 12_288) return json({ error: "invalid_identity" }, 401);
     try {
-      const identity = await verifyIdentity(credential);
+      const identity = await verifyIdentity(credential, settings, keys);
       if (!identity) return json({ error: "invalid_identity" }, 401);
       return createSession(identity);
     } catch (error) {

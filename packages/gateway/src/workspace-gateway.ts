@@ -12,7 +12,7 @@ const executionWrite = new RegExp(
   "i",
 );
 const workspaceCancel = new RegExp(`^${workspace}/${workspaceId}/cancel$`, "i");
-export const workspaceRequestLimit = 64 * 1024;
+export const workspaceRequestLimit = 2 * 1024 * 1024;
 const responseLimit = 5 * 1024 * 1024;
 
 export function serveWorkspaceGateway(
@@ -20,7 +20,7 @@ export function serveWorkspaceGateway(
   address = { hostname: "0.0.0.0", port: 8080 },
 ) {
   // Renewal can use separate controller probe and issuance calls before forwarding.
-  return Bun.serve({ ...address, idleTimeout: 30, maxRequestBodySize: workspaceRequestLimit, fetch });
+  return Bun.serve({ ...address, idleTimeout: 60, maxRequestBodySize: workspaceRequestLimit, fetch });
 }
 
 export function isWorkspaceRequest(method: string, pathname: string) {
@@ -62,7 +62,10 @@ async function responseJson(response: Response) {
 }
 
 export async function forwardWorkspaceRequest(
-  request: Request,
+  request: Pick<Request, "url" | "method" | "arrayBuffer" | "signal"> & {
+    headers: Pick<Headers, "get">;
+    body: unknown;
+  },
   key: Connection,
   requestController: (url: string, init: RequestInit) => Promise<Response>,
 ) {
@@ -86,7 +89,10 @@ export async function forwardWorkspaceRequest(
       headers,
       body,
       redirect: "error",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(8_000)]),
+      signal: AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(requestUrl.pathname.endsWith("/changes") ? 40_000 : 8_000),
+      ]),
     });
     if (response.status === 204) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     if (response.status < 200 || (response.status >= 300 && response.status < 400)) {

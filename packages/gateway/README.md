@@ -1,6 +1,6 @@
 # Authentication gateway
 
-The optional gateway gives developers browser sign-in and gives automation a separate machine token. It sends workspace requests to the configured controller with short-lived keys. The controller checks every request against the configured principal and template grants.
+The optional gateway gives developers browser sign-in and gives automation a separate machine token. It sends workspace requests to the configured controller with short-lived keys. The controller checks each request against the configured principal. Template grants limit launches. Workspace reads and cancellation still apply to workspaces the principal already owns.
 
 ## Configure a deployment
 
@@ -24,7 +24,7 @@ Register a desktop OpenID Connect client that supports a loopback redirect and P
 }
 ```
 
-A developer grant accepts a configured OpenID subject, verified email address, or both. When both are present the identity must satisfy both. The issuer key needs `keys:write` and authority over the target principal and granted templates. Give it enough remaining validity to issue one-hour keys. Store it outside workspace pods and rotate it before it expires.
+A developer grant accepts a configured OpenID subject, verified email address, or both. When both are present the identity must satisfy both. The issuer key needs `keys:write` and authority over the target principal and granted templates. Give it enough remaining validity to issue one-hour keys. Store it outside workspace pods and rotate it before it expires. For automatic rotation, set `issuerKeyFile` instead of `issuerKey` and mount the rotated token at that absolute path. The gateway reads the file each time it issues a controller key. In Kubernetes, mount the Secret as a volume so the mounted file receives rotation updates.
 
 For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
 
@@ -42,8 +42,8 @@ Set `OIDC_DESKTOP_CLIENT_SECRET` on the device if your identity provider require
 
 ## Connect as a machine
 
-Create a separate controller principal for each machine with the templates and actions it needs. In the gateway configuration, add a machine entry with `controller`, `principalId`, `templates`, `issuerKey`, and any specific `scopes`. Set `expiresAt` to an ISO timestamp. Generate 32 random bytes, encode them with base64url, and prefix the result with `pdm_`. Put the SHA-256 digest of the complete token in `tokenDigest`. Give the plaintext token only to the client’s secret store.
+Create a separate controller principal for each machine with the templates and actions it needs. In the gateway configuration, add a machine entry with `controller`, `principalId`, `templates`, an issuer key or issuer key file, and any specific `scopes`. Set `expiresAt` to an ISO timestamp. Generate 32 random bytes, encode them with base64url, and prefix the result with `pdm_`. Put the SHA-256 digest of the complete token in `tokenDigest`. Give the plaintext token only to the client’s secret store.
 
 For a machine-only deployment, use an empty `tenants` array and omit both identity provider fields.
 
-Set `POCKETCODER_URL` to the gateway’s HTTPS origin and `POCKETCODER_KEY` to the machine token. The gateway renews the controller key during use and caps it at the machine token’s expiry. To revoke access, remove that entry, restart the gateway, and disable the corresponding principal when retiring the machine.
+Set `POCKETCODER_URL` to the gateway’s HTTPS origin and `POCKETCODER_KEY` to the machine token. The gateway renews the controller key during use and caps it at the machine token’s expiry. To revoke access, remove that entry, restart the gateway, and disable the corresponding principal when retiring the machine. Use a fresh principal for a narrower template grant if the machine should lose access to existing workspaces.

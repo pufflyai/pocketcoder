@@ -17,21 +17,28 @@ export const machineScopes = [
   "logs:read",
 ] as const;
 
-const grant = z.strictObject({
-  controller: controllerOrigin,
-  principalId: z.uuid(),
-  templates: z
-    .array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/))
-    .min(1)
-    .max(100),
-  issuerKey: z.string().regex(/^pkt_[A-Za-z0-9_-]+$/),
-  scopes: z
-    .array(z.enum(SCOPES).exclude(["admin", "principals:admin", "keys:write"]))
-    .min(1)
-    .default([...machineScopes]),
-});
+export const controllerKey = z.string().regex(/^pkt_[A-Za-z0-9_-]+$/);
+const grant = z
+  .strictObject({
+    controller: controllerOrigin,
+    principalId: z.uuid(),
+    templates: z
+      .array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/))
+      .min(1)
+      .max(100),
+    issuerKey: controllerKey.optional(),
+    issuerKeyFile: z.string().startsWith("/").optional(),
+    scopes: z
+      .array(z.enum(SCOPES).exclude(["admin", "principals:admin", "keys:write"]))
+      .min(1)
+      .default([...machineScopes]),
+  })
+  .refine((value) => Boolean(value.issuerKey) !== Boolean(value.issuerKeyFile), {
+    path: ["issuerKeyFile"],
+    message: "Set exactly one of issuerKey and issuerKeyFile.",
+  });
 const tenant = grant
-  .extend({
+  .safeExtend({
     subject: z.string().min(1).max(255).optional(),
     email: z
       .email()
@@ -39,7 +46,7 @@ const tenant = grant
       .optional(),
   })
   .refine((value) => value.subject !== undefined || value.email !== undefined);
-const machine = grant.extend({
+const machine = grant.safeExtend({
   tokenDigest: z.string().regex(/^[a-f0-9]{64}$/),
   expiresAt: z.iso.datetime(),
 });
@@ -57,7 +64,7 @@ const settings = z
 
 export const connection = z.object({
   endpoint: controllerOrigin,
-  token: z.string().regex(/^pkt_[A-Za-z0-9_-]+$/),
+  token: controllerKey,
   expiresAt: z.iso.datetime(),
 });
 
@@ -78,6 +85,10 @@ export function parseSettings(input: unknown) {
     throw new Error("An identity may have only one account binding.");
   }
   if (machineBindings.size !== machines.length) throw new Error("A machine token may have only one account binding.");
+  const principals = [...tenants, ...machines].map((entry) => JSON.stringify([entry.controller, entry.principalId]));
+  if (new Set(principals).size !== principals.length) {
+    throw new Error("Each gateway identity needs a dedicated controller principal.");
+  }
   return { issuer, clientId, publicOrigin, bindings, machineBindings };
 }
 
