@@ -51,11 +51,17 @@ export function assertCompatibleBackends(
   if (driverKind === "kubernetes" && secretProvider === "file") {
     throw new Error("POCKETCODER_SECRET_PROVIDER=file cannot be used with Kubernetes");
   }
+  // On E2B, filesystem storage only holds finite job outputs copied back from the VMs.
   if (
     driverKind === "e2b" &&
-    (!inputProjection || storageBackend !== "disabled" || secretProvider !== "disabled" || warmPools)
+    (!inputProjection ||
+      !["disabled", "filesystem"].includes(storageBackend) ||
+      secretProvider !== "disabled" ||
+      warmPools)
   )
-    throw new Error("E2B requires an input projection and disabled persistence, mounted secrets, and warm pools.");
+    throw new Error(
+      "E2B requires an input projection, disabled or filesystem storage, and no mounted secrets or warm pools.",
+    );
   if (
     driverKind === "rivet" &&
     (inputProjection || storageBackend !== "disabled" || secretProvider !== "disabled" || warmPools)
