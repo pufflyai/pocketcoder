@@ -65,6 +65,10 @@ test("an attached session's turns reach the target through this controller, whic
     if (!grant) throw new Error("The request carried no target grant");
     expect(grant).toMatchObject({ url: `http://agent.test/v1/agent/targets/${sessionId}`, root: "/srv/app" });
     expect(JSON.stringify(sent)).not.toContain(lease.token);
+    const claims = JSON.parse(Buffer.from(grant.token.split(".")[0]!, "base64url").toString("utf8"));
+    const original = await m.f.store.sessionTargets.get(principalId, sessionId);
+    if (!original) throw new Error("The session has no attachment");
+    expect(claims).toMatchObject({ leaseId: lease.id, bindingId: original.bindingId });
 
     // The grant reaches the target with the lease. This fixture provider has no attached tools,
     // so the target's own answer comes back.
@@ -87,6 +91,9 @@ test("an attached session's turns reach the target through this controller, whic
 
     // A grant for compute the session is not on, such as its previous workspace, does not work.
     await attach((await issueLease(target, workspaceId, sessionId)).token);
+    await expect(targets.forward(grant.token, sessionId, { op: "describe" })).rejects.toMatchObject({
+      code: "auth.invalid_key",
+    });
     const record = {
       acceptance: { callerPrincipalId: principalId },
       conversationIdentity: { conversation_id: sessionId },

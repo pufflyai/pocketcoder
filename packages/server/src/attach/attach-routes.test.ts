@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { digestSecret } from "@pstdio/pocketcoder-auth";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
+import { createMaintenance } from "../maintenance/maintenance";
 import { authed, createTestServer, SERVER_TEST_PEPPER, type TestServer } from "../testing/test-server.test";
 import { otherTenant, readyWorkspace } from "./attach-fixture.test";
 
@@ -86,6 +87,30 @@ test("a lease reaches one workspace generation for one session and only its tena
   ).toMatchObject({
     state: "ended",
   });
+});
+
+test("controller maintenance pauses valid attachment requests", async () => {
+  const maintenance = createMaintenance();
+  const server = await createTestServer(await createStore(), {}, undefined, { maintenance });
+  const owner = await server.store.getMachineKeyWithPrincipal(server.keyId);
+  if (!owner) throw new Error("missing owner");
+  const { send, holder } = client(server);
+  const id = await readyWorkspace(server, owner.principal.id);
+  const session = randomUUID();
+  const lease = (await (
+    await send(server.token, `/v1/workspaces/${id}/attach-leases`, "POST", { session })
+  ).json()) as { token: string };
+  const describe = () => holder(lease.token, session, { op: "describe" });
+
+  maintenance.fence();
+  try {
+    const response = await describe();
+    expect(response.status).toBe(503);
+    expect(await codeOf(response)).toBe("maintenance.active");
+  } finally {
+    maintenance.release();
+  }
+  expect((await describe()).status).toBe(200);
 });
 
 test("an expired lease ends, and the holder can release a lease itself", async () => {
