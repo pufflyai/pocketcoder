@@ -91,19 +91,21 @@ export async function startLeaseGateway(options: {
       return Response.json({ credential: row.credential, expires_at: row.expires_at });
     },
   });
+  // A credential works until it expires or the controller revokes its workspace's generation.
+  const accepts = (authorization: string | null) =>
+    [...leases.values()].some(
+      (row) =>
+        `Bearer ${row.credential}` === authorization &&
+        row.generation > (revoked.get(row.sessionId) ?? 0) &&
+        Date.parse(row.expires_at) > Date.now(),
+    );
   const server = Bun.serve({
     hostname: "0.0.0.0",
     port: options.port ?? 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (request.method !== "POST" || !paths.has(path)) return new Response(null, { status: 404 });
-      const lease = [...leases.values()].find(
-        (row) =>
-          `Bearer ${row.credential}` === request.headers.get("authorization") &&
-          row.generation > (revoked.get(row.sessionId) ?? 0) &&
-          Date.parse(row.expires_at) > Date.now(),
-      );
-      if (!lease) return new Response(null, { status: 401 });
+      if (!accepts(request.headers.get("authorization"))) return new Response(null, { status: 401 });
       const body = await request.arrayBuffer();
       if (body.byteLength > 1024 * 1024) return new Response(null, { status: 413 });
       const headers = new Headers({ "content-type": "application/json" });
@@ -122,6 +124,8 @@ export async function startLeaseGateway(options: {
     port: server.port,
     ca,
     config: { url: `https://${issuerHost}:${issuer.port}/leases`, authorization, policy },
+    // Lets another test service, such as a private Git server, accept the same leases.
+    accepts,
     // Every credential issued so far, so a check can prove none of them was persisted.
     credentials: () => [...leases.keys()],
     // Which session and generation each credential was leased to.
