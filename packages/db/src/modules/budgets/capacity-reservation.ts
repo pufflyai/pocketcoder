@@ -105,13 +105,18 @@ async function beginOwnerDrain(
     );
   const victim = idleVictim(owned, workspaces, requests, templateDigest, group);
   if (!victim) return;
+  const participants = await Promise.all(
+    victim.record.sessions
+      .filter((session) => !session.stoppedAt)
+      .map((session) => writer.read(tx, { principalId: id.principalId, sessionId: session.sessionId })),
+  );
+  if (participants.some((session) => session.queueCount || session.resumeRequestedAt)) return;
   await tx
     .update(capacity)
     .set({ record: { ...victim.record, drainingAt: at.toISOString() } })
     .where(eq(capacity.workspaceId, victim.workspaceId));
-  for (const participant of victim.record.sessions.filter((s) => !s.stoppedAt)) {
-    const identity = { principalId: id.principalId, sessionId: participant.sessionId },
-      row = await writer.read(tx, identity);
+  for (const row of participants) {
+    const identity = { principalId: row.principalId, sessionId: row.sessionId };
     if (row.session.state !== "closed" && row.session.state !== "suspended")
       await writer.update(tx, identity, row.session.revision, "suspended", "workspace_draining");
   }

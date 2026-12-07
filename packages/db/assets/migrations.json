@@ -471,5 +471,17 @@
     "folderMillis": 1796342086000,
     "hash": "7c982771d69e7c7e752c8665a3bc3fc89ed2d8a0cc90bf9565644988479baca4",
     "name": "20261203235446_absent_freak"
+  },
+  {
+    "sql": [
+      "ALTER TABLE \"workspace_state_history\" DROP CONSTRAINT \"workspace_state_history_from_check\", ADD CONSTRAINT \"workspace_state_history_from_check\" CHECK (\"from_state\" IS NULL OR \"from_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));",
+      "\nALTER TABLE \"workspace_state_history\" DROP CONSTRAINT \"workspace_state_history_to_check\", ADD CONSTRAINT \"workspace_state_history_to_check\" CHECK (\"to_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));",
+      "\nALTER TABLE \"workspaces\" DROP CONSTRAINT \"workspaces_state_check\", ADD CONSTRAINT \"workspaces_state_check\" CHECK (\"state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));",
+      "\nALTER TABLE \"workspaces\" DROP CONSTRAINT \"workspaces_terminal_intent_check\", ADD CONSTRAINT \"workspaces_terminal_intent_check\" CHECK (\"terminal_intent\" IS NULL OR \"terminal_intent\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved'));"
+    ],
+    "bps": true,
+    "folderMillis": 1796633978000,
+    "hash": "a1129186b74f20aaf4346fad9890c2df3e213c6865f72a67e202fcd173ffe172",
+    "name": "20261207085938_slippery_marten_broadcloak"
   }
 ]

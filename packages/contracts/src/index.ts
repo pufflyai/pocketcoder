@@ -314,6 +314,7 @@ export { type ProviderArtifact, ProviderArtifactSchema, providerArtifact } from 
 export * from "./workspaces/service-control";
 export * from "./workspaces/workload-operation";
 export {
+  ACTIVE_WORKSPACE_STATES,
   ADMISSION_REASONS,
   type AdmissionDecision,
   type AdmissionReason,

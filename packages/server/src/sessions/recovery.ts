@@ -12,6 +12,7 @@ export interface PlacementLauncher {
     workspaceId?: string,
   ): Promise<WorkspaceRow>;
   stop(principal: PrincipalRow, workspaceId: string): Promise<void>;
+  resume?(workspace: WorkspaceRow): Promise<void>;
 }
 
 const live = (workspace: WorkspaceRow | null, incarnationId: string) =>
@@ -69,30 +70,29 @@ export function createSessionRecovery(deps: {
   async function refreshCredentials(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
     // A credentialed session is ready, and its requests dispatch, only while its workspace has
     // confirmed its credentials; losing them sends it back to provisioning until they return.
+    if (candidate.session.state === "suspended")
+      await recovery.transition(candidate.id, "provisioning", "credentials_pending");
     if (!(await credentialsInstalled(candidate, binding))) {
       if (candidate.session.state === "ready")
         await recovery.transition(candidate.id, "provisioning", "credentials_pending");
       return;
     }
-    if (candidate.session.state !== "ready") await recovery.transition(candidate.id, "ready", null);
+    if (candidate.session.state !== "ready" || candidate.resumeRequested)
+      await recovery.transition(candidate.id, "ready", null);
     return;
   }
 
-  async function replace(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
-    const workspace = await store.getWorkspace(binding.workspaceId);
-    if (candidate.session.reasonCode === "credentials_refused") return;
-    if (candidate.session.reasonCode === "workspace_draining" && workspace && !workspace.terminalAt) return;
-    if (
-      candidate.templateDigest &&
-      !ended(workspace) &&
-      candidate.queueCount &&
-      workspace?.templateDigest !== candidate.templateDigest
-    ) {
-      await store.managed.capacity.retire(candidate.id, now());
-      return;
-    }
-    if (live(workspace, binding.incarnationId)) return refreshCredentials(candidate, binding);
-    if (!ended(workspace)) return;
+  async function resumeIdle(candidate: Candidate, workspace: WorkspaceRow) {
+    if (!candidate.queueCount && !candidate.resumeRequested) return;
+    await principalOf(candidate);
+    await launcher.resume?.(workspace);
+  }
+
+  async function releaseBinding(
+    candidate: Candidate,
+    binding: NonNullable<Candidate["binding"]>,
+    workspace: WorkspaceRow | null,
+  ) {
     // Fence the old writer first. Its credentials are revoked as the workspace terminates.
     if (workspace && !workspace.terminalAt) {
       if (workspace.state !== "terminating") await launcher.stop(await principalOf(candidate), workspace.id);
@@ -102,6 +102,25 @@ export function createSessionRecovery(deps: {
     await store.managed.capacity.processStopped(identity, binding.incarnationId, now());
     // Binding rejects this while any old credential is still pending revocation.
     await store.managed.sessions.bind(candidate.id, candidate.bindingRevision, null);
+  }
+
+  async function replace(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
+    const workspace = await store.getWorkspace(binding.workspaceId);
+    if (candidate.session.reasonCode === "credentials_refused") return;
+    const reason = candidate.session.reasonCode;
+    const draining =
+      reason === "workspace_draining" || (reason === "workspace_idle" && workspace?.providerKind !== "e2b");
+    if (draining && workspace && !workspace.terminalAt) return;
+    const templateChanged = candidate.templateDigest && workspace?.templateDigest !== candidate.templateDigest;
+    if (candidate.queueCount && templateChanged && !ended(workspace)) {
+      await store.managed.capacity.retire(candidate.id, now());
+      return;
+    }
+    if (workspace?.state === "paused") {
+      return resumeIdle(candidate, workspace);
+    }
+    if (live(workspace, binding.incarnationId)) return refreshCredentials(candidate, binding);
+    if (ended(workspace)) await releaseBinding(candidate, binding, workspace);
   }
 
   // Binds the recorded workspace once it is ready, or gives up on one that ended before that.
@@ -143,6 +162,7 @@ export function createSessionRecovery(deps: {
       workspaceId: workspace.id,
       generation: placement.generation,
     });
+    if (workspace.state === "paused") return resumeIdle(candidate, workspace);
     const incarnationId = workspace.runtimeRegistration?.incarnationId;
     if (workspace.state !== "ready" || !incarnationId || !workspace.runtimeRegistration?.readyAt) return;
     await store.managed.sessions.bind(candidate.id, candidate.bindingRevision, {
