@@ -9,12 +9,16 @@ interface SettledExecution {
 
 // Only an observed exit of the job's own command can pass. A job that was lost, or stopped
 // by a signal nobody asked for, reports an error instead of a guess.
-export function runStatus(execution: SettledExecution, workspace: { state: string; reason_code: string | null }) {
+export function runStatus(
+  execution: SettledExecution,
+  workspace: { state: string; reason_code: string | null },
+  timedOut?: boolean,
+) {
   if (execution.cancel) return "canceled";
   const fact = execution.outcome as { phase?: string; exitCode?: number | null; signal?: string | null } | null;
   if (execution.phase !== "terminal" || fact?.phase !== "exited") return "error";
   if (fact.exitCode === 0) return "passed";
-  if (fact.exitCode === TIMEOUT_EXIT_CODE) return "timed_out";
+  if (timedOut ?? fact.exitCode === TIMEOUT_EXIT_CODE) return "timed_out";
   if (typeof fact.exitCode === "number") return "failed";
   if (workspace.state === "expired" || workspace.reason_code === "deadline_expired") return "timed_out";
   return "error";

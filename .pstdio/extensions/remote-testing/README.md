@@ -27,9 +27,9 @@ use it once its settings are filled in.
 ## Set up
 
 The operator publishes the `remote-tests` template (see
-[`examples/e2e/remote-tests-template.ts`](../../../examples/e2e/remote-tests-template.ts)).
+[`examples/e2e/remote-tests-template.ts`](https://github.com/pufflyai/pocketcoder/blob/main/examples/e2e/remote-tests-template.ts)).
 Its repository must answer only expiring workspace checkout leases; set the template's
-`credentialPolicy` for a private repository. See [docs/e2b-rivet.md](../../../docs/e2b-rivet.md).
+`credentialPolicy` for a private repository. See [docs/e2b-rivet.md](https://github.com/pufflyai/pocketcoder/blob/main/docs/e2b-rivet.md).
 
 In **Settings → Project → Extensions → Remote Testing**:
 
@@ -62,9 +62,9 @@ pst pocketcoder.remote-testing runs cancel --run-id <id>
   `git merge-base` gives the same answer in the job.
 - The command runs under `timeout`. At the limit it is stopped and the run is `timed_out`.
   A cancel stops the command; the runner still copies the artifacts.
-- `status` is `passed`, `failed`, `timed_out`, `canceled` or `error`. A command waits at most
-  five minutes, because Prompt Studio ends a CLI command after about six. A longer run reports
-  `running` with its log so far; `runs show` picks it up again.
+- `status` is `passed`, `failed`, `timed_out`, `canceled` or `error`. Once the job starts, a command
+  polls its result for up to five minutes. A longer run reports `running` with its log so far.
+  Use `runs show` to collect the result.
 - Logs and artifacts are saved under
   `.pstdio/extension-storage/pocketcoder.remote-testing/runs/<run id>/`. Each artifact's
   digest is checked against the controller's digest before it is saved.

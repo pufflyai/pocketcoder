@@ -92,7 +92,11 @@ try {
     process.once("SIGINT", done);
     process.once("SIGTERM", done);
   });
-  await Promise.race([stop, Bun.sleep(minutes * 60_000)]);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((done) => {
+    deadline = setTimeout(done, minutes * 60_000);
+  });
+  await Promise.race([stop, timeout]).finally(() => clearTimeout(deadline));
   await waitFor(async () => (await live.vms()).length === 0, 600_000, "every job's VM removed");
   const leaked = live.lease.credentials().filter((credential) => live.lease.accepts(`Bearer ${credential}`));
   assert.deepEqual(leaked, [], "no checkout credential still works");

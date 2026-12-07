@@ -2,8 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type RunResult, type SaveFile, waitForResult } from "./collect";
+import type { Api } from "./connection";
 import { startRemoteTestsController } from "./controller-fixture";
-import { cancelRun, createRun, readExecution, readWorkspace, startJob } from "./jobs";
+import { cancelRun, createRun, type RunRecord, readExecution, readWorkspace, startJob } from "./jobs";
 
 let fixture: Awaited<ReturnType<typeof startRemoteTestsController>>;
 beforeAll(async () => {
@@ -25,7 +26,7 @@ const saver =
 // The repository's `test.sh` passes at its first commit and exits 4 at the second. Each job
 // also writes a named artifact, so the test can check it survives the workspace.
 async function start(revision: string, command: string, timeoutSeconds = 300) {
-  const record = await createRun(fixture.api, {
+  const record = createRun({
     template: fixture.template,
     repository: "app",
     source: { revision, baseRef: "origin/main", baseSha: fixture.git.passing },
@@ -33,7 +34,7 @@ async function start(revision: string, command: string, timeoutSeconds = 300) {
     artifacts: ["reports"],
     timeoutSeconds,
   });
-  return startJob(fixture.api, record);
+  return startJob(fixture.api, record, async () => {});
 }
 // Without a wait limit, a result is always a finished run.
 const finished = (result: RunResult) => {
@@ -64,6 +65,17 @@ test("a job's exit code, log and named artifact can be collected again later", a
   expect(again.artifacts.map(({ name, digest }) => ({ name, digest }))).toEqual(
     failed.artifacts.map(({ name, digest }) => ({ name, digest })),
   );
+
+  const delayedPublication: Api = {
+    ...fixture.api,
+    async json<T>(...args: Parameters<Api["json"]>) {
+      const response = await fixture.api.json<T>(...args);
+      if (args[0] !== "GET" || !args[1].includes(`/executions/${failing.requestId}`)) return response;
+      return { ...response, collection: undefined, settledAt: new Date(Date.now() - 11 * 60_000).toISOString() };
+    },
+  };
+  const missing = finished(await waitForResult(delayedPublication, failing, saver("no-publication"), { waitMs: 0 }));
+  expect(missing).toMatchObject({ status: "failed", exitCode: 4, artifactsCompleteness: "missing" });
 }, 300_000);
 
 test("a canceled job and a job past its time limit report so, with their artifacts", async () => {
@@ -80,6 +92,7 @@ test("a canceled job and a job past its time limit report so, with their artifac
     if (result.tail.includes(marker)) break;
     await Bun.sleep(500);
   }
+  await cancelRun(fixture.api, canceled);
   await cancelRun(fixture.api, canceled);
   const [stopped, timedOut] = await Promise.all([
     waitForResult(fixture.api, canceled, saver("cancel")).then(finished),
@@ -103,7 +116,7 @@ test("a wait that ends before the job does reports the run as still running, wit
 }, 300_000);
 
 test("a revision the repository does not have fails before any job starts", async () => {
-  const record = await createRun(fixture.api, {
+  const record = createRun({
     template: fixture.template,
     repository: "app",
     source: { revision: "0".repeat(40), baseRef: "origin/main", baseSha: fixture.git.passing },
@@ -111,15 +124,89 @@ test("a revision the repository does not have fails before any job starts", asyn
     artifacts: [],
     timeoutSeconds: 60,
   });
-  await expect(startJob(fixture.api, record)).rejects.toThrow(/source_resolution_failed/);
+  let saved: RunRecord = record;
+  await expect(
+    startJob(fixture.api, record, async (updated) => {
+      saved = updated;
+    }),
+  ).rejects.toThrow(/source_resolution_failed/);
   // Cleanup deletes the partial checkout too, though the workload user owns it.
-  let workspace = await readWorkspace(fixture.api, record.workspaceId);
+  if (!saved.workspaceId) throw new Error("Workspace creation was not saved.");
+  let workspace = await readWorkspace(fixture.api, saved.workspaceId);
   while (workspace.state === "terminating") {
     await Bun.sleep(500);
-    workspace = await readWorkspace(fixture.api, record.workspaceId);
+    workspace = await readWorkspace(fixture.api, saved.workspaceId);
   }
   expect({ state: workspace.state, reason: workspace.reason_code }).toEqual({
     state: "failed",
     reason: "source_resolution_failed",
   });
+}, 300_000);
+
+test("lost create and start replies can be recovered using the saved run", async () => {
+  const intent = createRun({
+    template: fixture.template,
+    repository: "app",
+    source: { revision: fixture.git.passing, baseRef: "origin/main", baseSha: fixture.git.passing },
+    command: "echo recovered",
+    artifacts: [],
+    timeoutSeconds: 60,
+  });
+  let saved = intent;
+  const save = async (record: RunRecord) => {
+    saved = record;
+  };
+  let workspacePosts = 0;
+  let executionPosts = 0;
+  const api: Api = {
+    ...fixture.api,
+    async json<T>(...args: Parameters<Api["json"]>) {
+      const response = await fixture.api.json<T>(...args);
+      if (args[0] === "POST" && args[1] === "/v1/workspaces" && ++workspacePosts === 1)
+        throw new Error("Lost the workspace creation reply");
+      if (args[0] === "POST" && args[1].endsWith("/executions") && ++executionPosts === 1) {
+        expect(saved.workspaceId).toBeDefined();
+        expect(saved.incarnationId).toBeDefined();
+        throw new Error("Lost the execution submission reply");
+      }
+      return response;
+    },
+  };
+  await expect(startJob(api, saved, save)).rejects.toThrow("Lost the workspace creation reply");
+  const started = await startJob(api, saved, save);
+  expect(await startJob(api, saved, save)).toEqual(started);
+  const query = new URLSearchParams({ external_id: `remote-testing-${saved.runId}` });
+  const workspaces = await api.json<{ items: { id: string }[] }>("GET", `/v1/workspaces?${query}`);
+  expect(workspaces.items.map(({ id }) => id)).toEqual([started.workspaceId]);
+  expect({ workspacePosts, executionPosts }).toEqual({ workspacePosts: 2, executionPosts: 1 });
+  const result = finished(await waitForResult(api, started, saver("recovered")));
+  expect(result).toMatchObject({ status: "passed", exitCode: 0 });
+  expect(result.tail).toContain("recovered");
+}, 300_000);
+
+test("reports survive a detached writer and a command that needs a forced deadline stop", async () => {
+  async function spaced(command: string, timeoutSeconds: number) {
+    const record = createRun({
+      template: fixture.template,
+      repository: "app",
+      source: { revision: fixture.git.passing, baseRef: "origin/main", baseSha: fixture.git.passing },
+      command: `mkdir -p 'test results'; echo output > 'test results/report.txt'; ${command}`,
+      artifacts: ["test results/*.txt"],
+      timeoutSeconds,
+    });
+    return startJob(fixture.api, record, async () => {});
+  }
+  const [normal, timed] = await Promise.all([
+    spaced("setsid sleep 300 & true", 30),
+    spaced("trap '' TERM; sleep 300", 5),
+  ]);
+  const [passed, timedOut] = await Promise.all([
+    waitForResult(fixture.api, normal, saver("detached")).then(finished),
+    waitForResult(fixture.api, timed, saver("force-stop")).then(finished),
+  ]);
+  expect(passed).toMatchObject({ status: "passed", exitCode: 0 });
+  expect(timedOut).toMatchObject({ status: "timed_out", exitCode: 137 });
+  for (const result of [passed, timedOut]) {
+    expect(result.artifacts.map(({ name }) => name)).toContain("outputs/test results/report.txt");
+  }
 }, 300_000);

@@ -33,7 +33,7 @@ export const CI_BASES = {
     setup: [
       GIT,
       "ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright",
-      "RUN bunx playwright@1.60.0 install --with-deps chromium && rm -rf /var/lib/apt/lists/* /root/.bun/install/cache",
+      "RUN bunx playwright@1.64.0 install --with-deps chromium && bunx playwright@1.60.0 install chromium && rm -rf /var/lib/apt/lists/* /root/.bun/install/cache",
     ],
   },
 };

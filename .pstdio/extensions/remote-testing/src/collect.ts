@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Api } from "./connection";
-import { type ExecutionRecord, type RunRecord, readExecution, readWorkspace } from "./jobs";
+import { type ExecutionRecord, readExecution, readWorkspace, type StartedRun } from "./jobs";
 import { runStatus } from "./outcome";
 
 // Where a run's log and artifacts are kept on this machine. Returns the saved file's path.
@@ -37,7 +37,7 @@ async function readLogs(api: Api, workspaceId: string, afterSeq: number) {
 // returns the run as still running, because the host ends a CLI command after a few minutes.
 export async function waitForResult(
   api: Api,
-  record: RunRecord & { incarnationId: string },
+  record: StartedRun,
   save: SaveFile,
   { signal, waitMs = Number.POSITIVE_INFINITY }: { signal?: AbortSignal; waitMs?: number } = {},
 ) {
@@ -51,9 +51,9 @@ export async function waitForResult(
     log += next.text;
     if (next.text) await save(`runs/${record.runId}/job.log`, log);
     const execution = await readExecution(api, record);
-    if (SETTLED.includes(execution.phase)) settledAt ||= Date.now();
+    if (SETTLED.includes(execution.phase)) settledAt ||= Date.parse(execution.settledAt ?? "") || Date.now();
     // The result does not wait for the workspace to finish tearing down; its state is reported.
-    if (settledAt && (execution.collection || Date.now() - settledAt > PUBLICATION_MS)) {
+    if (settledAt && (execution.collection || Date.now() - settledAt >= PUBLICATION_MS)) {
       log += (await readLogs(api, record.workspaceId, seq)).text;
       const workspace = await readWorkspace(api, record.workspaceId);
       return summarize(api, record, execution, workspace, log, save);
@@ -66,13 +66,13 @@ export async function waitForResult(
 
 const tail = (log: string) => log.split("\n").slice(-60).join("\n");
 
-function running(record: RunRecord, log: string, logPath: string) {
+function running(record: StartedRun, log: string, logPath: string) {
   return { runId: record.runId, workspaceId: record.workspaceId, status: "running" as const, logPath, tail: tail(log) };
 }
 
 async function summarize(
   api: Api,
-  record: RunRecord,
+  record: StartedRun,
   execution: ExecutionRecord,
   workspace: Awaited<ReturnType<typeof readWorkspace>>,
   log: string,
@@ -80,7 +80,7 @@ async function summarize(
 ) {
   const logPath = await save(`runs/${record.runId}/job.log`, log);
   const artifacts = [];
-  let report: { head?: string; mergeBase?: string } = {};
+  let report: { head?: string; mergeBase?: string; timedOut?: boolean } = {};
   for (const object of execution.collection?.objects ?? []) {
     const bytes = await api.bytes(`/v1/workspaces/${record.workspaceId}/exports/${object.objectId}/content`);
     if (sha256(bytes) !== object.digest) throw new Error(`Artifact ${object.name} does not match its digest.`);
@@ -92,7 +92,7 @@ async function summarize(
   return {
     runId: record.runId,
     workspaceId: record.workspaceId,
-    status: runStatus(execution, workspace),
+    status: runStatus(execution, workspace, report.timedOut),
     exitCode: fact?.exitCode ?? null,
     signal: fact?.signal ?? null,
     revision: record.source.revision,

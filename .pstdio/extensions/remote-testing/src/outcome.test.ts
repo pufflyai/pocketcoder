@@ -17,6 +17,13 @@ test("the runner's own time limit reports a timeout, not a test failure", () => 
   expect(runStatus({ phase: "terminal", cancel: null, outcome: ran(124) }, ended)).toBe("timed_out");
 });
 
+test("a recorded deadline distinguishes a forced stop from the same command exit code", () => {
+  const killed = { phase: "terminal", cancel: null, outcome: ran(137) };
+  expect(runStatus(killed, ended, true)).toBe("timed_out");
+  expect(runStatus(killed, ended, false)).toBe("failed");
+  expect(runStatus({ ...killed, outcome: ran(124) }, ended, false)).toBe("failed");
+});
+
 test("a job stopped at the workspace deadline timed out", () => {
   const expired = { state: "expired", reason_code: "deadline_expired" };
   expect(runStatus({ phase: "terminal", cancel: null, outcome: ran(null, "SIGTERM") }, expired)).toBe("timed_out");

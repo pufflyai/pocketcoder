@@ -43,7 +43,7 @@ The job sees `origin/main` (or the configured base ref) at the same commit as yo
 The run waits and prints JSON:
 
 - `status`: `passed`, `failed`, `timed_out`, `canceled` or `error`, or `running` if the run
-  is not done after five minutes. Then collect it with `runs show` (see below).
+  is still running after five minutes of result polling. Then collect it with `runs show` (see below).
 - `exitCode`: the command's exit code
 - `tail`: the last 60 lines of the log
 - `logPath`: the full log on this machine. Search it; do not print it whole.
@@ -54,7 +54,7 @@ The workspace is Linux x64. If the result differs from what you expect, read the
 
 ## Long runs
 
-A command waits at most five minutes. Add `--wait false` to get the `runId` at once. Collect
+Result polling lasts up to five minutes after the job starts. Add `--wait false` to return as soon as the job starts. Collect
 the result later, even after the workspace has ended. Repeat `runs show` while it says
 `running`:
 

@@ -28,21 +28,40 @@ mkdir -p ${SCRATCH}/tmp ${SCRATCH}/home && echo /.remote-test/ >> .git/info/excl
 export HOME=${SCRATCH}/home TMPDIR=${SCRATCH}/tmp BUN_INSTALL_CACHE_DIR=${SCRATCH}/bun-cache GIT_CEILING_DIRECTORIES=${SCRATCH}
 started=$(date -u +%FT%TZ)
 echo "remote-test: $head, $base_ref at $base_sha, merge base $(git merge-base HEAD "$base_ref")"
-# timeout runs the command in its own process group and stops all of it at the limit (exit 124).
-timeout --kill-after=30s "$(field timeoutSeconds)" bash -c "$(field command)" &
+# Keep timeout's own diagnostics apart from command output. Escalate before the VM's grace ends.
+timeout_log=${SCRATCH}/timeout.stderr
+LC_ALL=C timeout --verbose --kill-after=5s "$(field timeoutSeconds)" \
+  bash -c 'exec 1>&3 2>&4 3>&- 4>&-; exec bash -c "$1"' runner "$(field command)" \
+  3>&1 4>&2 2>"$timeout_log" &
 job=$!
-trap 'kill -TERM "$job" 2>/dev/null' TERM INT
+canceled=false
+trap 'canceled=true; kill -TERM "$job" 2>/dev/null || true' TERM INT
 wait "$job"; code=$?
 while kill -0 "$job" 2>/dev/null; do wait "$job"; code=$?; done
+# A successful command can leave other processes in its group.
+if kill -TERM -- "-$job" 2>/dev/null; then
+  sleep 0.2
+  kill -KILL -- "-$job" 2>/dev/null || true
+fi
+timed_out=false
+if [ "$canceled" = false ] && grep -q '^timeout: sending signal TERM to command ' "$timeout_log"; then
+  timed_out=true
+fi
 echo "remote-test: exit $code"
-# The last pattern has no newline after it, so read it too.
+# Read the last pattern even if it has no newline. Expand each glob without splitting spaces.
 field artifacts | while IFS= read -r pattern || [ -n "$pattern" ]; do
-  for path in $pattern; do [ -e "$path" ] && cp -R --parents -- "$path" /outputs/; done
+  while IFS= read -r path; do
+    [ -e "$path" ] && cp -R --parents -- "$path" /outputs/
+  done < <(compgen -G "$pattern")
 done
-printf '{"head":"%s","baseRef":"%s","baseSha":"%s","mergeBase":"%s","exitCode":%s,"startedAt":"%s","endedAt":"%s"}\n' \
-  "$head" "$base_ref" "$base_sha" "$(git merge-base HEAD "$base_ref")" "$code" "$started" "$(date -u +%FT%TZ)" > /outputs/remote-test.json
+printf '{"head":"%s","baseRef":"%s","baseSha":"%s","mergeBase":"%s","exitCode":%s,"timedOut":%s,"startedAt":"%s","endedAt":"%s"}\n' \
+  "$head" "$base_ref" "$base_sha" "$(git merge-base HEAD "$base_ref")" "$code" "$timed_out" "$started" "$(date -u +%FT%TZ)" > /outputs/remote-test.json
 exec >&- 2>&-
-wait "$tee_pid"
+# A detached writer can still hold the pipe. Give the log reader a bounded drain.
+if ! timeout 3s bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 0.05; done' reader "$tee_pid"; then
+  kill -KILL "$tee_pid" 2>/dev/null || true
+fi
+wait "$tee_pid" || true
 exit "$code"`;
 
 export interface RemoteTestsOptions {
