@@ -25,7 +25,9 @@ type Access = Issuance | { error: "sign_in_again" | "invalid_machine_token"; sta
 function workspaceAccessError(error: Extract<Access, { error: string }>["error"]) {
   switch (error) {
     case "sign_in_again":
-      return workspaceError("auth.invalid_key", "Run pcd auth logout, then pcd auth login to continue.");
+      return workspaceError("auth.invalid_key", "Run pcd auth logout, then pcd auth login to continue.", {
+        details: { reason: "sign_in_again" },
+      });
     case "invalid_machine_token":
       return workspaceError("auth.invalid_key", "The machine token is invalid or expired.");
     case "controller_unavailable":

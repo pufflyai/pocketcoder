@@ -62,8 +62,15 @@ export function workspaceJson(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-export function workspaceError(code: ErrorCode, message: string, status: number = ERROR_CODES[code]) {
-  return workspaceJson(errorEnvelope(code, message, randomUUID()), status);
+export function workspaceError(
+  code: ErrorCode,
+  message: string,
+  options: { status?: number; details?: Record<string, unknown> } = {},
+) {
+  return workspaceJson(
+    errorEnvelope(code, message, randomUUID(), options.details),
+    options.status ?? ERROR_CODES[code],
+  );
 }
 
 function controllerUnavailable() {
@@ -144,12 +151,16 @@ export async function forwardWorkspaceRequest(
     }
     if (response.status >= 400 && !response.headers.get("content-type")?.includes("application/json")) {
       await response.body?.cancel();
-      return workspaceError("relay.upstream_error", "The workspace controller rejected the request.", response.status);
+      return workspaceError("relay.upstream_error", "The workspace controller rejected the request.", {
+        status: response.status,
+      });
     }
     const result = await responseJson(response);
     if (JSON.stringify(result).includes(key.token)) return controllerUnavailable();
     if (response.status >= 400 && !ErrorEnvelopeSchema.safeParse(result).success) {
-      return workspaceError("relay.upstream_error", "The workspace controller rejected the request.", response.status);
+      return workspaceError("relay.upstream_error", "The workspace controller rejected the request.", {
+        status: response.status,
+      });
     }
     return workspaceJson(result, response.status);
   } catch (error) {

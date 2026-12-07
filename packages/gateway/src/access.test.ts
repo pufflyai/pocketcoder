@@ -156,6 +156,7 @@ test("a missing or revoked workspace session tells the developer how to sign in 
   expect(ErrorEnvelopeSchema.parse(await response.json()).error).toMatchObject({
     code: "auth.invalid_key",
     message: expect.stringContaining("pcd auth logout, then pcd auth login"),
+    details: { reason: "sign_in_again" },
   });
 });
 
