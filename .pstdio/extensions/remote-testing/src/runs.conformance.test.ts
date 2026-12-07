@@ -67,11 +67,19 @@ test("a job's exit code, log and named artifact can be collected again later", a
 }, 300_000);
 
 test("a canceled job and a job past its time limit report so, with their artifacts", async () => {
+  const marker = "report ready for collection";
+  const runningJob = `${job} && echo '${marker}' && sleep 600`;
   const [canceled, slow] = await Promise.all([
-    start(fixture.git.passing, `${job} && sleep 600`),
-    start(fixture.git.passing, `${job} && sleep 600`, 5),
+    start(fixture.git.passing, runningJob),
+    start(fixture.git.passing, runningJob, 5),
   ]);
-  while ((await readExecution(fixture.api, canceled)).phase !== "running") await Bun.sleep(500);
+  // The execution can be running before its command writes the artifact.
+  while (true) {
+    const result = await waitForResult(fixture.api, canceled, saver("cancel"), { waitMs: 1 });
+    expect(result.status).toBe("running");
+    if (result.tail.includes(marker)) break;
+    await Bun.sleep(500);
+  }
   await cancelRun(fixture.api, canceled);
   const [stopped, timedOut] = await Promise.all([
     waitForResult(fixture.api, canceled, saver("cancel")).then(finished),
@@ -79,8 +87,10 @@ test("a canceled job and a job past its time limit report so, with their artifac
   ]);
   expect(stopped.status).toBe("canceled");
   expect(timedOut).toMatchObject({ status: "timed_out", exitCode: 124 });
-  for (const result of [stopped, timedOut])
+  for (const result of [stopped, timedOut]) {
+    expect(result.tail).toContain(marker);
     expect(result.artifacts.map((artifact) => artifact.name)).toContain("outputs/reports/result.txt");
+  }
 }, 300_000);
 
 test("a wait that ends before the job does reports the run as still running, with its log so far", async () => {
