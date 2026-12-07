@@ -4,7 +4,14 @@ import type { JWTVerifyGetKey } from "jose";
 import { z } from "zod";
 import { type DeviceSessions, sessionDigest } from "./device-sessions";
 import { verifyIdentity } from "./oidc";
-import { type Connection, connection, controllerKey, type EnrollmentSettings, type Grant } from "./settings";
+import {
+  type Connection,
+  connection,
+  controllerKey,
+  type EnrollmentSettings,
+  findEnrollment,
+  type Grant,
+} from "./settings";
 import {
   forwardWorkspaceRequest,
   isWorkspaceRequest,
@@ -138,18 +145,18 @@ export function createEnrollment(
   }
 
   async function refresh(digest: string, probe = false): Promise<Access> {
-    const session = sessions.active(digest, now());
+    const session = await sessions.active(digest, now());
     if (!session) return { error: "sign_in_again", status: 401 };
     const binding = settings.bindings.get(session.subject);
     if (!binding || bindingIdentity(binding) !== session.binding) {
-      sessions.revoke(digest);
+      await sessions.revoke(digest);
       cachedKeys.delete(digest);
       return { error: "sign_in_again", status: 401 };
     }
 
     const result = await getKey(digest, binding, Infinity, probe);
     if ("error" in result) return result;
-    if (!sessions.extend(digest, now())) return { error: "sign_in_again", status: 401 };
+    if (!(await sessions.extend(digest, now()))) return { error: "sign_in_again", status: 401 };
     if (cachedKeys.get(digest) !== result.key) cache(digest, result.key);
     return result;
   }
@@ -201,7 +208,7 @@ export function createEnrollment(
     }
     const digest = sessionDigest(credential);
     if (action === "logout") {
-      sessions.revoke(digest);
+      await sessions.revoke(digest);
       cachedKeys.delete(digest);
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
@@ -215,36 +222,33 @@ export function createEnrollment(
 
   async function signIn(credential: string | undefined) {
     if (!credential || credential.length > 12_288) return json({ error: "invalid_identity" }, 401);
+    let identity: Awaited<ReturnType<typeof verifyIdentity>>;
     try {
-      const identity = await verifyIdentity(credential, settings, keys);
-      if (!identity) return json({ error: "invalid_identity" }, 401);
-      return createSession(identity);
+      identity = await verifyIdentity(credential, settings, keys);
     } catch (error) {
       if (error instanceof Error && error.name === "JWKSTimeout") return json({ error: "identity_unavailable" }, 503);
       return json({ error: "invalid_identity" }, 401);
     }
+    return identity ? createSession(identity) : json({ error: "invalid_identity" }, 401);
   }
 
   async function createSession(identity: NonNullable<Awaited<ReturnType<typeof verifyIdentity>>>) {
-    const emailKey = `email:${identity.email}`;
-    const bindingKey = settings.bindings.has(identity.subject) ? identity.subject : emailKey;
-    const binding = settings.bindings.get(bindingKey);
-    if (!binding || (binding.email && binding.email !== identity.email)) {
-      return json({ error: "account_not_enrolled" }, 403);
-    }
+    const enrolled = findEnrollment(settings, identity);
+    if (!enrolled) return json({ error: "account_not_enrolled" }, 403);
+    const { key: bindingKey, binding } = enrolled;
 
     const fingerprint = bindingIdentity(binding);
     const requestId = createHash("sha256")
       .update(JSON.stringify([settings.issuer, settings.clientId, identity.subject, identity.nonce]))
       .digest("hex");
     if (settings.publicOrigin) {
-      const sessionToken = sessions.create(requestId, bindingKey, fingerprint, now());
+      const sessionToken = await sessions.create(requestId, bindingKey, fingerprint, now());
       if (!sessionToken) return json({ error: "sign_in_again" }, 409);
       return json({ endpoint: settings.publicOrigin, sessionToken }, 201);
     }
     const result = await issue(binding, requestId, identity.issuedAt);
     if ("error" in result) return json({ error: result.error }, result.status);
-    const sessionToken = sessions.create(requestId, bindingKey, fingerprint, now());
+    const sessionToken = await sessions.create(requestId, bindingKey, fingerprint, now());
     if (!sessionToken) return json({ error: "sign_in_again" }, 409);
     cache(sessionDigest(sessionToken), result.key);
     return json({ ...result.key, sessionToken }, 201);

@@ -1,10 +1,14 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 
-const idleLifetime = 30 * 24 * 60 * 60 * 1000;
+export const deviceIdleLifetime = 30 * 24 * 60 * 60 * 1000;
 
 export function sessionDigest(secret: string) {
   return createHash("sha256").update(secret).digest("hex");
+}
+
+export function newSessionToken() {
+  return `pds_${randomBytes(32).toString("base64url")}`;
 }
 
 export function openDeviceSessions(path: string) {
@@ -34,15 +38,22 @@ export function openDeviceSessions(path: string) {
   return {
     create(loginId: string, subject: string, binding: string, now: number) {
       purge.run(now);
-      const token = `pds_${randomBytes(32).toString("base64url")}`;
-      const result = insert.run(sessionDigest(token), loginId, subject, binding, now + idleLifetime);
+      const token = newSessionToken();
+      const result = insert.run(sessionDigest(token), loginId, subject, binding, now + deviceIdleLifetime);
       return result.changes ? token : undefined;
     },
-    active: (digest: string, now: number) => active.get(digest, now),
-    extend: (digest: string, now: number) => extend.run(now + idleLifetime, digest, now).changes > 0,
+    active: (digest: string, now: number) => active.get(digest, now) ?? undefined,
+    extend: (digest: string, now: number) => extend.run(now + deviceIdleLifetime, digest, now).changes > 0,
     revoke: (digest: string) => revoke.run(digest),
     close: () => db.close(),
   };
 }
 
-export type DeviceSessions = ReturnType<typeof openDeviceSessions>;
+type MaybePromise<T> = T | Promise<T>;
+
+export interface DeviceSessions {
+  create(loginId: string, subject: string, binding: string, now: number): MaybePromise<string | undefined>;
+  active(digest: string, now: number): MaybePromise<{ subject: string; binding: string } | undefined>;
+  extend(digest: string, now: number): MaybePromise<boolean>;
+  revoke(digest: string): MaybePromise<unknown>;
+}

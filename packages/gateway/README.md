@@ -4,7 +4,7 @@ The optional gateway gives developers browser sign-in and gives automation a sep
 
 ## Configure a deployment
 
-Register a desktop OpenID Connect client that supports a loopback redirect and PKCE. Use a provider that signs ID tokens with RS256. Keep the gateway’s configuration in private operator storage. Give the gateway a public HTTPS origin and place it behind your own TLS ingress. Use a trusted network between the gateway and any HTTP controller.
+Register a desktop OpenID Connect client that supports a loopback redirect and PKCE. Use a provider that signs ID tokens with RS256 or EdDSA. Keep the gateway’s configuration in private operator storage. Give the gateway a public HTTPS origin and place it behind your own TLS ingress. Use a trusted network between the gateway and any HTTP controller.
 
 ```json
 {
@@ -33,6 +33,17 @@ The gateway keeps workspace log responses to at most 12 chunks per page and conv
 For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
 
 For Kubernetes, use `deploy/kubernetes/gateway` as a base. Pin the gateway image digest in your overlay and create `pocketcoder-gateway-config` with a `config.json` entry. Point your ingress at the gateway Service on port 8080. Keep one replica for the SQLite session database.
+
+### Run the optional account service
+
+The gateway can serve a Better Auth account service backed by PostgreSQL. Register a Google **Web application** callback at `https://<gateway-host>/api/auth/callback/google`. Put `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, and `GOOGLE_CLIENT_SECRET` in private operator settings. Generate a random Better Auth secret of at least 32 characters. Keep its value stable across replicas and upgrades.
+
+Set `issuer` to `publicOrigin` in the gateway settings and choose a public `clientId`, for example `pocketcoder-cli`. The account service sets up this native client with a loopback callback and PKCE. The CLI uses the published OpenID configuration without a Google client secret.
+
+- **Compose**. Include `deploy/compose/gateway-account.yaml` after `gateway.yaml`. Point `POCKETCODER_GATEWAY_ACCOUNT_ENV_FILE` at a private environment file containing the three account settings and `POCKETCODER_GATEWAY_DATABASE_URL`.
+- **Kubernetes**. Use `deploy/kubernetes/gateway-postgres` as your base. Create `pocketcoder-gateway-database` with a `database-url` entry and `pocketcoder-gateway-account` with the three account settings. The PostgreSQL gateway can run multiple replicas. Its private database login needs schema creation and write access. Back up the database and keep the Better Auth secret available for restores.
+
+To use a separate account service, configure its HTTPS `issuer` and native `clientId`, then omit the embedded account settings. Keep the same Workspaces enrollments or map the new issuer's identities to the existing controller principals. Users sign in again when the issuer changes. The PostgreSQL session store also works with an external issuer.
 
 ## Connect as a developer
 

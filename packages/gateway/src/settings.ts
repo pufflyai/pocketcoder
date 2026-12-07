@@ -93,3 +93,9 @@ export function parseSettings(input: unknown) {
 }
 
 export type EnrollmentSettings = ReturnType<typeof parseSettings>;
+
+export function findEnrollment(settings: EnrollmentSettings, identity: { subject: string; email?: string }) {
+  const key = settings.bindings.has(identity.subject) ? identity.subject : `email:${identity.email}`;
+  const binding = settings.bindings.get(key);
+  return binding && (!binding.email || binding.email === identity.email) ? { key, binding } : undefined;
+}

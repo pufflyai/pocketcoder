@@ -6,7 +6,7 @@ export async function verifyIdentity(credential: string, settings: EnrollmentSet
   const { payload } = await jwtVerify(credential, keys, {
     issuer: settings.issuer,
     audience: settings.clientId,
-    algorithms: ["RS256"],
+    algorithms: ["RS256", "EdDSA"],
     requiredClaims: ["sub", "iat", "exp", "nonce"],
     maxTokenAge: "5 minutes",
     clockTolerance: 5,
