@@ -12,7 +12,8 @@ export async function renewCredential(
   connection: LiveConnection,
   payload: Extract<AgentFrame, { type: "credential_renew" }>["payload"],
 ) {
-  if (!deps.workspaceLeases) return;
+  const leases = deps.workspaceLeases;
+  if (!leases) return;
   const row = await activeConnectionWorkspace(deps, connection);
   if (!row) return;
   const previous = await deps.store.getWorkspaceLease(payload.lease_id);
@@ -30,7 +31,7 @@ export async function renewCredential(
       retry = issuerBackoff();
       renewals.set(connection, retry);
     }
-    const issued = await retry.run(previous.id, () => deps.workspaceLeases!.renew(row.id, previous.id));
+    const issued = await retry.run(previous.id, () => leases.renew(row.id, previous.id));
     if (!(await activeConnectionWorkspace(deps, connection))) return;
     await deps.assertAccountAllowed?.();
     deps.hub.send(connection, "credential_renewed", {
@@ -50,11 +51,16 @@ export async function confirmCredential(
 ) {
   if (!deps.workspaceLeases || !(await activeConnectionWorkspace(deps, connection))) return;
   try {
-    await deps.workspaceLeases.completeRenewal(connection.workspaceId, payload.previous_lease_id, payload.lease_id);
-    // The renewed lease is installed now. Without this, session recovery would see an unconfirmed
-    // lease, mark the session as provisioning, and mint and install it all over again.
-    connection.installedLeases ??= new Set();
-    connection.installedLeases.add(payload.lease_id);
+    const installed = await deps.workspaceLeases.completeRenewal(
+      connection.workspaceId,
+      payload.previous_lease_id,
+      payload.lease_id,
+    );
+    if (installed) {
+      // The confirmed live lease keeps session recovery from minting another replacement.
+      connection.installedLeases ??= new Set();
+      connection.installedLeases.add(payload.lease_id);
+    }
     await deps.assertAccountAllowed?.();
     if (await activeConnectionWorkspace(deps, connection))
       deps.hub.send(connection, "credential_installed_ack", payload);
