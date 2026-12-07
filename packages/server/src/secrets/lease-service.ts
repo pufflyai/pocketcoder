@@ -28,6 +28,35 @@ async function readManagedIssuer(
 }
 
 type Vault = ReturnType<typeof createSecretVault>;
+
+function competingRenewal(row: WorkspaceLeaseRow, previous: WorkspaceLeaseRow) {
+  return (
+    row.id !== previous.id &&
+    row.secretName === previous.secretName &&
+    row.managedAuthority?.sessionId === previous.managedAuthority?.sessionId &&
+    row.managedAuthority?.slot === previous.managedAuthority?.slot
+  );
+}
+
+function matchesRenewal(workspaceId: string, previous: WorkspaceLeaseRow, installed: WorkspaceLeaseRow) {
+  return (
+    previous.id !== installed.id &&
+    previous.workspaceId === workspaceId &&
+    installed.workspaceId === workspaceId &&
+    previous.secretName === installed.secretName &&
+    previous.purpose === installed.purpose &&
+    previous.managedAuthority?.sessionId === installed.managedAuthority?.sessionId &&
+    previous.managedAuthority?.generation === installed.managedAuthority?.generation &&
+    previous.managedAuthority?.slot === installed.managedAuthority?.slot
+  );
+}
+
+// Managed readiness can rely on the previous expiry until the replacement is confirmed.
+function preservesManagedExpiry(previous: WorkspaceLeaseRow, replacement: WorkspaceLeaseRow) {
+  const previousExpiry = previous.issuerExpiresAt ?? previous.requestExpiresAt;
+  const replacementExpiry = replacement.issuerExpiresAt ?? replacement.requestExpiresAt;
+  return !previous.managedAuthority || replacementExpiry >= previousExpiry;
+}
 export function createWorkspaceLeaseService({
   store,
   vault,
@@ -206,31 +235,24 @@ export function createWorkspaceLeaseService({
       if (!previous || previous.workspaceId !== workspaceId || previous.purpose !== "runtime-issuer")
         throw unavailable();
       for (const row of await store.listPendingWorkspaceLeases(workspaceId)) {
-        if (
-          row.id !== previous.id &&
-          row.secretName === previous.secretName &&
-          row.managedAuthority?.sessionId === previous.managedAuthority?.sessionId &&
-          row.managedAuthority?.slot === previous.managedAuthority?.slot
-        )
-          await store.supersedeWorkspaceLease(row.id, now());
+        if (competingRenewal(row, previous)) await store.supersedeWorkspaceLease(row.id, now());
       }
-      return fresh(previous, false);
+      const replacement = await fresh(previous, false);
+      if (preservesManagedExpiry(previous, replacement.lease)) return replacement;
+      await store.supersedeWorkspaceLease(replacement.lease.id, now());
+      throw unavailable();
     },
     async completeRenewal(workspaceId: string, previousLeaseId: string, leaseId: string) {
       const previous = await store.getWorkspaceLease(previousLeaseId),
         installed = await store.getWorkspaceLease(leaseId);
-      if (
-        !previous ||
-        !installed ||
-        previous.id === installed.id ||
-        installed.workspaceId !== workspaceId ||
-        previous.workspaceId !== workspaceId ||
-        installed.state !== "delivered" ||
-        previous.secretName !== installed.secretName
-      )
-        throw unavailable();
+      if (!previous || !installed || !matchesRenewal(workspaceId, previous, installed)) throw unavailable();
+      // The supervisor can discard a confirmation for a lease that has already been replaced.
+      if (["superseded", "expired", "revoked"].includes(installed.state)) return false;
+      if (installed.state !== "delivered") throw unavailable();
       // The resource lets the old credential expire. No per-credential revoke is needed.
-      await store.supersedeWorkspaceLease(previous.id, now());
+      if (!["superseded", "expired", "revoked"].includes(previous.state))
+        await store.supersedeWorkspaceLease(previous.id, now());
+      return true;
     },
     async completeSetup(workspaceId: string) {
       await revokeAll(
