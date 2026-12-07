@@ -285,7 +285,7 @@ test("lookup after a restart returns an interrupted turn without publishing a pa
     await restarted.quiesce();
     expect(live).toEqual([]);
     if (replay.phase === "absent") throw new Error("Missing execution");
-    expect(replay.outcome?.status).toBe("lost");
+    expect(replay).toMatchObject({ outcome: { status: "lost" } });
     expect(replay.messages?.map((message) => message.parts).flat()).toContainEqual({ type: "text", text: "Partial answer" });
     expect(replay.messages?.at(-1)?.identity?.fact?.type).toBe("turn_terminal");
   } finally {
