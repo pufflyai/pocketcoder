@@ -4,9 +4,6 @@
 import { parseWorkloadTemplate } from "@pstdio/pocketcoder-contracts";
 
 const ROOT = "/workspace";
-// Caches and temporary files go to the checkout's disk, not the small memory-backed /tmp.
-// GIT_CEILING_DIRECTORIES keeps Git from treating temporary folders as part of the checkout.
-const SCRATCH = `${ROOT}/.remote-test`;
 
 // Runs as the job. It reads its input with Bun, so the shell never evaluates it, and copies
 // the artifacts even when the command fails, times out or is canceled.
@@ -24,12 +21,17 @@ base_ref=$(field baseRef)
 base_sha=$(field baseSha)
 # The base ref points where the caller's own clone has it, so the merge base matches theirs.
 git update-ref "refs/remotes/$base_ref" "$base_sha" || { echo "remote-test: base $base_sha is missing"; exit 125; }
-mkdir -p ${SCRATCH}/tmp ${SCRATCH}/home && echo /.remote-test/ >> .git/info/exclude
-export HOME=${SCRATCH}/home TMPDIR=${SCRATCH}/tmp BUN_INSTALL_CACHE_DIR=${SCRATCH}/bun-cache GIT_CEILING_DIRECTORIES=${SCRATCH}
+# Keep scratch and the checkout on the same disk but outside each other's directory tree.
+scratch=$(mktemp -d "${ROOT}/.remote-test.XXXXXX") || exit 125
+checkout="$scratch/checkout"
+mkdir -p "$checkout" "$scratch/tmp" "$scratch/home" || exit 125
+find ${ROOT} -mindepth 1 -maxdepth 1 ! -path "$scratch" -exec mv -t "$checkout" -- {} + || exit 125
+cd "$checkout" || exit 125
+export HOME="$scratch/home" TMPDIR="$scratch/tmp" BUN_INSTALL_CACHE_DIR="$scratch/bun-cache"
 started=$(date -u +%FT%TZ)
 echo "remote-test: $head, $base_ref at $base_sha, merge base $(git merge-base HEAD "$base_ref")"
 # Keep timeout's own diagnostics apart from command output. Escalate before the VM's grace ends.
-timeout_log=${SCRATCH}/timeout.stderr
+timeout_log="$scratch/timeout.stderr"
 locale_set=false
 job_locale=
 if [ -v LC_ALL ]; then locale_set=true; job_locale=$LC_ALL; fi

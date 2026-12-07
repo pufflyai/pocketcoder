@@ -197,7 +197,10 @@ test("reports survive a detached writer and a command that needs a forced deadli
     return startJob(fixture.api, record, async () => {});
   }
   const [normal, timed] = await Promise.all([
-    spaced('export LANG=C.UTF-8; test "$(locale charmap)" = UTF-8 && { setsid sleep 300 & true; }', 30),
+    spaced(
+      'export LANG=C.UTF-8; test "$(locale charmap)" = UTF-8 && ! env -u GIT_CEILING_DIRECTORIES git -C "$TMPDIR" rev-parse --git-dir >/dev/null 2>&1 && { setsid sleep 300 & true; }',
+      30,
+    ),
     spaced("trap '' TERM; sleep 300", 5),
   ]);
   const [passed, timedOut] = await Promise.all([
