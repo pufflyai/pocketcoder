@@ -1,10 +1,18 @@
 import { ADMISSION_ANNOTATION, hasNoPodAdmission } from "./kubernetes-empty-evidence";
-import type { ContainerStatus, Resource } from "./kubernetes-evidence-types";
+import type { Resource } from "./kubernetes-evidence-types";
 import { deleteResource, type KubernetesCommand } from "./kubernetes-identity";
+import {
+  gceInstanceMissing,
+  type MissingInstances,
+  TERMINATION_NODE_ANNOTATION as NODE_ANNOTATION,
+  type NodeEvidence,
+  type VerifyInstanceMissing,
+} from "./kubernetes-node-loss";
+
+import { podHasStopped, podsHaveStopped, podTerminationProof } from "./kubernetes-pod-proof";
 
 export const EVIDENCE_FINALIZER = "pocketcoder.dev/termination-evidence";
 export const EVIDENCE_ANNOTATION = "pocketcoder.dev/termination-evidence";
-const NODE_ANNOTATION = "pocketcoder.dev/termination-node";
 
 type Command = KubernetesCommand;
 
@@ -23,66 +31,9 @@ function owned(pod: Resource, uid: string) {
   return pod.metadata.ownerReferences?.some((owner) => owner.uid === uid && owner.kind === "Job" && owner.controller);
 }
 
-export function podHasStopped(pod: Resource) {
-  const groups = [
-    [pod.spec.containers, pod.status?.containerStatuses],
-    [pod.spec.initContainers, pod.status?.initContainerStatuses],
-    [pod.spec.ephemeralContainers, pod.status?.ephemeralContainerStatuses],
-  ] as const;
-  if (!pod.spec.containers?.length) return false;
-  // Kubernetes binding rejects deletionTimestamp: this Pod can no longer start.
-  if (!pod.spec.nodeName && pod.metadata.deletionTimestamp) return groups.every(([, statuses]) => !statuses?.length);
-  return groups.every(
-    ([spec, statuses]) =>
-      (spec?.length ?? 0) === (statuses?.length ?? 0) &&
-      (spec ?? []).every((container) => {
-        const status = statuses?.find((candidate) => candidate.name === container.name);
-        return (
-          status?.containerID &&
-          status.state.terminated?.containerID === status.containerID &&
-          !["ContainerStatusUnknown", "NodeLost"].includes(status.state.terminated?.reason ?? "") &&
-          status.state.terminated?.finishedAt &&
-          Number.isInteger(status.state.terminated.exitCode)
-        );
-      }),
-  );
-}
-
-export function podTerminationProof(pod: Resource) {
-  // Never persist launch environment, volumes or delegated input in evidence.
-  return {
-    metadata: {
-      uid: pod.metadata.uid,
-      ownerReferences: pod.metadata.ownerReferences,
-      deletionTimestamp: pod.metadata.deletionTimestamp,
-    },
-    spec: {
-      nodeName: pod.spec.nodeName,
-      containers: pod.spec.containers?.map(({ name }) => ({ name })),
-      initContainers: pod.spec.initContainers?.map(({ name }) => ({ name })),
-      ephemeralContainers: pod.spec.ephemeralContainers?.map(({ name }) => ({ name })),
-    },
-    status: {
-      containerStatuses: statusEvidence(pod.status?.containerStatuses),
-      initContainerStatuses: statusEvidence(pod.status?.initContainerStatuses),
-      ephemeralContainerStatuses: statusEvidence(pod.status?.ephemeralContainerStatuses),
-    },
-  };
-}
-
-function statusEvidence(statuses: ContainerStatus[] | undefined) {
-  return statuses?.map((status) => ({
-    name: status.name,
-    containerID: status.containerID,
-    state: {
-      terminated: {
-        exitCode: status.state.terminated?.exitCode,
-        finishedAt: status.state.terminated?.finishedAt,
-        containerID: status.state.terminated?.containerID,
-        reason: status.state.terminated?.reason,
-      },
-    },
-  }));
+function samePods(left: Pick<Resource, "metadata">[], right: Resource[]) {
+  const uids = new Set(left.map((pod) => pod.metadata.uid));
+  return left.length === right.length && right.every((pod) => pod.metadata.uid && uids.has(pod.metadata.uid));
 }
 
 async function updatePod<T>(run: Command, pod: Resource, update: (current: Resource) => Promise<T>): Promise<T> {
@@ -110,7 +61,12 @@ async function retain(run: Command, pod: Resource) {
 
 async function retainCurrent(run: Command, pod: Resource) {
   if (!pod.metadata.name || !pod.metadata.uid) throw new Error("Termination evidence unavailable");
-  if (!pod.spec.nodeName) {
+  const cached = pod.metadata.annotations?.[NODE_ANNOTATION];
+  const raw =
+    cached ||
+    (pod.spec.nodeName ? await run(["get", "node", pod.spec.nodeName, "--ignore-not-found", "-o", "json"]) : "");
+  if (!raw) {
+    if (pod.spec.nodeName && !podHasStopped(pod)) throw new Error("Termination node identity unavailable");
     await patch(run, "pod", pod.metadata.name, {
       metadata: {
         uid: pod.metadata.uid,
@@ -120,10 +76,7 @@ async function retainCurrent(run: Command, pod: Resource) {
     });
     return null;
   }
-  const cached = pod.metadata.annotations?.[NODE_ANNOTATION];
-  const node = cached
-    ? (JSON.parse(cached) as Resource)
-    : (JSON.parse(await run(["get", "node", pod.spec.nodeName, "-o", "json"])) as Resource);
+  const node = JSON.parse(raw) as Resource;
   if (!node.metadata.uid || !node.spec.providerID) throw new Error("Termination node identity unavailable");
   const identity = {
     metadata: { uid: node.metadata.uid, deletionTimestamp: node.metadata.deletionTimestamp },
@@ -154,7 +107,7 @@ export async function retainNodeIdentities(run: Command, name: string, jobUid: s
   }
 }
 
-async function retainNodes(run: Command, pods: Resource[], nodes: Record<string, unknown>) {
+async function retainNodes(run: Command, pods: Resource[], nodes: NodeEvidence) {
   for (const pod of pods) {
     if (pod.spec.nodeName && nodes[pod.spec.nodeName] && pod.metadata.finalizers?.includes(EVIDENCE_FINALIZER))
       continue;
@@ -220,6 +173,7 @@ export async function captureTermination(
   graceSeconds: number,
   jobUid: string,
   namespace: string,
+  verifyInstanceMissing: VerifyInstanceMissing = gceInstanceMissing,
 ) {
   const output = await run(["get", "job", name, "--ignore-not-found", "-o", "json"]);
   if (!output) throw new Error("Termination evidence unavailable");
@@ -230,7 +184,7 @@ export async function captureTermination(
     if (!matchingProof(job, job.metadata.uid)) throw new Error("Termination provider changed");
   } else {
     try {
-      await captureJobTermination(run, name, graceSeconds, job, jobUid, namespace);
+      await captureJobTermination(run, name, graceSeconds, job, jobUid, namespace, verifyInstanceMissing);
     } catch (error) {
       const disappeared =
         error instanceof Error &&
@@ -250,6 +204,7 @@ async function captureJobTermination(
   job: Resource,
   jobUid: string,
   namespace: string,
+  verifyInstanceMissing: VerifyInstanceMissing,
 ) {
   const initial = await podsFor(run, name);
   if (!initial.length) {
@@ -257,30 +212,23 @@ async function captureJobTermination(
     if (!hasNoPodAdmission(job, EVIDENCE_FINALIZER)) throw new Error("Termination evidence unavailable");
   }
   if (initial.some((pod) => !owned(pod, jobUid))) throw new Error("Termination evidence unavailable");
-  const nodes: Record<string, unknown> = {};
+  const nodes: NodeEvidence = Object.create(null);
   await retainNodes(run, initial, nodes);
   await patch(run, "job", name, { metadata: { uid: job.metadata.uid }, spec: { suspend: true } });
   const confirmed = await stoppedJob(run, name, jobUid, Date.now() + (graceSeconds + 5) * 1000);
   if (!initial.length && !hasNoPodAdmission(confirmed, EVIDENCE_FINALIZER))
     throw new Error("Termination evidence unavailable");
   const retained = await podsFor(run, name);
-  if (
-    retained.length !== initial.length ||
-    retained.some((pod) => !initial.some((old) => old.metadata.uid === pod.metadata.uid))
-  )
-    throw new Error("Termination provider changed");
+  if (!samePods(initial, retained)) throw new Error("Termination provider changed");
   await deleteRetainedPods(run, namespace, retained, graceSeconds);
   const deadline = Date.now() + (graceSeconds + 5) * 1000;
+  const missingInstances: MissingInstances = Object.create(null);
   while (true) {
     const pods = await podsFor(run, name);
-    if (
-      pods.length !== retained.length ||
-      pods.some((pod) => !retained.some((old) => old.metadata.uid === pod.metadata.uid))
-    )
-      throw new Error("Termination provider disappeared without evidence");
+    if (!samePods(retained, pods)) throw new Error("Termination provider disappeared without evidence");
     // Binding may have won the race with deletion after the initial snapshot.
     await retainNodes(run, pods, nodes);
-    if (pods.every(podHasStopped)) {
+    if (await podsHaveStopped(run, pods, nodes, missingInstances, verifyInstanceMissing)) {
       const proof = {
         job: {
           metadata: { uid: job.metadata.uid, labels: job.metadata.labels },
@@ -300,15 +248,35 @@ async function captureJobTermination(
         },
         pods: pods.map(podTerminationProof),
         nodes,
+        missingInstances,
       };
-      await patch(run, "job", name, {
-        metadata: { uid: job.metadata.uid, annotations: { [EVIDENCE_ANNOTATION]: JSON.stringify(proof) } },
-      });
+      await saveTerminationProof(run, name, jobUid, proof);
       return;
     }
     if (Date.now() >= deadline) throw new Error("Termination evidence unavailable");
     await Bun.sleep(100);
   }
+}
+
+async function saveTerminationProof(
+  run: Command,
+  name: string,
+  jobUid: string,
+  proof: { missingInstances: MissingInstances; pods: Pick<Resource, "metadata">[] },
+) {
+  let resourceVersion: string | undefined;
+  if (Object.values(proof.missingInstances).some(Boolean)) {
+    // The provider check can outlast the Job observation. Bind the write to a fresh, stopped Job.
+    const job = await stoppedJob(run, name, jobUid, Date.now());
+    resourceVersion = job.metadata.resourceVersion;
+    if (!resourceVersion) throw new Error("Termination Job resource version unavailable");
+    const pods = await podsFor(run, name);
+    if (!samePods(proof.pods, pods) || pods.some((pod) => !owned(pod, jobUid)))
+      throw new Error("Termination provider changed");
+  }
+  await patch(run, "job", name, {
+    metadata: { uid: jobUid, resourceVersion, annotations: { [EVIDENCE_ANNOTATION]: JSON.stringify(proof) } },
+  });
 }
 
 async function deleteRetainedPods(run: Command, namespace: string, pods: Resource[], graceSeconds: number) {

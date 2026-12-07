@@ -30,15 +30,10 @@ export {
   type KubernetesDriverOptions,
 } from "./kubernetes/kubernetes";
 export { hasNoPodAdmission } from "./kubernetes/kubernetes-empty-evidence";
-export {
-  captureTermination,
-  EVIDENCE_FINALIZER,
-  podHasStopped,
-  podTerminationProof,
-  readTerminationEvidence,
-} from "./kubernetes/kubernetes-evidence";
+export { captureTermination, EVIDENCE_FINALIZER, readTerminationEvidence } from "./kubernetes/kubernetes-evidence";
 export type { Resource as KubernetesEvidenceResource } from "./kubernetes/kubernetes-evidence-types";
 export { deleteResource, waitForDeletion } from "./kubernetes/kubernetes-identity";
+export { podHasStopped, podTerminationProof } from "./kubernetes/kubernetes-pod-proof";
 export { hasMatchingKubernetesTermination } from "./kubernetes/kubernetes-runtime-proof";
 export {
   type KubernetesSchedulingOptions,

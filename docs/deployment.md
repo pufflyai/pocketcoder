@@ -757,3 +757,5 @@ for the PVC, network boundary, publisher and cleanup contract. The default
   auto-deleted.
 
 The controller needs namespaced Pod patch permission to retain termination evidence, plus read-only Node identity access. Bind `pocketcoder-node-identity` to the controller ServiceAccount in the deployed namespace. Workspace ServiceAccounts have no API token. Missing evidence keeps cleanup and capacity release pending.
+
+On GKE, a lost node can leave a retained Pod without complete container exit records. Give the controller's Workload Identity `compute.instances.get` on the cluster's worker instances and allow it to reach the GKE metadata server and Compute Engine API. The controller checks the recorded worker identity and requires Compute Engine to confirm instance deletion before releasing the workspace. Bind this permission to the controller identity only. If the Pod has no saved worker identity and no complete container exits, cleanup still waits for evidence.
