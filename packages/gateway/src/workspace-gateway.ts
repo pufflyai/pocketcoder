@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  ConversationListQuerySchema,
   ERROR_CODES,
   type ErrorCode,
   ErrorEnvelopeSchema,
@@ -13,6 +14,10 @@ const workspaceId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const workspaceRead = new RegExp(`^${workspace}/${workspaceId}(?:/(?:changes|logs|conversation(?:/open)?))?$`, "i");
 const workspaceConversations = new RegExp(`^${workspace}/${workspaceId}/conversations(?:/${workspaceId})?$`, "i");
 const workspaceLogs = new RegExp(`^${workspace}/${workspaceId}/logs$`, "i");
+const workspaceConversationPage = new RegExp(
+  `^${workspace}/${workspaceId}/(?:conversation|conversations/${workspaceId})$`,
+  "i",
+);
 const executionRead = new RegExp(
   `^${workspace}/${workspaceId}/(?:execution-runtime|executions/${workspaceId}|requests(?:/${workspaceId})?)$`,
   "i",
@@ -24,8 +29,10 @@ const executionWrite = new RegExp(
 const workspaceCancel = new RegExp(`^${workspace}/${workspaceId}/cancel$`, "i");
 export const workspaceRequestLimit = 2 * 1024 * 1024;
 const responseLimit = 5 * 1024 * 1024;
-// A 64 KiB log chunk can expand sixfold through JSON escaping.
+// JSON escaping can expand a 64 KiB log chunk or 256 KiB message sixfold.
 const gatewayLogPageLimit = 12;
+const gatewayConversationPageLimit = 3;
+class ControllerResponseTooLarge extends Error {}
 
 export function serveWorkspaceGateway(
   fetch: (request: Request) => Promise<Response>,
@@ -73,7 +80,7 @@ async function responseJson(response: Response) {
       const chunk = await reader.read();
       if (chunk.done) return JSON.parse(Buffer.concat(chunks, length).toString("utf8")) as unknown;
       length += chunk.value.byteLength;
-      if (length > responseLimit) throw new Error("Controller response is too large.");
+      if (length > responseLimit) throw new ControllerResponseTooLarge();
       chunks.push(chunk.value);
     }
   } catch (error) {
@@ -86,11 +93,13 @@ function controllerRequestUrl(endpoint: string, requestUrl: URL) {
   const target = new URL(endpoint);
   target.pathname = requestUrl.pathname;
   target.search = requestUrl.search;
-  if (workspaceLogs.test(target.pathname)) {
-    const limit = LogListQuerySchema.shape.limit.safeParse(target.searchParams.get("limit") ?? undefined);
-    if (limit.success && limit.data > gatewayLogPageLimit) {
-      target.searchParams.set("limit", String(gatewayLogPageLimit));
-    }
+  const rawLimit = target.searchParams.get("limit") ?? undefined;
+  const logs = workspaceLogs.test(target.pathname);
+  if (logs || workspaceConversationPage.test(target.pathname)) {
+    const schema = logs ? LogListQuerySchema : ConversationListQuerySchema;
+    const max = logs ? gatewayLogPageLimit : gatewayConversationPageLimit;
+    const limit = schema.shape.limit.safeParse(rawLimit);
+    if (limit.success && limit.data > max) target.searchParams.set("limit", String(max));
   }
   return target;
 }
@@ -143,7 +152,10 @@ export async function forwardWorkspaceRequest(
       return workspaceError("relay.upstream_error", "The workspace controller rejected the request.", response.status);
     }
     return workspaceJson(result, response.status);
-  } catch {
+  } catch (error) {
+    if (error instanceof ControllerResponseTooLarge) {
+      return workspaceError("relay.upstream_error", "The controller response exceeds 5 MiB. Request a smaller page.");
+    }
     return controllerUnavailable();
   }
 }

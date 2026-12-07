@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { LogPageSchema, WorkspaceCreateRequestSchema } from "@pstdio/pocketcoder-contracts";
+import { ConversationPageSchema, LogPageSchema, WorkspaceCreateRequestSchema } from "@pstdio/pocketcoder-contracts";
 import { forwardWorkspaceRequest, isWorkspaceRequest } from "./workspace-gateway";
 
 const workspace = "1557ee8f-2190-4b6f-9277-b3461c521966";
@@ -74,4 +74,31 @@ test("workspace conversations allow reading the list and an individual conversat
   expect(isWorkspaceRequest("GET", conversations)).toBe(true);
   expect(isWorkspaceRequest("GET", `${conversations}/${workspace}`)).toBe(true);
   expect(isWorkspaceRequest("DELETE", `${conversations}/${workspace}`)).toBe(false);
+});
+
+test("large conversation history keeps its cursor while fitting the gateway response budget", async () => {
+  const result = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/conversation?cursor=previous`),
+    key,
+    async (url) => {
+      const { searchParams } = new URL(url);
+      expect(searchParams.get("cursor")).toBe("previous");
+      const items = Array.from({ length: 20 }, (_, index) => ({
+        seq: index + 1,
+        message_id: String(index),
+        role: "assistant",
+        occurred_at: new Date().toISOString(),
+        content: "\u0001".repeat(262_144),
+      }));
+      return Response.json({
+        items: items.slice(0, Number(searchParams.get("limit") ?? 100)),
+        retention: { status: "retained", expires_at: null },
+        next_cursor: "continue-from-last-message",
+      });
+    },
+  );
+  expect(result.status).toBe(200);
+  const page = ConversationPageSchema.parse(await result.json());
+  expect(page.items).toHaveLength(3);
+  expect(page.next_cursor).toBe("continue-from-last-message");
 });
