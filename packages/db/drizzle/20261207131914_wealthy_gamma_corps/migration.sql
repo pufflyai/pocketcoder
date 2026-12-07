@@ -13,6 +13,7 @@ CREATE TABLE "attach_leases" (
 );
 --> statement-breakpoint
 CREATE TABLE "managed_session_targets" (
+	"binding_id" uuid NOT NULL,
 	"principal_id" uuid,
 	"session_id" uuid,
 	"controller" text NOT NULL,
