@@ -4,7 +4,7 @@ import type {
   ManagedRecoveryStore,
   ManagedSessionIdentity,
 } from "@pstdio/pocketcoder-runtime-contracts";
-import { and, eq, gt, ne, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, ne, or, sql } from "drizzle-orm";
 import type { DatabaseContext } from "../../database/context";
 import { authorityContext } from "../managed/authority-context";
 import { sessionWriter } from "./observations";
@@ -54,18 +54,30 @@ export function createManagedRecovery(context: DatabaseContext): ManagedRecovery
 
       const requests = tables.conversationRequests;
       const open = await db
-        .select({ principalId: requests.principalId, sessionId: requests.conversationId })
+        .select({ principalId: requests.principalId, sessionId: requests.conversationId, count: count() })
         .from(requests)
-        .where(sql`${requests.managed} IS NOT NULL AND ${requests.managed}->'request'->>'state' <> 'terminal'`);
+        .where(sql`${requests.managed} IS NOT NULL AND ${requests.managed}->'request'->>'state' <> 'terminal'`)
+        .groupBy(requests.principalId, requests.conversationId);
+      const openBySession = new Map(
+        open.map((request) => [`${request.principalId}:${request.sessionId}`, request.count]),
+      );
+      const profileDigests = new Map<string, string>();
+      const profiles = authorityContext(context);
       const candidates: ManagedRecoveryCandidate[] = [];
       for (const { row, capacity } of rows) {
         const id = { principalId: row.principalId, sessionId: row.sessionId };
+        const profileName = row.session.profile;
+        const profileKey = `${id.principalId}:${profileName}`;
+        let templateDigest = profileDigests.get(profileKey);
+        if (templateDigest === undefined) {
+          templateDigest = (await profiles.profile(db, id.principalId, profileName)).profile.templateDigest;
+          profileDigests.set(profileKey, templateDigest);
+        }
         candidates.push({
           closing: row.close !== null,
           ownedWorkspaceIds: row.close ? await ownedWorkspaces(context, db, id, row.binding) : [],
-          openRequests: open.filter((r) => r.principalId === row.principalId && r.sessionId === row.sessionId).length,
-          templateDigest: (await authorityContext(context).profile(db, id.principalId, row.session.profile)).profile
-            .templateDigest,
+          openRequests: openBySession.get(`${id.principalId}:${id.sessionId}`) ?? 0,
+          templateDigest,
           id,
           session: row.session,
           binding: row.binding,

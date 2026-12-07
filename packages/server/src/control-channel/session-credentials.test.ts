@@ -61,12 +61,12 @@ test("each bound session receives, renews and loses its own leases in its own fo
   try {
     const [first, second] = [await w.bound(), await w.bound()];
     // Unconfirmed deliveries mint fresh; a confirmed session needs nothing more.
-    expect(await w.owner.deliver(first, w.f.workspace.id, 1)).toBe(false);
-    expect(await w.owner.deliver(first, w.f.workspace.id, 1)).toBe(false);
+    expect(await w.owner.deliver(first, w.f.workspace, 1)).toBe(false);
+    expect(await w.owner.deliver(first, w.f.workspace, 1)).toBe(false);
     expect(w.installed()[1]?.[0]?.lease_id).not.toBe(w.installed()[0]?.[0]?.lease_id);
     w.confirm();
-    expect(await w.owner.deliver(first, w.f.workspace.id, 1)).toBe(true);
-    expect(await w.owner.deliver(second, w.f.workspace.id, 1)).toBe(false);
+    expect(await w.owner.deliver(first, w.f.workspace, 1)).toBe(true);
+    expect(await w.owner.deliver(second, w.f.workspace, 1)).toBe(false);
     w.confirm();
     expect(w.installed()).toHaveLength(3);
     const [own, , sibling] = w.installed().map((credentials) => credentials[0]);
@@ -105,7 +105,7 @@ test("a session stays ready across a confirmed renewal, without a second install
   const w = await sharedWorkspace();
   try {
     const identity = await w.bound();
-    await w.owner.deliver(identity, w.f.workspace.id, 1);
+    await w.owner.deliver(identity, w.f.workspace, 1);
     w.confirm();
     const first = w.installed()[0]?.[0];
     if (!first) throw new Error("Missing session credential");
@@ -115,7 +115,7 @@ test("a session stays ready across a confirmed renewal, without a second install
     const leaseId = renewed.payload.credential.lease_id;
     await confirmCredential(w.deps, w.connection, { previous_lease_id: first.lease_id, lease_id: leaseId });
     const mints = w.f.issuer.controls.mintCalls;
-    expect(await w.owner.deliver(identity, w.f.workspace.id, 1)).toBe(true);
+    expect(await w.owner.deliver(identity, w.f.workspace, 1)).toBe(true);
     expect(w.installed()).toHaveLength(1);
     expect(w.f.issuer.controls.mintCalls).toBe(mints);
   } finally {
@@ -126,7 +126,7 @@ test("a session stays ready across a confirmed renewal, without a second install
 test("a supervisor too old for session leases never receives them", async () => {
   const w = await sharedWorkspace(14);
   try {
-    await expect(w.owner.deliver(await w.bound(), w.f.workspace.id, 1)).rejects.toThrow("unavailable");
+    await expect(w.owner.deliver(await w.bound(), w.f.workspace, 1)).rejects.toThrow("unavailable");
     expect(w.installed()).toEqual([]);
   } finally {
     await w.f.close();
@@ -139,11 +139,11 @@ test("a session whose lease requests never completed gets them replayed, not ref
     const identity = await w.bound();
     w.f.issuer.controls.reply = "lost";
     for (let i = 0; i < 2; i++)
-      await expect(w.owner.deliver(identity, w.f.workspace.id, 1)).rejects.toThrow("unavailable");
+      await expect(w.owner.deliver(identity, w.f.workspace, 1)).rejects.toThrow("unavailable");
     expect(w.f.issuer.controls.mintCalls).toBe(1);
     w.advance(1000);
     w.f.issuer.controls.reply = "valid";
-    await w.owner.deliver(identity, w.f.workspace.id, 1);
+    await w.owner.deliver(identity, w.f.workspace, 1);
     expect(w.installed().map((credentials) => credentials[0]?.session_id)).toEqual([identity.sessionId]);
   } finally {
     await w.f.close();
@@ -162,7 +162,7 @@ test.each([
       const results = [];
       for (const identity of sessions)
         results.push(
-          await w.owner.deliver(identity, w.f.workspace.id, 1).then(
+          await w.owner.deliver(identity, w.f.workspace, 1).then(
             () => "sent",
             () => "refused",
           ),
