@@ -48,6 +48,7 @@ interface Entry {
   snapshot: Snapshot;
   identity: ConversationRequestIdentity | null;
   keys: string[];
+  notificationFailed?: boolean;
 }
 
 // This is the physical producer journal. The controller remains the request owner.
@@ -61,7 +62,7 @@ export class SessionProducer {
   constructor(
     private readonly journal: ProducerJournal,
     private readonly runner: SessionRunner,
-    private readonly onMessage?: (message: ConversationMessageInput) => void,
+    private readonly onMessage?: (message: ConversationMessageInput) => void | boolean | Promise<void | boolean>,
   ) {}
 
   async accept(raw: {
@@ -237,10 +238,12 @@ export class SessionProducer {
     const saved = JSON.parse(raw) as Entry;
     const snapshot = ProducerObservationSchema.parse(saved.snapshot);
     if (snapshot.phase === "absent") throw new Error("Invalid journal entry");
-    const entry = {
+    const entry: Entry = {
       snapshot,
       identity: saved.identity ? ConversationRequestIdentitySchema.parse(saved.identity) : null,
       keys: saved.keys,
+      // After a restart, the lookup reply must carry any synthesized terminal along with its full transcript.
+      notificationFailed: true,
     };
     this.entries.set(key, entry);
     // Never rerun an accepted ID when the previous process died without a terminal fact.
@@ -305,8 +308,16 @@ export class SessionProducer {
     // The control channel can commit a terminal fact as soon as it sees it.
     // Publish in order once the producer can replay the same facts after a restart.
     if (this.onMessage) {
-      this.notifications = this.notifications.then(() => this.journal.settled()).then(() => this.onMessage?.(message));
-      void this.notifications.catch(() => {});
+      this.notifications = this.notifications
+        .then(async () => {
+          // A terminal notification would commit an incomplete transcript after a delivery failure.
+          if (entry.notificationFailed) return;
+          await this.journal.settled();
+          if ((await this.onMessage?.(message)) === false) entry.notificationFailed = true;
+        })
+        .catch(() => {
+          entry.notificationFailed = true;
+        });
     }
   }
   private finish(

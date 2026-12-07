@@ -236,6 +236,65 @@ test("the producer holds terminal notifications while an asynchronous journal wr
   }
 });
 
+test.each(["throw", "disconnected"])("a %s notification leaves its turn for full journal replay", async (failure) => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-failed-notification-"));
+  const storage = fileJournal(directory);
+  const [first, next] = [envelope(), envelope()];
+  const completed: string[] = [];
+  const producer = new SessionProducer(storage, echoRunner, (message) => {
+    const identity = message.identity;
+    if (identity?.turn_id === first.conversationIdentity.turn_id && identity.fact?.type === "final_response") {
+      if (failure === "throw") throw new Error("Notification delivery failed");
+      return false;
+    }
+    if (identity?.fact?.type === "turn_terminal") completed.push(identity.turn_id);
+  });
+  try {
+    await producer.accept(first);
+    await producer.accept(next);
+    await producer.quiesce();
+    expect(completed).toEqual([next.conversationIdentity.turn_id]);
+    const replay = await new SessionProducer(storage, echoRunner).lookup(first.acceptance.execution);
+    if (replay.phase === "absent") throw new Error("Missing execution");
+    expect(replay.phase).toBe("terminal");
+    expect(replay.messages?.map((message) => message.identity?.fact?.type)).toContain("final_response");
+    expect(replay.messages?.at(-1)?.identity?.fact?.type).toBe("turn_terminal");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("lookup after a restart returns an interrupted turn without publishing a partial terminal fact", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-interrupted-lookup-"));
+  const input = envelope();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const first = new SessionProducer(fileJournal(directory), async ({ emit }) => {
+    emit("partial", "assistant", [{ type: "text", text: "Partial answer" }]);
+    started.resolve();
+    await release.promise;
+  });
+  const live: string[] = [];
+  const restarted = new SessionProducer(fileJournal(directory), echoRunner, (message) => {
+    if (message.identity?.fact?.type === "turn_terminal") live.push(message.identity.turn_id);
+  });
+  try {
+    await first.accept(input);
+    await started.promise;
+    const replay = await restarted.lookup(input.acceptance.execution);
+    await restarted.quiesce();
+    expect(live).toEqual([]);
+    if (replay.phase === "absent") throw new Error("Missing execution");
+    expect(replay.outcome?.status).toBe("lost");
+    expect(replay.messages?.map((message) => message.parts).flat()).toContainEqual({ type: "text", text: "Partial answer" });
+    expect(replay.messages?.at(-1)?.identity?.fact?.type).toBe("turn_terminal");
+  } finally {
+    release.resolve();
+    await first.quiesce();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("a runner's saved recovery point is reported with the completed outcome, and grants are not journaled", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-session-"));
   try {

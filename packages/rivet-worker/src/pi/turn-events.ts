@@ -1,4 +1,6 @@
 // Turns the Pi entries of one answered input into the producer's conversation messages.
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { Conversation, Cursor, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import type { SessionRun } from "@pstdio/pocketcoder-supervisor/embedded";
 import { z } from "zod";
 
@@ -22,6 +24,24 @@ const Entry = z.object({ id: z.number(), model: z.array(Message).optional() });
 
 const textOf = (blocks: z.infer<typeof Block>[]) =>
   blocks.map((block) => ("text" in block && typeof block.text === "string" ? block.text : "")).join("");
+
+export async function readTurnEntries(
+  conversation: Pick<Conversation, "entries">,
+  first: EntryId,
+  last: EntryId,
+  signal?: AbortSignal,
+) {
+  const range = { minEntryId: first, maxEntryId: last };
+  const entries: EntryRecord[] = [];
+  let cursor: Cursor | undefined;
+  do {
+    signal?.throwIfAborted();
+    const page = await conversation.entries(range, 1000, cursor, BACKGROUND_CONTEXT);
+    entries.push(...page.items);
+    cursor = page.next;
+  } while (cursor);
+  return entries;
+}
 
 export function emitTurn(entries: readonly unknown[], emit: SessionRun["emit"]) {
   const calls = new Map<string, { name: string; input: z.infer<typeof Json> }>();
