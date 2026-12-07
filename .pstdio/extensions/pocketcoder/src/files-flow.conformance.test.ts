@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { HarnessContext, HarnessEventSink, SessionMessage } from "@pstdio/sdk/extensions";
 import { createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
-import { createMachineHarness } from "./agent";
+import { createInstances as createHarnessInstances } from "harness-pocketcoder/client";
+import { createMachineHarness } from "harness-pocketcoder/harness";
+import { controllerTargetFiles } from "./harness-test-context";
 import { createInstances } from "./instances";
 import { createMachineProvider, machineRef } from "./machines";
 import { parseCatalogTemplate } from "./template-catalog";
@@ -69,6 +71,7 @@ test("a real local agent reads exact uploads, survives a lost reply, follows up 
     const target = { workspaceId: operation.workspaceId, executionTarget: workspace.executionTarget };
     const state = new Map<string, unknown>();
     const context: HarnessContext = {
+      targetFiles: controllerTargetFiles,
       ...ctx,
       name: "pocketcoder",
       logger: console,
@@ -92,7 +95,7 @@ test("a real local agent reads exact uploads, survives a lost reply, follows up 
       },
     };
     const sessionId = randomUUID();
-    const harness = createMachineHarness(() => instances);
+    const harness = createMachineHarness(() => createHarnessInstances(join(root, "instances")));
     expect(await harness.capabilities()).toContain("Attachments");
     const connected = await harness.start(context, { sessionId, workspace: target, prompt: "", events });
     expect(await connected.done).toEqual({ status: "completed" });
@@ -118,10 +121,11 @@ test("a real local agent reads exact uploads, survives a lost reply, follows up 
       url: "http://localhost/host-file",
     };
     let dropped = false;
+    const harnessInstances = createHarnessInstances(join(root, "instances"));
     const lossy = createMachineHarness(() => ({
-      ...instances,
+      ...harnessInstances,
       async request<T>(id: string, path: string, input?: RequestInit): Promise<T> {
-        const response = await instances.request<T>(id, path, input);
+        const response = await harnessInstances.request<T>(id, path, input);
         if (!dropped && input?.method === "POST" && path.endsWith("/requests")) {
           dropped = true;
           throw new Error("Lost submit response");
@@ -140,13 +144,16 @@ test("a real local agent reads exact uploads, survives a lost reply, follows up 
     });
     expect(await first.done).toEqual({ status: "disconnected" });
     expect(dropped).toBe(true);
-    const reconnected = await createMachineHarness(() => instances).reattach(context, {
-      sessionId,
-      signal,
-      workspace: target,
-      agentSessionId: first.agentSessionId ?? "",
-      events,
-    });
+    const reconnected = await createMachineHarness(() => createHarnessInstances(join(root, "instances"))).reattach(
+      context,
+      {
+        sessionId,
+        signal,
+        workspace: target,
+        agentSessionId: first.agentSessionId ?? "",
+        events,
+      },
+    );
     expect(await reconnected.done).toEqual({ status: "completed" });
     expect(JSON.stringify(messages)).toContain("Loan principal: SEK 1250000");
     expect(JSON.stringify(messages)).toContain("Åsa");

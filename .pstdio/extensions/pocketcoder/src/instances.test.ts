@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createInstances as createHarnessInstances } from "harness-pocketcoder/client";
 import { createInstances } from "./instances";
 
 const binary = resolve(import.meta.dir, "../../../../out/native/pocketcoder");
@@ -63,6 +64,14 @@ test("starts isolated 1.0 instances with private, expiring owner keys and restar
     expect((await stat(join(root, first.id, "owner.json"))).mode & 0o777).toBe(0o600);
     expect((await stat(join(root, first.id))).mode & 0o777).toBe(0o700);
     expect(await instances.request(first.id, "/v1/templates")).toMatchObject({ items: [] });
+    const ownerFile = join(root, first.id, "owner.json");
+    const expiredOwner = { ...auth, expiresAt: new Date(0).toISOString() };
+    await writeFile(ownerFile, JSON.stringify(expiredOwner), { mode: 0o600 });
+    const harness = createHarnessInstances(root);
+    expect(await harness.request(first.id, "/v1/workspaces")).toMatchObject({ items: [] });
+    expect((await readFile(ownerFile, "utf8")) === JSON.stringify(expiredOwner)).toBe(true);
+    await expect(harness.request(first.id, "/v1/principals")).rejects.toMatchObject({ status: 403 });
+    await expect(harness.request(first.id, "/v1/templates")).rejects.toMatchObject({ status: 403 });
     await instances.stop(first.id);
     expect((await instances.get(first.id)).state).toBe("stopped");
     await instances.start(first.id);

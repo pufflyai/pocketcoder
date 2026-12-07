@@ -5,7 +5,7 @@ import { machineConnection } from "./machine-connection";
 import { serializeMachineConnection } from "./machine-connection-queue";
 import { dismissMachine } from "./machine-dismissal";
 import { checkRelayDevice, latestMachineConversation, machineSessionTarget } from "./machine-session";
-import { machineSessionCache } from "./machine-session-cache";
+import { machineHarnessId, machineSessionCache } from "./machine-session-cache";
 import { unavailableMachineMessage } from "./machine-status";
 import { type ControllerMachine, isTerminal, launchInputOf, machinePath, providerParams } from "./machines";
 import { changed } from "./resources";
@@ -93,7 +93,7 @@ export function createMachineCommands(getInstances = instancesFor) {
                 }
               : {
                   harness: {
-                    harnessId: `${ctx.extensionId}.harness.agent`,
+                    harnessId: machineHarnessId,
                   },
                 }),
           }));

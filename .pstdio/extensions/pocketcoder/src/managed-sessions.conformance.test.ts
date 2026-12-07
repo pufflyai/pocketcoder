@@ -7,6 +7,7 @@ import type { HarnessEventSink, JsonPatch } from "@pstdio/sdk/extensions";
 import { createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
 import { buildLocalImage } from "../../../../examples/local/runtime";
 import { qualifySessionTemplate } from "../../../../examples/local/session-template";
+import { controllerTargetFiles } from "./harness-test-context";
 import { createInstances } from "./instances";
 import { createManagedHarness } from "./managed-agent";
 import { managedBindings } from "./managed-bindings";
@@ -98,6 +99,7 @@ test("managed Lab sessions share one machine and keep running when a sibling clo
   });
   const state = createMemoryStorage();
   const harnessCtx = {
+    targetFiles: controllerTargetFiles,
     ...ctx,
     logger: console,
     state: {

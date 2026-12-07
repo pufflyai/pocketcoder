@@ -8,6 +8,7 @@ O-37
 .pstdio/*
 !.pstdio/extensions
 .pstdio/extensions/*
+!.pstdio/extensions/harness-pocketcoder
 !.pstdio/extensions/pocketcoder
 !.pstdio/extensions/pocketcoder-workspaces
 !.pstdio/extensions/remote-testing
