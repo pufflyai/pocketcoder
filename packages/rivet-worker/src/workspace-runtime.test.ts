@@ -14,6 +14,7 @@ import {
   waitingExecSpec,
   workloadSnapshotOf,
 } from "@pstdio/pocketcoder-contracts";
+import { servePackage } from "./testing/agentos-package";
 import { acceptRequest } from "./testing/requests";
 import { startWorkspaceRuntime } from "./workspace-runtime";
 
@@ -251,3 +252,44 @@ test("an actor whose controller no longer knows its workspace ends instead of re
     await storage.close();
   }
 });
+
+test("an actor's workspace installs its template's packages before it reports ready", async () => {
+  const cli = await servePackage("stand-in-cli", "1.0.0", { "stand-in": 'console.log("stand-in 1.0.0")' });
+  const c = await controller();
+  const storage = await actorDatabase();
+  const sandbox = { network: { mode: "unrestricted" as const }, packages: [cli.declaration] };
+  const runtime = await startWorkspaceRuntime(c.input, { ...storage, sandbox });
+  try {
+    await c.waitFor(() => c.frames.some((frame) => frame.type === "runtime_ready"));
+    const ran = await runtime.workspace.sandbox.exec("stand-in", { cwd: "/workspace" });
+    expect(ran.stdout.trim()).toBe("stand-in 1.0.0");
+  } finally {
+    await runtime.stop("closed");
+    await c.close();
+    await storage.close();
+    await cli.close();
+  }
+}, 30_000);
+
+// The controller fails the workspace with a setup cause instead of waiting to find it lost.
+test("an actor's workspace whose package does not match its pin ends with a setup failure", async () => {
+  const cli = await servePackage("stand-in-cli", "1.0.0", { "stand-in": 'console.log("stand-in")' });
+  const c = await controller();
+  const storage = await actorDatabase();
+  const pinned = { ...cli.declaration, digest: `sha256:${"0".repeat(64)}` };
+  const runtime = await startWorkspaceRuntime(c.input, {
+    ...storage,
+    sandbox: { network: { mode: "unrestricted" }, packages: [pinned] },
+  });
+  try {
+    expect(await runtime.ended).toBe("shutdown");
+    const failed = c.frames.find((frame) => frame.type === "process_state");
+    expect(failed?.payload).toMatchObject({ phase: "exited", setup_step: "packages" });
+    expect(c.frames.some((frame) => frame.type === "runtime_ready")).toBe(false);
+  } finally {
+    await runtime.stop("closed");
+    await c.close();
+    await storage.close();
+    await cli.close();
+  }
+}, 30_000);

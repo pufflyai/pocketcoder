@@ -26,6 +26,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@pstdio/pocketcoder-testkit": "workspace:*"
+    "@pstdio/pocketcoder-testkit": "workspace:*",
+    "@rivet-dev/agentos-toolchain": "0.4.9"
   }
 }

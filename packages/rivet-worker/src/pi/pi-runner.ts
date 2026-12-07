@@ -13,18 +13,27 @@ import { sandboxEnv } from "@rivet-dev/sandbox-adapter/pi";
 import { WORKSPACE_ROOT, type WorkspaceSandbox } from "../sandbox/agentos-sandbox";
 import { remoteSandbox } from "../sandbox/remote-sandbox";
 import { installSessionFolder, saveSessionFolder } from "../sandbox/session-folders";
+import { sessionShellEnv, withShellEnv } from "../sandbox/session-shell";
 import { type ModelGateway, providerOf, sessionProvider } from "./model-gateway";
 import { emitTurn, readTurnEntries } from "./turn-events";
 
 const context = BACKGROUND_CONTEXT;
 
-export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandbox, gateway: ModelGateway) {
+// shellEnv is the template packages' environment for every command the agent runs in the sandbox.
+export async function openPiRunner(
+  db: SqliteDatabase,
+  workspace: WorkspaceSandbox,
+  gateway: ModelGateway,
+  shellEnv: Record<string, string> = {},
+) {
   const models = createModels();
   const registry = createRegistry();
   registry.install(CodingTools);
   // Conversations whose current turn works in a workspace on another controller. Pi builds a
   // conversation's environment at each use, so each turn picks its own target.
   const attached = new Map<ConversationId, Sandbox>();
+  // Each conversation's own sandbox view, with its session's lease paths in the shell environment.
+  const shells = new Map<ConversationId, Sandbox>();
   const harness = await Harness.open(
     await SqliteStorage.open(db, { prefix: "pi_" }),
     {
@@ -33,7 +42,8 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
       env: ({ conversationId, cwd }) => {
         const remote = attached.get(conversationId);
         if (remote) return sandboxEnv(async () => remote, { id: "target", root: remote.cwd });
-        return sandboxEnv(async () => workspace.sandbox, { id: "workspace", root: WORKSPACE_ROOT, cwd });
+        const shell = shells.get(conversationId) ?? workspace.sandbox;
+        return sandboxEnv(async () => shell, { id: "workspace", root: WORKSPACE_ROOT, cwd });
       },
     },
     context,
@@ -76,7 +86,10 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     const cwd = `${WORKSPACE_ROOT}/${id}`;
     const restored = await prepareFolder(cwd, run.restore, run.signal);
     const conversation = await harness.createConversation(
-      { ownership: { kind: "ownerless" }, agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd } },
+      {
+        ownership: { kind: "ownerless" },
+        agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd, instructions: gateway.instructions },
+      },
       context,
     );
     if (restored) pendingHistory.set(conversation.id, run.restorePriorMessages ?? []);
@@ -92,6 +105,7 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     const id = run.identity.conversation_id;
     models.setProvider(sessionProvider(gateway, id, (path) => workspace.sandbox.readFile(path)));
     const conversation = await conversationOf(id, run);
+    shells.set(conversation.id, withShellEnv(workspace.sandbox, sessionShellEnv(shellEnv, id)));
     if (run.target) attached.set(conversation.id, remoteSandbox(run.target));
     else attached.delete(conversation.id);
     const abort = () => void conversation.abort(context).catch(() => {});

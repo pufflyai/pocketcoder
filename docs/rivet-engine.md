@@ -14,6 +14,7 @@ controller uses them. PC-224 covers workspace recovery and purge.
 | Engine source | [`v3.1.2` at `a3970853`](https://github.com/rivet-dev/rivet/tree/a3970853120b1f7ef6df5fe03b64b3ec5b9032cb) | [Apache-2.0](https://github.com/rivet-dev/rivet/blob/a3970853120b1f7ef6df5fe03b64b3ec5b9032cb/LICENSE) |
 | Worker runtime | `rivetkit@3.1.2` on `node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143` | Apache-2.0, MIT |
 | Guest sandbox | `@rivet-dev/agentos-core@0.4.9` | Apache-2.0 |
+| Package builder (tests and template owners, not in the worker) | `@rivet-dev/agentos-toolchain@0.4.9` | Apache-2.0 |
 
 The worker image is built from [`deploy/rivet/worker`](../deploy/rivet/worker).
 Its `bun.lock` pins every package. The image also holds the operator job and the
@@ -83,6 +84,11 @@ account token. Their egress policy allows DNS, the Engine and public addresses
 only. The cloud metadata server and the Kubernetes API are blocked. Pi calls the
 model from the worker process, so add the model gateway address and the
 controller's agent listener explicitly when they are private.
+
+Inside the worker, each guest's network follows its template's `network`:
+unrestricted means public addresses, restricted means only the listed domains
+and ports. agentOS blocks private, loopback and link-local addresses for every
+guest, whatever the template says.
 
 Engine peer traffic on port 6421 is unauthenticated. The network policy limits it
 to Engine pods.
@@ -230,9 +236,13 @@ daily replacement needs no restart. Workers and workspaces never see it.
 Templates for this provider are `service` templates whose image and pins match
 the deployed worker. See [choose a runtime](templates.md#choose-a-runtime-rivet-or-e2b)
 for what Rivet workspaces support. Attachments, previews, terminals and displays
-return `409 operation.unsupported`, and templates with restricted networking are
-refused at launch. The sandbox has no network and Pi calls the model from the
-worker, so nothing could enforce an allowlist.
+return `409 operation.unsupported`. Pi calls the model from the worker. The
+template's network rules apply to the agent's tools in the sandbox, which never
+reach private, loopback or link-local addresses, so `allowPrivate` rules are
+refused at launch. A template can add pinned CLI packages to the agent's shell;
+see [add a CLI to a Rivet workspace](templates.md#add-a-cli-to-a-rivet-workspace).
+Set `PI_AGENT_INSTRUCTIONS` on a Pi service to carry the consumer's agent
+instructions into each conversation.
 
 Sibling sessions of one owner share one actor when the worker reports
 `parallel-conversations`. Each conversation keeps its own Pi state.

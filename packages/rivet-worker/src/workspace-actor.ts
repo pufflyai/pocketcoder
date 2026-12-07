@@ -1,15 +1,19 @@
+import { AgentSandboxSpecSchema } from "@pstdio/pocketcoder-contracts";
 import { actor } from "rivetkit";
 import { db } from "rivetkit/db";
 import { installedWorker } from "./installed";
 import { actorDatabase } from "./storage/actor-database";
 import { startWorkspaceRuntime } from "./workspace-runtime";
 
-type LaunchInput = { launch: unknown; ceilingAt: string };
+type LaunchInput = { launch: unknown; ceilingAt: string; sandbox?: unknown };
 type Runtime = ReturnType<typeof startWorkspaceRuntime>;
 
 // The launch input reaches only onCreate. onWake runs next in the same process, so it waits here.
 const launches = new Map<string, LaunchInput>();
 const runtimes = new Map<string, Runtime>();
+// Worker loopback ports every agent may reach, such as a local package mirror in a test. Production
+// workers leave this unset.
+const loopbackPorts = (process.env.POCKETCODER_WORKER_LOOPBACK_PORTS ?? "").split(",").filter(Boolean).map(Number);
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 function stopAtCeiling(runtime: Awaited<Runtime>, ceilingAt: string) {
@@ -44,7 +48,11 @@ export const workspace = actor({
     c.keepAwake(
       (async () => {
         // Kept while it starts, so a destroy during start still ends it once it is up.
-        const starting = startWorkspaceRuntime(input.launch, { db: actorDatabase(c.db) });
+        const starting = startWorkspaceRuntime(input.launch, {
+          db: actorDatabase(c.db),
+          sandbox: input.sandbox ? AgentSandboxSpecSchema.parse(input.sandbox) : undefined,
+          loopbackPorts,
+        });
         runtimes.set(c.actorId, starting);
         try {
           const runtime = await starting;

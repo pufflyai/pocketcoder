@@ -29,7 +29,7 @@ const descriptor = {
       ...service,
       command: [...command, "session", "pi"],
       capabilities: [...service.capabilities, "history-seed"],
-      environment: ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE"],
+      environment: ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE", "PI_AGENT_INSTRUCTIONS"],
     },
   },
 };

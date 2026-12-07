@@ -4,6 +4,7 @@
 import type { SqliteDatabase } from "@earendil-works/chord/sqlite";
 import {
   type AgentFrame,
+  type AgentSandboxSpec,
   type ExecSpec,
   HEADER_PROTOCOL,
   HEADER_RECONNECT,
@@ -31,12 +32,14 @@ type EndReason = "shutdown" | "registration_failed" | "deadline" | "credentials_
 
 const HEARTBEAT_MS = 15_000;
 
-export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDatabase }) {
+type RuntimeOptions = { db: SqliteDatabase; sandbox?: AgentSandboxSpec; loopbackPorts?: number[] };
+
+export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbackPorts }: RuntimeOptions) {
   const input = ProviderInputSchema.parse(raw);
   const journal = await sqliteJournal(db);
-  const workspace = await openSandbox();
+  const workspace = await openSandbox(sandbox, { loopbackPorts });
   let session: Awaited<ReturnType<typeof openSession>> | null = null;
-  let starting: Promise<void> | undefined;
+  let starting: Promise<boolean> | undefined;
   let exec: ExecSpec | null = null;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let reconnect: string | undefined;
@@ -94,17 +97,22 @@ export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDa
         connection.setReconnectCredential(reconnect);
       }
       exec ??= frame.payload.exec;
+      const current = exec;
       if (!session) {
-        starting ??= openSession(exec, { db, journal, workspace, send }).then(async (opened) => {
+        starting ??= (async () => {
+          if (!(await installPackages()) || stopped) return false;
+          const opened = await openSession(current, { db, journal, workspace, send, sandbox });
           if (stopped) {
             await opened.producer.shutdown();
             await opened.close();
           } else {
             session = opened;
           }
-        });
-        await starting;
+          return true;
+        })();
+        const installed = await starting;
         if (stopped) return;
+        if (!installed) return stop("shutdown");
       }
     } catch {
       return stop("registration_failed");
@@ -138,6 +146,19 @@ export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDa
       case "signal":
       case "shutdown":
         return stop("shutdown");
+    }
+  }
+
+  // A package that cannot be installed as pinned fails the workspace with its cause, like a failed
+  // setup step on a VM, instead of leaving the controller to find it lost later.
+  async function installPackages() {
+    try {
+      await workspace.install();
+      return true;
+    } catch (error) {
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 512);
+      send("process_state", { phase: "exited", setup_step: "packages", detail });
+      return false;
     }
   }
 
@@ -192,11 +213,16 @@ async function openSession(
     journal: Awaited<ReturnType<typeof sqliteJournal>>;
     workspace: WorkspaceSandbox;
     send: (type: AgentFrame["type"], payload: unknown) => boolean;
+    sandbox?: AgentSandboxSpec;
   },
 ) {
   const [service] = Object.values(exec.workload?.infrastructure ?? {});
+  // The packages' environment reaches every command the agent runs, so a CLI finds its API and token.
+  const shellEnv = Object.assign({}, ...(deps.sandbox?.packages ?? []).map((pkg) => pkg.env));
   const pi =
-    service?.command.at(-1) === "pi" ? await openPiRunner(deps.db, deps.workspace, modelGatewayOf(service.env)) : null;
+    service?.command.at(-1) === "pi"
+      ? await openPiRunner(deps.db, deps.workspace, modelGatewayOf(service.env), shellEnv)
+      : null;
   const producer = new SessionProducer(deps.journal, pi?.run ?? echoRunner, (message) =>
     deps.send("conversation_message", message),
   );
