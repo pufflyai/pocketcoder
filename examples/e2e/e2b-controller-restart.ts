@@ -7,7 +7,7 @@ import { PI_INTERRUPT_PROMPT } from "../harnesses/pi/fake-gateway";
 import { e2bLiveFixture } from "./e2b-live-fixture";
 import { flag, waitFor } from "./local-process";
 
-const cancelRepeats = Number(flag("--cancel-repeats") ?? 1);
+const cancelRepeats = process.argv.includes("--cancel-repeats") ? Number(flag("--cancel-repeats")) : 1;
 assert.ok(Number.isSafeInteger(cancelRepeats) && cancelRepeats > 0, "Pass a positive integer to --cancel-repeats.");
 const live = await e2bLiveFixture();
 let failed = true;
