@@ -95,7 +95,7 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     const conversation = await conversationOf(id, run);
     if (run.target) attached.set(conversation.id, remoteSandbox(run.target));
     else attached.delete(conversation.id);
-    const abort = () => void conversation.abort(context);
+    const abort = () => void conversation.abort(context).catch(() => {});
     run.signal.addEventListener("abort", abort, { once: true });
     try {
       run.signal.throwIfAborted();

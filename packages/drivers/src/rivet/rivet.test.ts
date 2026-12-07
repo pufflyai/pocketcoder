@@ -106,6 +106,18 @@ describe.skipIf(!dockerAvailable)("Rivet workspace driver", () => {
     await expect(driver.inspect(other)).rejects.toThrow("adapter differs");
   });
 
+  test("rejects a second service before creating a workspace actor", async () => {
+    const template = structuredClone(worker.template);
+    const extra = structuredClone(template.spec.services.session);
+    extra.baseUrl = "http://127.0.0.1:3285";
+    const source = { ...template, spec: { ...template.spec, services: { ...template.spec.services, extra } } };
+    const launched = launch(source, next().input.server_url);
+    await expect(driver.create(launched)).rejects.toThrow("one session service");
+    expect(
+      await driver.uncommittedProvider({ ...launched.workspace, registrationExpiresAt: null }, new Date()),
+    ).toBeNull();
+  });
+
   test("stopping a workspace destroys its actor", async () => {
     const launched = next();
     const ref = await driver.create(launched);

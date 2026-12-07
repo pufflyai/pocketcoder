@@ -4,12 +4,28 @@ import { installedWorker } from "./installed";
 import { actorDatabase } from "./storage/actor-database";
 import { startWorkspaceRuntime } from "./workspace-runtime";
 
-type LaunchInput = { launch: unknown; deadlineAt: string };
+type LaunchInput = { launch: unknown; ceilingAt: string };
 type Runtime = ReturnType<typeof startWorkspaceRuntime>;
 
 // The launch input reaches only onCreate. onWake runs next in the same process, so it waits here.
 const launches = new Map<string, LaunchInput>();
 const runtimes = new Map<string, Runtime>();
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+function stopAtCeiling(runtime: Awaited<Runtime>, ceilingAt: string) {
+  const deadline = Date.parse(ceilingAt);
+  let timer: ReturnType<typeof setTimeout>;
+  function schedule() {
+    const remaining = deadline - Date.now();
+    if (!(remaining > 0)) {
+      void runtime.stop("deadline");
+      return;
+    }
+    timer = setTimeout(schedule, Math.min(remaining, MAX_TIMER_MS));
+  }
+  schedule();
+  return () => clearTimeout(timer);
+}
 
 // One actor per workspace. The controller creates it with the launch input and destroys it on stop.
 export const workspace = actor({
@@ -30,12 +46,18 @@ export const workspace = actor({
         // Kept while it starts, so a destroy during start still ends it once it is up.
         const starting = startWorkspaceRuntime(input.launch, { db: actorDatabase(c.db) });
         runtimes.set(c.actorId, starting);
-        const runtime = await starting;
-        const deadline = setTimeout(() => void runtime.stop("deadline"), Date.parse(input.deadlineAt) - Date.now());
-        const reason = await runtime.ended;
-        clearTimeout(deadline);
-        runtimes.delete(c.actorId);
-        if (reason !== "closed") c.destroy();
+        try {
+          const runtime = await starting;
+          // The controller enforces the current deadline, including any accepted extensions.
+          const cancelTimer = stopAtCeiling(runtime, input.ceilingAt);
+          const reason = await runtime.ended;
+          cancelTimer();
+          if (reason !== "closed") c.destroy();
+        } catch {
+          c.destroy();
+        } finally {
+          runtimes.delete(c.actorId);
+        }
       })(),
     );
   },
