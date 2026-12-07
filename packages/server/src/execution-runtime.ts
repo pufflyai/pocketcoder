@@ -1,5 +1,6 @@
 import { ExecutionDispatcher } from "@pstdio/pocketcoder-runtime-core";
 import type { BuildDeps } from "./app";
+import type { SessionTargets } from "./attach/session-targets";
 import type { InputStorage } from "./attachments/input-storage";
 import type { Hub } from "./control-channel/hub";
 import { processTransport } from "./control-channel/process-dispatch";
@@ -21,6 +22,7 @@ export function composeExecutionDispatcher(
   log: (message: string) => void,
   liveTurns: LiveTurns,
   recovery?: RecoveryArchives,
+  targets?: SessionTargets,
 ) {
   const { store, driver, limits, readiness } = deps;
   return new ExecutionDispatcher({
@@ -41,6 +43,7 @@ export function composeExecutionDispatcher(
         readCapacity: deps.inputStorageOptions?.capacity,
         sessionSeedBytes: deps.sessionSeedBytes,
         recovery,
+        targets,
       }),
     ),
     inspect: (workspace) => {

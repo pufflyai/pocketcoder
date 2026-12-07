@@ -1,4 +1,5 @@
 import { AdministrationApi } from "./resources/admin/admin";
+import { AttachLeasesApi, SessionTargetsApi } from "./resources/attach/attach";
 import { AttachmentsApi } from "./resources/attachments/attachments";
 import { CheckpointsApi, OperationsApi } from "./resources/checkpoints/checkpoints";
 import { ConversationsApi } from "./resources/conversations/conversations";
@@ -43,6 +44,9 @@ export class PocketCoderClient {
   readonly requests: SessionRequestsApi;
   readonly files: SessionFilesApi;
   readonly profiles: SessionProfilesApi;
+  // Agent sessions that work in a workspace on another controller.
+  readonly attachLeases: AttachLeasesApi;
+  readonly sessionTargets: SessionTargetsApi;
 
   constructor(config: PocketCoderClientConfig, fetchImpl: typeof fetch = fetch) {
     this.transport = new PocketCoderTransport(config, fetchImpl);
@@ -68,6 +72,8 @@ export class PocketCoderClient {
     this.requests = new SessionRequestsApi(this.transport);
     this.files = new SessionFilesApi(this.transport);
     this.profiles = new SessionProfilesApi(this.transport);
+    this.attachLeases = new AttachLeasesApi(this.transport);
+    this.sessionTargets = new SessionTargetsApi(this.transport);
   }
 
   raw(path: string, init: RequestInit = {}) {

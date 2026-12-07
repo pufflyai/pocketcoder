@@ -18,6 +18,7 @@ import {
   type WorkspaceDriver,
   type WorkspaceRow,
 } from "@pstdio/pocketcoder-runtime-core";
+import type { SessionTargets } from "../attach/session-targets";
 import type { InputStorage } from "../attachments/input-storage";
 import { prepareExecutionInputs } from "../control-channel/execution-inputs";
 import type { Hub } from "../control-channel/hub";
@@ -49,12 +50,18 @@ function executionEndpoint(record: ExecutionRecord, workspace: WorkspaceRow, act
 }
 
 async function acceptEnvelope(
-  deps: { store: Store; recovery?: RecoveryArchives; sessionSeedBytes?: number },
+  deps: {
+    store: Store;
+    recovery?: RecoveryArchives;
+    sessionSeedBytes?: number;
+    targets?: Pick<SessionTargets, "grant">;
+  },
   record: ExecutionRecord,
   workspace: WorkspaceRow,
   inputDirectory: string | undefined,
 ) {
   const grants = (await deps.recovery?.grants(record, workspace)) ?? {};
+  const target = await deps.targets?.grant(record, workspace);
   const envelope = {
     ...executionAcceptEnvelope(
       record.acceptance,
@@ -65,6 +72,7 @@ async function acceptEnvelope(
     ),
     ...(grants.recovery ? { recovery: grants.recovery } : {}),
     ...(grants.restore ? { restore: grants.restore } : {}),
+    ...(target ? { target } : {}),
   };
   const { route } = executionEndpoint(record, workspace, "accept");
   const historyFields = { priorMessages: [], ...(grants.restore ? { restorePriorMessages: [] } : {}) };
@@ -92,6 +100,7 @@ export function conversationTransport(deps: {
   readCapacity?: ReadStorageCapacity;
   sessionSeedBytes?: number;
   recovery?: RecoveryArchives;
+  targets?: Pick<SessionTargets, "grant">;
 }): ExecutionTransport {
   async function call(
     record: ExecutionRecord,

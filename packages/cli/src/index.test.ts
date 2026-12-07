@@ -110,6 +110,16 @@ describe("pocketcoder help", () => {
       error: "Missing required argument: id",
     },
     {
+      args: ["workspaces", "attach-lease"],
+      usage: "pocketcoder workspaces attach-lease",
+      error: "Missing required arguments: id, session",
+    },
+    {
+      args: ["sessions", "attach-target"],
+      usage: "pocketcoder sessions attach-target",
+      error: "Missing required arguments: session, controller, workspace, lease-file",
+    },
+    {
       args: ["doctor"],
       usage: "pocketcoder doctor",
       error: "Missing required argument: template",
