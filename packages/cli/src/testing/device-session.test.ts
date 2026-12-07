@@ -11,6 +11,9 @@ test("workspace commands renew a saved device session and logout revokes it", as
   const key = join(directory, "key.pem");
   const calls: string[] = [];
   let server: ReturnType<typeof Bun.serve> | undefined;
+  let delayLogout = false;
+  const revokeStarted = Promise.withResolvers<void>();
+  const finishRevoke = Promise.withResolvers<void>();
   try {
     const generated = Bun.spawnSync([
       "openssl",
@@ -35,7 +38,7 @@ test("workspace commands renew a saved device session and logout revokes it", as
       hostname: "localhost",
       port: 0,
       tls: { cert: Bun.file(cert), key: Bun.file(key) },
-      fetch(request) {
+      async fetch(request) {
         const path = new URL(request.url).pathname;
         const credential = request.headers.get("authorization");
         calls.push(`${request.method} ${path} ${credential}`);
@@ -46,7 +49,13 @@ test("workspace commands renew a saved device session and logout revokes it", as
             expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
           });
         }
-        if (path === "/v1/device-session") return new Response(null, { status: 204 });
+        if (path === "/v1/device-session") {
+          if (delayLogout) {
+            revokeStarted.resolve();
+            await finishRevoke.promise;
+          }
+          return new Response(null, { status: 204 });
+        }
         return Response.json({ items: [], next_cursor: null });
       },
     });
@@ -80,7 +89,24 @@ test("workspace commands renew a saved device session and logout revokes it", as
       "GET /v1/workspaces Bearer pkt_fresh",
       `DELETE /v1/device-session Bearer pds_${"a".repeat(43)}`,
     ]);
+    delayLogout = true;
+    const profile = { endpoint: server.url.origin, enrollment: server.url.origin };
+    writeFileSync(file, JSON.stringify({ ...profile, sessionToken: `pds_${"a".repeat(43)}` }), { mode: 0o600 });
+    const inFlight = runCli([...args, "auth", "logout"], { env });
+    await Promise.race([
+      revokeStarted.promise,
+      inFlight.then(() => {
+        throw new Error("Logout exited before attempting revocation.");
+      }),
+    ]);
+    const local = await runCli([...args, "auth", "logout", "--local-only"], { env });
+    expect(local.exitCode).toBe(0);
+    writeFileSync(file, JSON.stringify({ ...profile, sessionToken: `pds_${"b".repeat(43)}` }), { mode: 0o600 });
+    finishRevoke.resolve();
+    expect((await inFlight).exitCode).toBe(0);
+    expect(existsSync(file)).toBe(true);
   } finally {
+    finishRevoke.resolve();
     await server?.stop(true);
     rmSync(directory, { recursive: true, force: true });
   }

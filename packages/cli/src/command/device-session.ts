@@ -144,6 +144,8 @@ export async function signOutDevice(localOnly: boolean) {
     if (!response.ok && response.status !== 401) {
       throw new Error(`The PocketCoder sign-in service could not revoke the device session (HTTP ${response.status}).`);
     }
+    const current = readDeviceSession(path, true);
+    if (!current || current.token !== session.token || current.enrollment !== session.enrollment) return;
   }
   try {
     unlinkSync(path);
