@@ -8,6 +8,7 @@
     "e2b-helm*.ts",
     "e2b-preview.ts",
     "e2b-ci-*.ts",
+    "e2b-remote-testing.ts",
     "e2b-source.ts",
     "e2b-managed-sessions.ts",
     "e2b-controller-restart.ts",
