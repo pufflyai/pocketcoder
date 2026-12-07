@@ -14,7 +14,7 @@ import { WORKSPACE_ROOT, type WorkspaceSandbox } from "../sandbox/agentos-sandbo
 import { remoteSandbox } from "../sandbox/remote-sandbox";
 import { installSessionFolder, saveSessionFolder } from "../sandbox/session-folders";
 import { type ModelGateway, providerOf, sessionProvider } from "./model-gateway";
-import { emitTurn } from "./turn-events";
+import { emitTurn, readTurnEntries } from "./turn-events";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -42,7 +42,7 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     "CREATE TABLE IF NOT EXISTS pocketcoder_conversations (conversation_id TEXT PRIMARY KEY, pi_id INTEGER NOT NULL) STRICT",
   );
 
-  // Keep the seed until Pi accepts its first turn, even if a request is canceled after mapping the conversation.
+  // Keep the restored history cutoff until Pi records its first input.
   const pendingHistory = new Map<ConversationId, PriorMessage[]>();
 
   // A conversation new to this VM starts from its last saved turn, if the controller sent one.
@@ -79,8 +79,7 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
       { ownership: { kind: "ownerless" }, agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd } },
       context,
     );
-    const priorMessages = restored ? run.restorePriorMessages : run.priorMessages;
-    if (priorMessages?.length) pendingHistory.set(conversation.id, priorMessages);
+    if (restored) pendingHistory.set(conversation.id, run.restorePriorMessages ?? []);
     await db.run(
       "INSERT INTO pocketcoder_conversations (conversation_id, pi_id) VALUES (?, ?) ON CONFLICT (conversation_id) DO UPDATE SET pi_id = excluded.pi_id",
       id,
@@ -98,28 +97,27 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     const abort = () => void conversation.abort(context).catch(() => {});
     run.signal.addEventListener("abort", abort, { once: true });
     try {
+      // Creating a conversation can finish after the request was canceled, before Pi stores any input.
+      const history = pendingHistory.get(conversation.id) ?? run.priorMessages;
+      const seed = history?.length && !(await conversation.entries({}, 1, undefined, context)).items.length;
       run.signal.throwIfAborted();
       const submission = await conversation.submit(
         {
           type: "input",
-          content: prompt(run, pendingHistory.get(conversation.id)),
+          content: prompt(run, seed ? history : undefined),
           requestId: run.acceptance.execution.requestId,
         },
         context,
       );
-      pendingHistory.delete(conversation.id);
       if (run.signal.aborted) await conversation.abort(context);
       const settled = await submission.wait(context);
+      if (settled.status === "done" && settled.type === "input") pendingHistory.delete(conversation.id);
       if (run.signal.aborted) return "canceled" as const;
       if (settled.status !== "done" || settled.type !== "input")
         throw new Error(`Pi left the request unanswered: ${settled.status === "unanswered" ? settled.reason : ""}`);
-      const page = await conversation.entries(
-        { minEntryId: settled.entry, maxEntryId: settled.answer },
-        1000,
-        undefined,
-        context,
-      );
-      emitTurn(page.items, run.emit);
+      const entries = await readTurnEntries(conversation, settled.entry, settled.answer, run.signal);
+      if (run.signal.aborted) return "canceled" as const;
+      emitTurn(entries, run.emit);
     } finally {
       run.signal.removeEventListener("abort", abort);
     }

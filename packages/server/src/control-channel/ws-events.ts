@@ -34,7 +34,8 @@ async function restoreExec(
   ws: WSContext,
   closeProtocol: CloseProtocol,
 ) {
-  if (!deps.checkpointTransfers || row.launchMode !== "restore" || row.state === "ready") return true;
+  if (!deps.checkpointTransfers || row.launchMode !== "restore" || row.state === "ready" || row.state === "resuming")
+    return true;
   const current = await deps.store.getWorkspace(row.id);
   const transfer = current && (await deps.checkpointTransfers.restoreGrant(connection, current));
   if (!transfer || !exec.restore || deps.hub.get(row.id) !== connection) {
@@ -45,6 +46,28 @@ async function restoreExec(
   }
   exec.restore.transfer = transfer;
   return true;
+}
+
+async function registrationFailed(deps: WsDeps, row: WorkspaceRow, connection: LiveConnection) {
+  const scheduler = deps.scheduler;
+  const now = new Date();
+  if (row.state === "resuming") await scheduler.beginTermination(row, "failed", "secret_resolution_failed", now);
+  else await scheduler.finalize(row, "failed", "secret_resolution_failed", now);
+  deps.hub.detach(connection);
+  await deps.checkpointTransfers?.disconnected?.(connection);
+}
+
+async function recordReconnect(deps: WsDeps, row: WorkspaceRow, epoch: number) {
+  const now = new Date();
+  await deps.store.updateWorkspace(
+    row.id,
+    {
+      connectionEpoch: epoch,
+      connectedAt: now,
+      disconnectedAt: row.state === "resuming" ? row.disconnectedAt : null,
+    },
+    now,
+  );
 }
 
 async function registerConnection(
@@ -104,21 +127,17 @@ async function registerConnection(
     }
     void deps.cleanupInput?.(row.id).catch(() => {});
   } else {
-    await deps.store.updateWorkspace(
-      row.id,
-      { connectionEpoch: epoch, connectedAt: new Date(), disconnectedAt: null },
-      new Date(),
-    );
+    await recordReconnect(deps, row, epoch);
   }
   await deps.assertAccountAllowed?.();
   const connection = deps.hub.attach(row.id, frame.connection_id, epoch, ws, auth.protocolVersion);
   connection.lastSeqIn = frame.seq;
   connection.lastSeenAt = new Date();
-  connection.registered = true;
+  connection.registered = row.state !== "resuming";
   try {
     const restoreMode = deps.checkpointTransfers ? "controller_archive" : "provider_installed";
     const credentials = await workspaceCredentialsFor(deps, row);
-    if (!(await activeConnectionWorkspace(deps, connection))) {
+    if (!(await activeConnectionWorkspace(deps, connection, ["connected", "ready", "resuming"]))) {
       closeProtocol(ws, "workspace ended during credential delivery");
       return null;
     }
@@ -139,12 +158,11 @@ async function registerConnection(
       },
       exec,
     });
+    connection.registered = true;
     deps.hub.resumeTerminals(connection);
     return connection;
   } catch (error) {
-    await deps.scheduler.finalize(row, "failed", "secret_resolution_failed", new Date());
-    deps.hub.detach(connection);
-    await deps.checkpointTransfers?.disconnected?.(connection);
+    await registrationFailed(deps, row, connection);
     throw error;
   }
 }

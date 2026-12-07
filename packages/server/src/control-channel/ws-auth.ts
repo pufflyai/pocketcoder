@@ -55,7 +55,7 @@ function validRegistration(deps: WsDeps, row: WorkspaceRow, secret: string): boo
 
 function validReconnect(deps: WsDeps, row: WorkspaceRow, secret: string): boolean {
   return (
-    ["connected", "ready", "preserving", "terminating"].includes(row.state) &&
+    ["connected", "ready", "resuming", "preserving", "terminating"].includes(row.state) &&
     row.reconnectDigest !== null &&
     verifyOpaque(deps.pepper, secret, row.reconnectDigest)
   );

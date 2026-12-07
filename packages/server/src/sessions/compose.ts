@@ -62,6 +62,7 @@ export function composeSessionRecovery(
       stop: async (principal, id) => {
         await service.cancel(principal, id);
       },
+      resume: (workspace) => service.resumeIdle(workspace),
     },
     onError: (error) => log(`session placement: ${String(error)}`),
   });

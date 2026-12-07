@@ -87,7 +87,7 @@ export async function startWorkspaceRuntime(raw: unknown, { db }: { db: SqliteDa
   async function registered(frame: Extract<ServerFrame, { type: "registered_ack" }>) {
     connection.setEpoch(frame.payload.epoch);
     try {
-      await credentials.install(frame.payload.credentials);
+      await credentials.install(frame.payload.credentials, { reconcileSessions: true });
       if (stopped) return;
       if (frame.payload.reconnect_credential) {
         reconnect = frame.payload.reconnect_credential;

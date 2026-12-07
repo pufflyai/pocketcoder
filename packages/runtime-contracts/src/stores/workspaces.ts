@@ -217,6 +217,7 @@ export interface WorkspaceStore {
   countQueued(): Promise<number>;
   setQueuedAdmissionReason(id: string, reason: AdmissionReason | null, at: Date): Promise<void>;
   claimWorkspaceAdmission(claim: WorkspaceAdmissionClaim): Promise<WorkspaceRow | null>;
+  claimWorkspaceResume(id: string, limits: WorkspaceAdmissionClaim["limits"], at: Date): Promise<boolean>;
   updateWorkspace(id: string, patch: WorkspacePatch, at: Date): Promise<void>;
   waitForWorkspaceChange(id: string, afterSeq: number, timeoutMs: number, signal?: AbortSignal): Promise<void>;
   // Atomic guarded transition: succeeds only when the current state is in
