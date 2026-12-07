@@ -2,7 +2,7 @@ import { templateCredentialReferences } from "@pstdio/pocketcoder-contracts";
 import type { WorkspaceLeasePurpose, WorkspaceRow } from "@pstdio/pocketcoder-runtime-contracts";
 
 export function leaseWorkspaceActive(owner: WorkspaceRow, purpose: WorkspaceLeasePurpose, at: Date) {
-  const states = purpose === "setup-issuer" ? ["provisioning"] : ["provisioning", "connected", "ready"];
+  const states = purpose === "setup-issuer" ? ["provisioning"] : ["provisioning", "ready", "connected", "resuming"];
   return states.includes(owner.state) && !owner.purgeRequestedAt && owner.deadlineAt > at;
 }
 

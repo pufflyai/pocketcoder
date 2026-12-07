@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { WorkspaceCredentials } from "./workspace-credentials";
 
 function credential(path: string) {
@@ -89,6 +89,24 @@ test("one session's leases leave with it while its siblings and the workspace ke
     expect(await files(expiring)).toEqual(["gateway"]);
     expect(expired).toEqual([]);
     expect(await readFile(join(root, "sessions", sibling, "runtime"), "utf8")).toBe(kept.credential);
+  } finally {
+    await manager.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("reconnect removes session leases omitted by the controller", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pc-reconnect-lease-"));
+  const manager = new WorkspaceCredentials({ send: () => true, expired() {}, addSecret() {} });
+  const setup = { ...credential(join(root, "setup")), purpose: "setup-issuer" as const };
+  const withdrawn = { ...credential(join(root, "withdrawn", "runtime")), session_id: randomUUID() };
+  const retained = { ...credential(join(root, "retained", "runtime")), session_id: randomUUID() };
+  try {
+    await manager.install([setup, withdrawn, retained]);
+    await manager.install([retained], { reconcileSessions: true });
+    expect(await readdir(dirname(withdrawn.path))).toEqual([]);
+    expect(await readFile(retained.path, "utf8")).toBe(retained.credential);
+    expect(await readFile(setup.path, "utf8")).toBe(setup.credential);
   } finally {
     await manager.stop();
     await rm(root, { recursive: true, force: true });

@@ -39,6 +39,7 @@ export class E2bDriver implements WorkspaceDriver {
   readonly kind = "e2b";
   private readonly inputs: E2bInputs;
   private readonly stops = new Map<string, Promise<void>>();
+  private readonly computeChanges = new Map<string, Promise<boolean>>();
 
   constructor(private readonly options: E2bDriverOptions) {
     this.inputs = new E2bInputs(options.inputs);
@@ -184,6 +185,50 @@ export class E2bDriver implements WorkspaceDriver {
     await this.inputs.release(sandboxCommand(await this.connect(ref)), ref, manifestId);
   }
 
+  pause(ref: ProviderRef) {
+    return this.changeCompute(
+      ref,
+      async () => {
+        if (await Sandbox.pause(ref.id, { ...this.connection(), mode: "full" })) return true;
+        const observed = await this.info(ref);
+        if (!observed || observed.state === "paused") return Boolean(observed);
+        throw new Error("E2B has not confirmed the pause yet.");
+      },
+      "running",
+    );
+  }
+
+  resume(ref: ProviderRef, deadlineAt: Date) {
+    return this.changeCompute(
+      ref,
+      async () => {
+        const timeoutMs = deadlineAt.getTime() - Date.now();
+        if (timeoutMs <= 0) return false;
+        await Sandbox.connect(ref.id, { ...this.connection(), timeoutMs });
+        return true;
+      },
+      "paused",
+    );
+  }
+
+  private changeCompute(ref: ProviderRef, change: () => Promise<boolean>, from: "running" | "paused") {
+    if (this.stops.has(ref.id)) return Promise.resolve(false);
+    const active = this.computeChanges.get(ref.id);
+    if (active) return active;
+    const operation = (async () => {
+      const vm = await this.info(ref);
+      if (!vm) return false;
+      return vm.state === from ? change() : true;
+    })()
+      .catch((error) => {
+        if (error instanceof NotFoundError) return false;
+        throw error;
+      })
+      .finally(() => this.computeChanges.delete(ref.id));
+    this.computeChanges.set(ref.id, operation);
+    return operation;
+  }
+
   // The scheduler finalizes a slow termination again while the first stop may still copy
   // outputs. A second stop joins the first, which ends with the VM removed.
   stop(ref: ProviderRef, graceSeconds: number) {
@@ -196,6 +241,7 @@ export class E2bDriver implements WorkspaceDriver {
   }
 
   private async stopOnce(ref: ProviderRef, graceSeconds: number) {
+    await this.computeChanges.get(ref.id)?.catch(() => {});
     if (!(await this.info(ref))) return;
     const outputs = (ref.outputs ?? []) as E2bOutput[];
     if (outputs.length) await this.collectOutputs(ref, outputs, graceSeconds);

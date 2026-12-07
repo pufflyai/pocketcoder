@@ -42,6 +42,10 @@ export class SchedulerSweep {
       await this.lifecycle.fail(row, "launch_refused", now);
       return;
     }
+    if (row.state === "paused" && !observed.exists) {
+      await this.lifecycle.beginTermination(row, "failed", "provider_lost", now);
+      return;
+    }
     const runtime = row.runtimeRegistration;
     if (!runtime || !["provisioning", "connected", "ready"].includes(row.state)) return;
     if (observed.exists && observed.running && observed.containerIdentity === runtime.containerIdentity) return;
@@ -85,6 +89,48 @@ export class SchedulerSweep {
       return;
     }
     await this.sweepIdle(row, now);
+  }
+
+  private async sweepIdleCompute(row: WorkspaceRow, now: Date) {
+    const { driver, connections, store } = this.context.deps;
+    if (now >= row.deadlineAt) {
+      await this.lifecycle.beginTermination(row, "expired", "deadline_expired", now);
+      return;
+    }
+    if (row.state === "paused") return;
+    const ref = row.providerRef as ProviderRef;
+    if (row.state === "pausing") {
+      if (!(await driver.pause?.(ref))) {
+        await this.lifecycle.beginTermination(row, "failed", "provider_lost", now);
+        return;
+      }
+      connections.close(row.id);
+      await store.transition(row.id, { from: ["pausing"], to: "paused", at: now });
+      return;
+    }
+    if (!(await driver.resume?.(ref, row.deadlineAt))) {
+      await this.lifecycle.beginTermination(row, "failed", "provider_lost", now);
+      return;
+    }
+    if (!connections.isConnected(row.id)) {
+      if (
+        row.disconnectedAt &&
+        now.getTime() - row.disconnectedAt.getTime() > this.context.timeoutMs(row, "disconnectGrace")
+      )
+        await this.lifecycle.beginTermination(row, "failed", "disconnect_timeout", now);
+      return;
+    }
+    const observed = await (driver.inspectState?.(ref) ?? driver.inspect(ref));
+    if (!observed.running || observed.containerIdentity !== row.runtimeRegistration?.containerIdentity) {
+      await this.lifecycle.beginTermination(row, "failed", "provider_lost", now);
+      return;
+    }
+    await store.transition(row.id, {
+      from: ["resuming"],
+      to: "ready",
+      at: now,
+      patch: { lastActivityAt: now, disconnectedAt: null },
+    });
   }
 
   private async sweepFinite(row: WorkspaceRow, now: Date) {
@@ -180,6 +226,11 @@ export class SchedulerSweep {
       case "connected":
       case "ready":
         await this.sweepActive(row, now);
+        return;
+      case "pausing":
+      case "paused":
+      case "resuming":
+        await this.sweepIdleCompute(row, now);
         return;
       case "terminating":
         await this.sweepTerminating(row, now);

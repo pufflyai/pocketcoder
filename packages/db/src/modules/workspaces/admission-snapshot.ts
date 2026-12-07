@@ -1,3 +1,4 @@
+import { ACTIVE_WORKSPACE_STATES } from "@pstdio/pocketcoder-contracts";
 import type { ActiveCounts } from "@pstdio/pocketcoder-runtime-contracts";
 import { asc, count, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { DatabaseContext } from "../../database/context";
@@ -29,7 +30,7 @@ export function createAdmissionSnapshot(context: DatabaseContext) {
       db
         .select({ principalId: workspaces.principalId, templateName: workspaces.templateName, n: count().as("n") })
         .from(workspaces)
-        .where(inArray(workspaces.state, ["provisioning", "connected", "ready", "preserving", "terminating"]))
+        .where(inArray(workspaces.state, ACTIVE_WORKSPACE_STATES))
         .groupBy(workspaces.principalId, workspaces.templateName),
     );
     const summary = db.$with("active_summary").as(

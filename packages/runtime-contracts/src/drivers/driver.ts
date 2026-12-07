@@ -98,6 +98,9 @@ export interface WorkspaceDriver {
   // Lifecycle observation needs current provider identity, not repeated adapter
   // qualification. Admission and public capability inspection still use inspect.
   inspectState?(ref: ProviderRef): Promise<ProviderState>;
+  // Confirms a suspended or resumed sandbox. False means its provider identity is gone.
+  pause?(ref: ProviderRef): Promise<boolean>;
+  resume?(ref: ProviderRef, deadlineAt: Date): Promise<boolean>;
   // Resolves only after the selected pinned objects and ordered manifest are published and verified.
   // Dispatch owners must await this before sending an execution to the producer.
   publishInputs?(ref: ProviderRef, input: InputProjectionRef): Promise<PublishedInputProjection>;
