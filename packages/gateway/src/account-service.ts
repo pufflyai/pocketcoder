@@ -4,6 +4,7 @@ import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { jwt } from "better-auth/plugins";
 import { createLocalJWKSet } from "jose";
+import { z } from "zod";
 
 const nativeRedirect = "http://127.0.0.1/callback";
 const scopes = ["openid", "email"];
@@ -14,6 +15,23 @@ const authPaths = new Set([
   "POST /api/auth/oauth2/token",
   "POST /api/auth/sign-in/social",
 ]);
+
+const discoveryDocument = z.object({
+  issuer: z.string(),
+  authorization_endpoint: z.string(),
+  token_endpoint: z.string(),
+  jwks_uri: z.string(),
+  claims_supported: z.array(z.string()),
+  scopes_supported: z.array(z.string()),
+  grant_types_supported: z.array(z.string()),
+  response_types_supported: z.array(z.string()),
+  response_modes_supported: z.array(z.string()),
+  token_endpoint_auth_methods_supported: z.array(z.string()),
+  id_token_signing_alg_values_supported: z.array(z.string()),
+  subject_types_supported: z.array(z.string()),
+  code_challenge_methods_supported: z.array(z.string()),
+  authorization_response_iss_parameter_supported: z.boolean(),
+});
 
 const loginPage = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -96,6 +114,7 @@ export async function createAccountService(input: {
         scopes,
         grantTypes: ["authorization_code"],
         requireOpenId: true,
+        advertisedMetadata: { token_endpoint_auth_methods_supported: ["none"] },
         idTokenExpiresIn: 120,
         clientPrivileges: () => false,
         customIdTokenClaims: ({ user, scopes }) => {
@@ -136,8 +155,14 @@ export async function createAccountService(input: {
       const { pathname } = new URL(request.url);
       if (request.method === "GET") {
         switch (pathname) {
-          case "/.well-known/openid-configuration":
-            return metadata(request);
+          case "/.well-known/openid-configuration": {
+            // Advertise the routes exposed by this service to the native client.
+            const response = await metadata(request);
+            if (!response.ok) return response;
+            return Response.json(discoveryDocument.parse(await response.json()), {
+              headers: { "Cache-Control": "no-store" },
+            });
+          }
           case "/auth/login":
             return browserResponse(loginPage, "text/html");
           case "/auth/google.js":

@@ -28,7 +28,12 @@ test("the account service publishes standard discovery and accepts a native PKCE
     issuer: origin,
     authorization_endpoint: `${origin}/api/auth/oauth2/authorize`,
     token_endpoint: `${origin}/api/auth/oauth2/token`,
+    token_endpoint_auth_methods_supported: ["none"],
   });
+  expect(endpoints).not.toHaveProperty("userinfo_endpoint");
+  expect(endpoints).not.toHaveProperty("end_session_endpoint");
+  expect(endpoints).not.toHaveProperty("revocation_endpoint");
+  expect(endpoints).not.toHaveProperty("introspection_endpoint");
   const url = new URL(endpoints.authorization_endpoint);
   url.search = new URLSearchParams({
     response_type: "code",

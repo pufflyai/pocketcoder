@@ -32,13 +32,13 @@ if (!env.success)
 if (!databaseUrl && !sessionsPath)
   throw new Error("Configure a PostgreSQL connection or a private SQLite session path.");
 
-async function externalKeys(issuer: string, clientId: string) {
+async function externalIdentity(issuer: string, clientId: string) {
   const metadata = (await discovery(new URL(issuer), clientId)).serverMetadata();
   const jwksUrl = metadata.jwks_uri ? new URL(metadata.jwks_uri) : undefined;
   if (jwksUrl?.protocol !== "https:" || jwksUrl.username || jwksUrl.password || jwksUrl.hash) {
     throw new Error("The identity provider must publish an HTTPS JWKS URL.");
   }
-  return createRemoteJWKSet(jwksUrl);
+  return { issuer: metadata.issuer, keys: createRemoteJWKSet(jwksUrl) };
 }
 
 const database = databaseUrl
@@ -82,10 +82,17 @@ async function startStore() {
 }
 
 const { sessions, account } = await startStore();
-const keys =
-  account?.keys ??
-  (settings.issuer && settings.clientId ? await externalKeys(settings.issuer, settings.clientId) : undefined);
-const enrollment = createEnrollment(settings, { sessions, keys });
+const external =
+  !account && settings.issuer && settings.clientId
+    ? await externalIdentity(settings.issuer, settings.clientId)
+    : undefined;
+const enrollment = createEnrollment(
+  { ...settings, issuer: external?.issuer ?? settings.issuer },
+  {
+    sessions,
+    keys: account?.keys ?? external?.keys,
+  },
+);
 const server = serveWorkspaceGateway(async (request) => {
   if (account) {
     const path = new URL(request.url).pathname;
