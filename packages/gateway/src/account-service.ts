@@ -98,9 +98,9 @@ export async function createAccountService(input: {
         requireOpenId: true,
         idTokenExpiresIn: 120,
         clientPrivileges: () => false,
-        customIdTokenClaims: ({ user }) => {
+        customIdTokenClaims: ({ user, scopes }) => {
           requireEnrollment(user);
-          return {};
+          return scopes.includes("email") ? { email: user.email, email_verified: user.emailVerified } : {};
         },
       }),
     ],
