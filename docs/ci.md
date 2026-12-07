@@ -139,3 +139,40 @@ workspace with the revision to test. The supervisor checks it out before the job
 can start, and the Git credential is revoked first, so the job's own code never
 sees it. See [private source setup](private-source.md#versioned-v1-templates).
 Tested live with `bun run example:e2e:e2b-source`.
+
+### Run tests from Prompt Studio
+
+The [Remote Testing extension](../.pstdio/extensions/remote-testing/README.md) runs a
+repository's tests this way from Prompt Studio or an agent:
+
+```sh
+pst pocketcoder.remote-testing run --path "$(git rev-parse --show-toplevel)"
+```
+
+Each run creates one workspace from the `remote-tests` template
+([`examples/e2e/remote-tests-template.ts`](../examples/e2e/remote-tests-template.ts)) at the
+pushed commit. The job sees `origin/main` at the same commit as the caller's clone. It keeps
+its full log, a small report and the named artifacts as exports, and reports `passed`,
+`failed`, `timed_out` or `canceled`. A client can collect the same result again after the
+VM is gone.
+
+`bun run example:e2e:e2b-remote-testing --image <Rivet image@sha256:...> --registry <registry>
+--key-file <file>` serves the template on a live installation for a client to use. It writes
+an expiring client key, limited to this template, to the key file. On exit it checks that no
+VM is left and that no checkout credential still works.
+
+Tested on the GCE E2B test cluster from a separate Prompt Studio 0.50.1 client:
+
+- A small repository: pass (exit 0), fail (exit 4) with its report kept, run time limit
+  (`timed_out`, exit 124), cancel (`canceled`, partial report kept). A reconnect after
+  teardown returned the same failure, log digest and artifact digests. No VM was left.
+- Prompt Studio's own app end-to-end suite (`bun run test:e2e -- --runner app`, Chromium) did
+  not pass there. The cluster caps a VM at 4 GiB of memory (the orchestrator's hugepage
+  limit), so the job gets 3 GiB. With 3 GiB, install and build hit the memory limit and the
+  suite's web server is not ready within its 120 s limit. The same image with the same
+  hardening and 7 GiB on Docker started the server and ran the tests. Cancel and artifact
+  collection worked for these runs.
+- Not tested: arm64, macOS, Windows, and suites that need Docker inside the job (the E2B
+  driver gives the job no container engine).
+- Use the `chromium` CI image base (`examples/e2e/e2b-ci-image.ts`) for browser suites.
+  Playwright's own image (3.6 GB) stalls the E2B template build VM while it is pulled.
