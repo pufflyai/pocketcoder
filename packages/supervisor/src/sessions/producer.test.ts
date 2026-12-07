@@ -92,6 +92,26 @@ test("native sessions reject changed requests and fence an accept that arrives a
   }
 });
 
+test("a concurrent accept cannot replace a cancellation for an unseen execution", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-concurrent-cancel-"));
+  const input = envelope();
+  const storage = fileJournal(directory);
+  const missing = await storage.read(digestOf(input.acceptance.execution).slice(7));
+  let runs = 0;
+  const producer = new SessionProducer({ ...storage, read: () => Promise.resolve(missing) }, async () => {
+    runs++;
+  });
+  try {
+    const canceled = producer.cancel(input.acceptance.execution, input.acceptance.fingerprint);
+    const accepted = producer.accept(input);
+    expect(await accepted).toEqual(await canceled);
+    await producer.quiesce();
+    expect(runs).toBe(0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("native cancellation closes unfinished tool parts before the terminal fact", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-cancel-tool-"));
   try {
@@ -172,6 +192,46 @@ test("the terminal journal is durable before its canonical fact is published", a
       expect.objectContaining({ phase: "terminal", outcome: expect.objectContaining({ status: "completed" }) }),
     ]);
   } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the producer holds terminal notifications while an asynchronous journal write is pending", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-pending-terminal-"));
+  const storage = fileJournal(directory);
+  const blocked = Promise.withResolvers<void>();
+  const writingTerminal = Promise.withResolvers<void>();
+  let pending = Promise.resolve();
+  let terminalFacts = 0;
+  const producer = new SessionProducer(
+    {
+      ...storage,
+      write(name, data) {
+        pending = pending.then(async () => {
+          if (JSON.parse(data).snapshot.outcome?.status === "completed") {
+            writingTerminal.resolve();
+            await blocked.promise;
+          }
+          storage.write(name, data);
+        });
+      },
+      settled: () => pending,
+    },
+    echoRunner,
+    (message) => {
+      if (message.identity?.fact?.type === "turn_terminal") terminalFacts++;
+    },
+  );
+  try {
+    await producer.accept(envelope());
+    await writingTerminal.promise;
+    expect(terminalFacts).toBe(0);
+    blocked.resolve();
+    await producer.quiesce();
+    expect(terminalFacts).toBe(1);
+  } finally {
+    blocked.resolve();
+    await pending;
     await rm(directory, { recursive: true, force: true });
   }
 });

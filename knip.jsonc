@@ -11,6 +11,7 @@
         "deploy/image/quiesce.ts",
         "deploy/rivet/worker/*.ts",
         "deploy/image/write-session-image.ts",
+        "deploy/rivet/write-workspace-descriptor.ts",
         "examples/native/artifact-memory-fixture.ts",
         "examples/native/restart-fixture.ts",
         "examples/native/session-fixture.ts",

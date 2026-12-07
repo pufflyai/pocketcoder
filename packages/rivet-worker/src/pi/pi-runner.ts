@@ -106,7 +106,7 @@ export async function openPiRunner(
     shells.set(conversation.id, withShellEnv(workspace.sandbox, sessionShellEnv(shellEnv, id)));
     if (run.target) attached.set(conversation.id, remoteSandbox(run.target));
     else attached.delete(conversation.id);
-    const abort = () => void conversation.abort(context);
+    const abort = () => void conversation.abort(context).catch(() => {});
     run.signal.addEventListener("abort", abort, { once: true });
     try {
       run.signal.throwIfAborted();
