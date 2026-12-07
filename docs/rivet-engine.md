@@ -89,7 +89,7 @@ to Engine pods.
 
 ## Install
 
-Build and push the worker image:
+Build and push the reference image for the operator and Engine checks:
 
 ```sh
 docker build -t <registry>/pocketcoder-rivet-worker:<tag> deploy/rivet/worker
@@ -191,6 +191,27 @@ digest. The actor dials the controller's agent listener with the workspace's
 one-use registration secret, like a VM supervisor. It runs Pi in one agentOS
 sandbox and keeps the session journal and Pi's conversations in actor storage.
 Model access stays an expiring lease that the actor writes into the sandbox.
+
+Build the workspace worker from the same commit as the controller:
+
+```sh
+git archive HEAD | docker build -f deploy/rivet/workspace-worker.Dockerfile \
+  -t <registry>/pocketcoder-workspace-worker:<tag> -
+docker push <registry>/pocketcoder-workspace-worker:<tag>
+```
+
+In the deployed profile, patch the `rivet-worker` Deployment's `worker`
+container. Point its image and its `POCKETCODER_WORKER_IMAGE` environment
+variable to the same published digest. Keep the existing worker token mount,
+namespace and pool. The operator keeps its reference image. Run the ledger and
+guest checks before switching the worker or in a separate reference pool.
+Check the workspace pool with a managed PocketCoder session.
+
+Read `/opt/pocketcoder/workload.json` from the worker image to pin the runtime
+and adapter digest in your single-service template. Use the same image digest
+in the template. The Pi service command, adapter interface and credential
+environment are in the descriptor. Verify the worker registers with the Engine
+and completes a managed session before routing users to it.
 
 Set these on the controller:
 

@@ -25,6 +25,7 @@ function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
   const { manifest, spec } = workspace.templateSnapshot;
   if (manifest?.spec.profile !== "service" || workspace.sourceDescriptor || input.restore || spec.imagePullSecret)
     throw new Error("Rivet requires a service template with fresh workspace storage.");
+  if (Object.keys(manifest.spec.services).length !== 1) throw new Error("Rivet requires one session service.");
   if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
   // Credential leases go into the actor's agentOS sandbox as expiring files. The sandbox has no
   // network, and Pi calls the model from the worker, so nothing enforces a template's egress allowlist.
@@ -59,7 +60,7 @@ export class RivetDriver implements WorkspaceDriver {
     const actor = await this.engine
       .create(WORKSPACE_ACTOR, [workspace.id, workspace.templateDigest], {
         launch: input,
-        deadlineAt: workspace.deadlineAt.toISOString(),
+        ceilingAt: workspace.lifetime?.ceilingAt ?? workspace.deadlineAt.toISOString(),
       })
       .catch((error) => {
         if (error instanceof EngineError && REFUSED.has(error.status)) throw new ProviderNotSubmittedError(error);

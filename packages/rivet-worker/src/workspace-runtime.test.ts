@@ -6,6 +6,7 @@ import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import {
   type AgentFrame,
   digestOf,
+  type ExecSpec,
   PROTOCOL_VERSION,
   parseWorkloadTemplate,
   type ServerFrame,
@@ -19,11 +20,12 @@ import { startWorkspaceRuntime } from "./workspace-runtime";
 const uuid = () => crypto.randomUUID();
 
 // A controller stand-in that speaks the control channel and records every frame.
-async function controller(credentials: WorkspaceCredential[] = []) {
+async function controller(credentials: WorkspaceCredential[] = [], configure?: (exec: ExecSpec) => void) {
   const workspaceId = uuid();
   const incarnationId = `actor@${Date.now()}`;
   const template = await Bun.file(resolve(import.meta.dir, "../../../examples/templates/fixture-echo.json")).json();
   const exec = waitingExecSpec(workloadSnapshotOf(parseWorkloadTemplate(template)), incarnationId, "create");
+  configure?.(exec);
   const frames: AgentFrame[] = [];
   const headers: Headers[] = [];
   let socket: { send(raw: string): unknown } | null = null;
@@ -137,6 +139,25 @@ test("an actor's workspace registers, reports ready and answers a turn in-proces
     expect(await storage.db.get("SELECT count(*) AS n FROM producer_journal")).toEqual({ n: 1 });
     c.send("shutdown", { reason: "test" });
     expect(await runtime.ended).toBe("shutdown");
+  } finally {
+    await runtime.stop("closed");
+    await c.close();
+    await storage.close();
+  }
+});
+
+test("the actor ends when its registered session cannot initialize", async () => {
+  const c = await controller([], (exec) => {
+    const service = Object.values(exec.workload?.infrastructure ?? {})[0];
+    if (!service) throw new Error("Missing session fixture");
+    service.command = [...service.command.slice(0, -1), "pi"];
+  });
+  const storage = await actorDatabase();
+  const runtime = await startWorkspaceRuntime(c.input, storage);
+  try {
+    const result = await Promise.race([runtime.ended, Bun.sleep(2000).then(() => "still running")]);
+    expect(result).toBe("registration_failed");
+    expect(c.frames.some((frame) => frame.type === "runtime_ready")).toBe(false);
   } finally {
     await runtime.stop("closed");
     await c.close();
