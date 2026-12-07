@@ -179,6 +179,8 @@ export interface StorageAllocation {
   mounts: PersistenceMount[];
   uid: number;
   gid: number;
+  // The workload image. Its user owns what the workload writes, so a cleanup helper can run it.
+  image?: string;
 }
 
 export interface AllocatedStorage {

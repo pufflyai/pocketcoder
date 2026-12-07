@@ -330,6 +330,7 @@ export class SchedulerAdmission {
         mounts,
         uid: row.templateSnapshot.spec.security.uid,
         gid: row.templateSnapshot.spec.security.gid,
+        image: row.templateSnapshot.spec.image,
       });
       ref = allocated.ref;
       const state = row.restoredFromCheckpointId ? "restoring" : "ready";

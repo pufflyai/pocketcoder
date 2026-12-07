@@ -40,7 +40,8 @@ export async function buildCiImage(directory: string, repository: string) {
       artifact: SUPERVISOR,
       command: ["/usr/local/bin/bun", SUPERVISOR, "supervise", "--launch-input", "/run/pocketcoder/input"],
       entrypoint: ["/usr/local/bin/docker-entrypoint.sh"],
-      capabilities: CAPABILITIES,
+      // The image has Git, so its supervisor can check out a template's private source.
+      capabilities: [...CAPABILITIES, "source-checkout"],
     },
     adapters: {
       main: {

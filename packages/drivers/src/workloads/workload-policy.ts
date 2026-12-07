@@ -103,6 +103,8 @@ export function qualifyAdapters(
     if (storage) capabilities.push("immutable-inputs");
     adapters[name] = { kind: observed.kind, digest: observed.digest, protocol: observed.protocol, capabilities };
   }
+  if (spec.source && !descriptor.runtime.capabilities?.includes("source-checkout"))
+    throw new Error("The installed image cannot check out the template's source: it does not declare source-checkout.");
   const bound = new Set(Object.values(spec.adapters).map((adapter) => adapter.service));
   if (
     Object.keys(spec.services).some((name) => !bound.has(name)) &&

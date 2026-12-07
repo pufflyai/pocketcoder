@@ -1,4 +1,5 @@
 import type { AgentFrame, ExecSpec } from "@pstdio/pocketcoder-contracts";
+import { checkoutSource } from "./source-checkout";
 import { EXIT_NETWORK_POLICY_FAILED } from "./supervisor-constants";
 import { enforcedEnvironment, verifyWritableMemoryPaths } from "./supervisor-utils";
 
@@ -116,7 +117,8 @@ export async function runSetupWithCredentials(
   const credential = exec.source?.credential;
   if (credential) callbacks.addSecret(credential);
   try {
-    return await runSetupSteps(exec, callbacks);
+    // v1 workloads have no setup commands; their source is checked out by the supervisor.
+    return exec.workload ? await checkoutSource(exec, callbacks) : await runSetupSteps(exec, callbacks);
   } finally {
     if (credential) callbacks.removeSecret(credential);
     clearSourceCredential(exec);

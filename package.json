@@ -120,6 +120,7 @@
     "example:e2e:e2b-controller-restart": "bun --no-env-file examples/e2e/e2b-controller-restart.ts",
     "example:e2e:e2b-ci-job": "bun --no-env-file examples/e2e/e2b-ci-job.ts",
     "example:e2e:e2b-ci-source": "bun --no-env-file examples/e2e/e2b-ci-source.ts",
+    "example:e2e:e2b-source": "bun --no-env-file examples/e2e/e2b-source.ts",
     "example:e2e:e2b-helm": "bun --no-env-file examples/e2e/e2b-helm.ts",
     "example:e2e:e2b-preview": "bun --no-env-file examples/e2e/e2b-preview.ts",
     "example:e2e:e2b-idle-reclaim": "bun --no-env-file examples/e2e/e2b-idle-reclaim.ts",
