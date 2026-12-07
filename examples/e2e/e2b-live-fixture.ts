@@ -201,7 +201,6 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
     namespace,
     tempDir,
     lease,
-    rivetManifest,
     modelRequests,
     consumerPrincipals: (
       templateName: string,
@@ -210,6 +209,7 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       profile: Partial<managed.ProfileConfig> = {},
     ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile, scopes: [] }),
     image: image as string,
+    rivetManifest,
     rivetTemplate,
     e2bTemplate,
     startController,

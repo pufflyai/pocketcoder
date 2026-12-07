@@ -22,13 +22,20 @@ const service = {
 const descriptor = {
   format: "pocketcoder.image/v1",
   codeRoots: [root],
-  runtime: { digest, protocol: "pocketcoder.workload/v1", artifact, command, entrypoint: [] },
+  runtime: {
+    digest,
+    protocol: "pocketcoder.workload/v1",
+    artifact,
+    command,
+    entrypoint: [],
+    capabilities: ["software-packages"],
+  },
   adapters: {
     session: { ...service, command: [...command, "session", "echo"], environment: [] },
     pi: {
       ...service,
       command: [...command, "session", "pi"],
-      capabilities: [...service.capabilities, "history-seed"],
+      capabilities: [...service.capabilities, "history-seed", "recovery-points"],
       environment: ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE", "PI_AGENT_INSTRUCTIONS"],
     },
   },
