@@ -37,9 +37,12 @@ export interface Store
   binaryOutputs: import("./binary-outputs").BinaryOutputStore;
   exports: import("./retained-exports").RetainedExportStore;
   previewGrants: import("./preview-grants").PreviewGrantStore;
+  attachLeases: import("./attach").AttachLeaseStore;
+  sessionTargets: import("./attach").SessionTargetStore;
   storageReservations: import("./storage-reservations").StorageReservationStore;
 }
 
+export * from "./attach";
 export * from "./auth";
 export * from "./checkpoint-transfers";
 export * from "./conversations";

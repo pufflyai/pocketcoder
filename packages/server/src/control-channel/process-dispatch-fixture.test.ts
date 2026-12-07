@@ -13,21 +13,25 @@ import { processTransport } from "./process-dispatch";
 import { execSpecOf } from "./ws-auth";
 import { handleConnectedFrame } from "./ws-frame-handler";
 
+type ProcessDispatchOptions = {
+  concurrency?: number;
+  workspaceId?: string;
+  canDispatch?: () => boolean;
+  capabilities?: import("@pstdio/pocketcoder-contracts").WorkloadCapability[];
+  readCapacity?: import("@pstdio/pocketcoder-runtime-core").ReadStorageCapacity;
+  recovery?: (
+    store: import("@pstdio/pocketcoder-runtime-core").Store,
+  ) => import("../sessions/recovery-archives").RecoveryArchives;
+  targets?: (
+    store: import("@pstdio/pocketcoder-runtime-core").Store,
+  ) => import("../attach/session-targets").SessionTargets;
+};
+
 export async function processDispatchFixture(
   configure?: (source: import("@pstdio/pocketcoder-contracts").WorkloadTemplate) => void,
   shared?: Awaited<ReturnType<typeof executionFixture>> & { hub: Hub },
-  options: {
-    concurrency?: number;
-    workspaceId?: string;
-    canDispatch?: () => boolean;
-    capabilities?: import("@pstdio/pocketcoder-contracts").WorkloadCapability[];
-    readCapacity?: import("@pstdio/pocketcoder-runtime-core").ReadStorageCapacity;
-    recovery?: (
-      store: import("@pstdio/pocketcoder-runtime-core").Store,
-    ) => import("../sessions/recovery-archives").RecoveryArchives;
-  } = {},
+  options: ProcessDispatchOptions = {},
 ) {
-  let root = "";
   const f = await executionFixture(
     (source) => {
       source.spec.network = { mode: "unrestricted" };
@@ -42,7 +46,7 @@ export async function processDispatchFixture(
     },
     { mode: "disk", base: shared, capabilities: options.capabilities, workspaceId: options.workspaceId },
   );
-  root = f.directory ?? "";
+  const root = f.directory ?? "";
   const serviceDirectory = await mkdtemp(join(tmpdir(), "pc-svc-"));
   await prepareFixtureSupervisor(serviceDirectory, async () => {
     if (!shared) await f.dispose();
@@ -58,6 +62,7 @@ export async function processDispatchFixture(
       liveTurns,
       readCapacity: options.readCapacity,
       recovery: options.recovery?.(f.store),
+      targets: options.targets?.(f.store),
     }),
   );
   let dispatchFailed = false;

@@ -3,6 +3,7 @@ import type {
   PriorMessage,
   RecoveryRestoreGrant,
   RecoveryUploadGrant,
+  SessionTargetGrant,
   WorkloadAcceptance,
   WorkloadCapability,
 } from "@pstdio/pocketcoder-contracts";
@@ -27,6 +28,7 @@ export function fakeProducer() {
     restorePriorMessages?: PriorMessage[];
     recovery?: RecoveryUploadGrant;
     restore?: RecoveryRestoreGrant;
+    target?: SessionTargetGrant;
   }[] = [];
   const messages = new Map<string, string>();
   const server = Bun.serve({
@@ -42,6 +44,7 @@ export function fakeProducer() {
         restorePriorMessages?: PriorMessage[];
         recovery?: RecoveryUploadGrant;
         restore?: RecoveryRestoreGrant;
+        target?: SessionTargetGrant;
       };
       const execution = body.acceptance?.execution ?? body.execution;
       const requestId = execution?.requestId ?? "";
@@ -49,8 +52,8 @@ export function fakeProducer() {
       if (action === "accept" && body.acceptance) {
         const message = String(body.acceptance.input.message);
         messages.set(requestId, message);
-        const { priorMessages, restorePriorMessages, recovery, restore } = body;
-        journal.push({ action, message, requestId, priorMessages, restorePriorMessages, recovery, restore });
+        const { priorMessages, restorePriorMessages, recovery, restore, target } = body;
+        journal.push({ action, message, requestId, priorMessages, restorePriorMessages, recovery, restore, target });
         const base = { execution: body.acceptance.execution, fingerprint: body.acceptance.fingerprint };
         const startedAt = new Date().toISOString();
         const fact: Fact = message.startsWith("complete")
@@ -111,14 +114,18 @@ const CAPABILITIES: WorkloadCapability[] = [
 // One shared workspace and a credential-free profile.
 export async function managedFixture(
   port: number | undefined,
-  options: { outputRoots?: string[]; recovery?: (store: Store) => RecoveryArchives } = {},
+  options: {
+    outputRoots?: string[];
+    recovery?: (store: Store) => RecoveryArchives;
+    targets?: (store: Store) => import("../attach/session-targets").SessionTargets;
+  } = {},
 ) {
   const capabilities: WorkloadCapability[] = [
     ...CAPABILITIES,
     ...(options.outputRoots ? ["explicit-publication" as const] : []),
     ...(options.recovery ? ["recovery-points" as const] : []),
   ];
-  const recovery = options.recovery;
+  const { recovery, targets } = options;
   const readCapacity = options.outputRoots ? async () => sessionStorageCapacity() : undefined;
   const configure = (source: import("@pstdio/pocketcoder-contracts").WorkloadTemplate) => {
     serviceExecutionTemplate(source, Number(port));
@@ -141,10 +148,10 @@ export async function managedFixture(
         for (const route of service.routes) route.maxResponseBytes = 8 * 1024 * 1024;
     }
   };
-  const f = await processDispatchFixture(configure, undefined, { capabilities, readCapacity, recovery });
+  const f = await processDispatchFixture(configure, undefined, { capabilities, readCapacity, recovery, targets });
   // Another launched workspace of the same template, sharing the store and connection hub.
   const launch = (workspaceId?: string) =>
-    processDispatchFixture(configure, f, { capabilities, readCapacity, workspaceId, recovery });
+    processDispatchFixture(configure, f, { capabilities, readCapacity, workspaceId, recovery, targets });
   const keyId = randomUUID();
   const profileId = randomUUID();
   await f.store.insertMachineKey({
