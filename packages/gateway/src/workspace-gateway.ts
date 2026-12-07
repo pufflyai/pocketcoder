@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { ERROR_CODES, type ErrorCode, ErrorEnvelopeSchema, errorEnvelope } from "@pstdio/pocketcoder-contracts";
+import {
+  ERROR_CODES,
+  type ErrorCode,
+  ErrorEnvelopeSchema,
+  errorEnvelope,
+  LogListQuerySchema,
+} from "@pstdio/pocketcoder-contracts";
 import type { Connection } from "./settings";
 
 const workspace = "/v1/workspaces";
 const workspaceId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const workspaceRead = new RegExp(`^${workspace}/${workspaceId}(?:/(?:changes|logs|conversation(?:/open)?))?$`, "i");
+const workspaceConversations = new RegExp(`^${workspace}/${workspaceId}/conversations(?:/${workspaceId})?$`, "i");
+const workspaceLogs = new RegExp(`^${workspace}/${workspaceId}/logs$`, "i");
 const executionRead = new RegExp(
   `^${workspace}/${workspaceId}/(?:execution-runtime|executions/${workspaceId}|requests(?:/${workspaceId})?)$`,
   "i",
@@ -16,6 +24,8 @@ const executionWrite = new RegExp(
 const workspaceCancel = new RegExp(`^${workspace}/${workspaceId}/cancel$`, "i");
 export const workspaceRequestLimit = 2 * 1024 * 1024;
 const responseLimit = 5 * 1024 * 1024;
+// A 64 KiB log chunk can expand sixfold through JSON escaping.
+const gatewayLogPageLimit = 12;
 
 export function serveWorkspaceGateway(
   fetch: (request: Request) => Promise<Response>,
@@ -32,6 +42,7 @@ export function isWorkspaceRequest(method: string, pathname: string) {
       pathname === workspace ||
       pathname === `${workspace}/activity` ||
       workspaceRead.test(pathname) ||
+      workspaceConversations.test(pathname) ||
       executionRead.test(pathname)
     );
   }
@@ -71,6 +82,19 @@ async function responseJson(response: Response) {
   }
 }
 
+function controllerRequestUrl(endpoint: string, requestUrl: URL) {
+  const target = new URL(endpoint);
+  target.pathname = requestUrl.pathname;
+  target.search = requestUrl.search;
+  if (workspaceLogs.test(target.pathname)) {
+    const limit = LogListQuerySchema.shape.limit.safeParse(target.searchParams.get("limit") ?? undefined);
+    if (limit.success && limit.data > gatewayLogPageLimit) {
+      target.searchParams.set("limit", String(gatewayLogPageLimit));
+    }
+  }
+  return target;
+}
+
 export async function forwardWorkspaceRequest(
   request: Pick<Request, "url" | "method" | "arrayBuffer" | "signal"> & {
     headers: Pick<Headers, "get">;
@@ -80,9 +104,7 @@ export async function forwardWorkspaceRequest(
   requestController: (url: string, init: RequestInit) => Promise<Response>,
 ) {
   const requestUrl = new URL(request.url);
-  const target = new URL(key.endpoint);
-  target.pathname = requestUrl.pathname;
-  target.search = requestUrl.search;
+  const target = controllerRequestUrl(key.endpoint, requestUrl);
   const headers = new Headers({ Authorization: `Bearer ${key.token}` });
   const requestId = request.headers.get("idempotency-key");
   if (requestId && request.method === "POST") headers.set("Idempotency-Key", requestId);

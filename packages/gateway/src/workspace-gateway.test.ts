@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { WorkspaceCreateRequestSchema } from "@pstdio/pocketcoder-contracts";
-import { forwardWorkspaceRequest } from "./workspace-gateway";
+import { LogPageSchema, WorkspaceCreateRequestSchema } from "@pstdio/pocketcoder-contracts";
+import { forwardWorkspaceRequest, isWorkspaceRequest } from "./workspace-gateway";
 
 const workspace = "1557ee8f-2190-4b6f-9277-b3461c521966";
 const key = {
@@ -45,3 +45,33 @@ test("a workspace change poll can outlive an ordinary controller request", async
   expect(result.status).toBe(200);
   expect(Date.now() - started).toBeGreaterThan(8000);
 }, 10_000);
+
+test("log pages keep the controller cursor when large chunks require a smaller page", async () => {
+  const result = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/logs?limit=200&cursor=previous`),
+    key,
+    async (url) => {
+      const { searchParams } = new URL(url);
+      expect(searchParams.get("cursor")).toBe("previous");
+      const retainedLogs = Array.from({ length: 81 }, (_, index) => ({
+        seq: index + 1,
+        stream: "stdout",
+        occurred_at: new Date().toISOString(),
+        content: "\u0001".repeat(65_536),
+      }));
+      const limit = Number(searchParams.get("limit"));
+      return Response.json({ items: retainedLogs.slice(0, limit), next_cursor: "continue-from-last-log" });
+    },
+  );
+  expect(result.status).toBe(200);
+  const page = LogPageSchema.parse(await result.json());
+  expect(page.items).toHaveLength(12);
+  expect(page.next_cursor).toBe("continue-from-last-log");
+});
+
+test("workspace conversations allow reading the list and an individual conversation", () => {
+  const conversations = `/v1/workspaces/${workspace}/conversations`;
+  expect(isWorkspaceRequest("GET", conversations)).toBe(true);
+  expect(isWorkspaceRequest("GET", `${conversations}/${workspace}`)).toBe(true);
+  expect(isWorkspaceRequest("DELETE", `${conversations}/${workspace}`)).toBe(false);
+});

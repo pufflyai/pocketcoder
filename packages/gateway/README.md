@@ -28,6 +28,8 @@ A developer grant accepts a configured OpenID subject, verified email address, o
 
 Use a unique controller principal ID for each developer and machine identity configured on a gateway. Give managed principals distinct names across controllers because the controller derives their IDs from those names.
 
+The gateway keeps workspace log responses to at most 12 chunks per page. Use the returned cursor to read the next page.
+
 For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
 
 For Kubernetes, use `deploy/kubernetes/gateway` as a base. Pin the gateway image digest in your overlay and create `pocketcoder-gateway-config` with a `config.json` entry. Point your ingress at the gateway Service on port 8080. Keep one replica for the SQLite session database.
