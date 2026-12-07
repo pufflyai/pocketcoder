@@ -73,6 +73,8 @@ Both main and feature/pocketcoder-1-0 require a PR, a merge queue, and the CI ch
 
 Install and qualify matching workflows before enabling a branch's rules. Existing PRs may need an update from their base branch to receive the new workflow. A green fast PR run does not replace full queue validation.
 
+Candidate image qualification builds and scans the Rivet worker on each release architecture. The smoke check runs the scanned image against a disposable Rivet Engine and completes a managed workspace turn. Candidate publication keeps the tested worker digest with the other roles from that commit.
+
 ## Timing and local validation
 
 The PR feedback timing workflow reports the latest twenty completed first-attempt fast PR runs. Opt-in full PR qualification and metadata-only label runs are excluded. It measures creation through completion, including runner wait, and reports p95 and whether it is below 300 seconds. Cancelled updates and human reruns are excluded. The JSON artifact and job summary retain the result. Initial samples can include older workflow runs. Hosted measurements are required before claiming the target is met.

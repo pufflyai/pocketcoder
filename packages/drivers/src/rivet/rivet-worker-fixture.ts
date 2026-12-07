@@ -1,12 +1,12 @@
-// Runs the PocketCoder Rivet worker from source against a test Engine. Its descriptor and measured
-// artifact sit under a temporary root, where a worker image would hold them at /opt/pocketcoder.
+// Runs the PocketCoder Rivet worker against a test Engine. Source tests use a temporary descriptor;
+// candidate image tests use the descriptor built into the image.
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { startRivetEngine } from "./rivet-engine-fixture";
 
 const WORKER = resolve(import.meta.dir, "../../../rivet-worker/src/worker.ts");
-const ARTIFACT = "/opt/pocketcoder/rivet-worker.ts";
+const ARTIFACT = "/opt/pocketcoder/packages/rivet-worker/src/worker.ts";
 export const RIVET_WORKER_IMAGE = `example.invalid/pocketcoder-rivet-worker@sha256:${"c".repeat(64)}`;
 // The worker runs every adapter in-process; the last word of the command picks its runner.
 const ECHO_COMMAND = ["bun", ARTIFACT, "session", "echo"];
@@ -40,14 +40,14 @@ type ServiceTemplate = {
 };
 
 // A service template whose pins match the installed worker.
-function serviceTemplate(digest: string, t: ServiceTemplate) {
+function serviceTemplate(image: string, digest: string, t: ServiceTemplate) {
   return {
     apiVersion: "pocketcoder.dev/v1",
     kind: "Template",
     metadata: { name: t.name },
     spec: {
       version: "1.0.0",
-      image: RIVET_WORKER_IMAGE,
+      image,
       runtime: { digest, protocol: "pocketcoder.workload/v1" },
       profile: "service",
       adapters: {
@@ -100,8 +100,13 @@ function serviceTemplate(digest: string, t: ServiceTemplate) {
 }
 
 // Pi in the actor's sandbox. Its model access is an expiring lease from the policy's issuer.
-function piTemplate(digest: string, gateway: { url: string; model: string; policyRef: string }, restricted = false) {
-  return serviceTemplate(digest, {
+function piTemplate(
+  image: string,
+  digest: string,
+  gateway: { url: string; model: string; policyRef: string },
+  restricted = false,
+) {
+  return serviceTemplate(image, digest, {
     name: "rivet-pi-sandbox",
     adapter: "pi",
     command: PI_COMMAND,
@@ -125,22 +130,38 @@ function piTemplate(digest: string, gateway: { url: string; model: string; polic
   });
 }
 
-// loopbackPorts are host ports every workspace's agent may reach, for a test's stand-in services.
-export async function startRivetWorker(
-  engine: Awaited<ReturnType<typeof startRivetEngine>>,
-  { loopbackPorts = [] as number[] } = {},
-) {
-  const root = await mkdtemp(join(tmpdir(), "pc-rivet-worker-"));
-  await mkdir(join(root, "opt/pocketcoder"), { recursive: true });
+function inspectWorkerImage(image: string) {
+  const inspected = Bun.spawnSync(["docker", "image", "inspect", "--format", "{{.Id}}", image]);
+  if (inspected.exitCode) throw new Error(`Rivet worker image is unavailable: ${image}`);
+  const id = inspected.stdout.toString().trim();
+  const descriptor = Bun.spawnSync([
+    "docker",
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    "--entrypoint",
+    "bun",
+    id,
+    "-e",
+    'console.log(await Bun.file("/opt/pocketcoder/workload.json").text())',
+  ]);
+  if (descriptor.exitCode) throw new Error(`Cannot read the installed Rivet worker descriptor: ${descriptor.stderr}`);
+  const { runtime } = JSON.parse(descriptor.stdout.toString()) as { runtime: { digest: string } };
+  return { id, reference: `example.invalid/pocketcoder-rivet-worker@${id}`, digest: runtime.digest };
+}
+
+async function installSourceDescriptor(root: string) {
+  await mkdir(dirname(join(root, ARTIFACT)), { recursive: true });
   await copyFile(WORKER, join(root, ARTIFACT));
   const bytes = await Bun.file(join(root, ARTIFACT)).bytes();
-  const digest = `sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
+  const sourceDigest = `sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
   function adapter(command: string[], capabilities: string[], environment: string[]) {
     return {
       kind: "service",
       baseUrl: "http://127.0.0.1:3284",
       healthPath: "/healthz",
-      digest,
+      digest: sourceDigest,
       protocol: "pocketcoder.execution/v1",
       artifact: ARTIFACT,
       capabilities,
@@ -154,7 +175,7 @@ export async function startRivetWorker(
       format: "pocketcoder.image/v1",
       codeRoots: ["/opt/pocketcoder"],
       runtime: {
-        digest,
+        digest: sourceDigest,
         protocol: "pocketcoder.workload/v1",
         artifact: ARTIFACT,
         command: ["bun", ARTIFACT],
@@ -169,29 +190,74 @@ export async function startRivetWorker(
       },
     }),
   );
+  return sourceDigest;
+}
+
+// loopbackPorts are host ports every workspace's agent may reach, for a test's stand-in services.
+export async function startRivetWorker(
+  engine: Awaited<ReturnType<typeof startRivetEngine>>,
+  { loopbackPorts = [] as number[], image }: { loopbackPorts?: number[]; image?: string } = {},
+) {
+  const packaged = image ? inspectWorkerImage(image) : undefined;
+  const root = await mkdtemp(join(tmpdir(), "pc-rivet-worker-"));
+  const digest = packaged?.digest ?? (await installSourceDescriptor(root));
   const tokenFile = join(root, "token");
   await writeFile(tokenFile, await engine.workerToken(), { mode: 0o600 });
-  const spawn = () =>
-    Bun.spawn([process.execPath, "--no-env-file", WORKER], {
-      env: {
-        ...process.env,
-        RIVET_ENDPOINT: engine.endpoint,
-        RIVET_NAMESPACE: engine.namespace,
-        RIVET_POOL: engine.pool,
-        RIVET_TOKEN_FILE: tokenFile,
-        POCKETCODER_WORKER_ROOT: root,
-        POCKETCODER_WORKER_IMAGE: RIVET_WORKER_IMAGE,
-        POCKETCODER_WORKER_LOOPBACK_PORTS: loopbackPorts.join(","),
-        // Temporary files land under the root, so closing removes them too.
-        TMPDIR: root,
-      },
+  const container = basename(root);
+  const imageRef = packaged?.reference ?? RIVET_WORKER_IMAGE;
+  const workerEnv = {
+    RIVET_ENDPOINT: engine.endpoint,
+    RIVET_NAMESPACE: engine.namespace,
+    RIVET_POOL: engine.pool,
+    POCKETCODER_WORKER_IMAGE: imageRef,
+    POCKETCODER_WORKER_LOOPBACK_PORTS: loopbackPorts.join(","),
+  };
+  const spawn = () => {
+    if (packaged) {
+      return Bun.spawn(
+        [
+          "docker",
+          "run",
+          "--rm",
+          "--name",
+          container,
+          "--network",
+          "host",
+          "--read-only",
+          "--tmpfs",
+          "/tmp:rw,nosuid,nodev",
+          "--cap-drop",
+          "ALL",
+          "--security-opt",
+          "no-new-privileges",
+          "--user",
+          `${process.getuid?.()}:${process.getgid?.()}`,
+          "--mount",
+          `type=bind,src=${tokenFile},dst=/run/secrets/rivet/token,readonly`,
+          ...Object.keys(workerEnv).flatMap((key) => ["--env", key]),
+          packaged.id,
+        ],
+        { env: { ...process.env, ...workerEnv }, stdout: "ignore", stderr: "inherit" },
+      );
+    }
+    return Bun.spawn([process.execPath, "--no-env-file", WORKER], {
+      env: { ...process.env, ...workerEnv, RIVET_TOKEN_FILE: tokenFile, POCKETCODER_WORKER_ROOT: root, TMPDIR: root },
       // An inherited stream would keep a caller's pipe open if the test process dies first.
       stdout: "ignore",
       stderr: "ignore",
     });
+  };
   let child = spawn();
+  async function stop() {
+    if (image) {
+      const stopped = Bun.spawn(["docker", "rm", "--force", container], { stdout: "ignore", stderr: "ignore" });
+      await stopped.exited;
+    }
+    child.kill("SIGKILL");
+    await child.exited;
+  }
   return {
-    template: serviceTemplate(digest, {
+    template: serviceTemplate(imageRef, digest, {
       name: "rivet-echo",
       adapter: "session",
       command: ECHO_COMMAND,
@@ -200,11 +266,10 @@ export async function startRivetWorker(
       network: { mode: "unrestricted" },
     }),
     piTemplate: (gateway: { url: string; model: string; policyRef: string }, restricted?: boolean) =>
-      piTemplate(digest, gateway, restricted),
+      piTemplate(imageRef, digest, gateway, restricted),
     // A crashed worker: its actors stop without draining and the Engine starts them on the new one.
     async restart() {
-      child.kill("SIGKILL");
-      await child.exited;
+      await stop();
       child = spawn();
     },
     // A worker cut off from the network: its connections go quiet but its actors keep their state.
@@ -213,8 +278,7 @@ export async function startRivetWorker(
     resume: () => child.kill("SIGCONT"),
     async close() {
       // The Engine goes away with the test, so the worker need not drain its actors.
-      child.kill("SIGKILL");
-      await child.exited;
+      await stop();
       await rm(root, { recursive: true, force: true });
     },
   };

@@ -2,7 +2,7 @@
 
 ## Container images
 
-The [candidate image workflow](../.github/workflows/images.yml) builds six roles
+The [candidate image workflow](../.github/workflows/images.yml) builds seven roles
 from one source commit for Linux amd64 and arm64:
 
 | Role | Contents | Recipe |
@@ -13,6 +13,7 @@ from one source commit for Linux amd64 and arm64:
 | `browser` | Workspace runtime with Chromium | [browser.Dockerfile](../deploy/image/browser.Dockerfile) |
 | `egress` | Restricted-network sidecar proxy | [Egress Dockerfile](../packages/egress/Dockerfile) |
 | `manager` | Managed-account operator service and kubectl | [manager.Dockerfile](../deploy/image/manager.Dockerfile) |
+| `rivet-worker` | Rivet worker with the agentOS workspace runtime | [workspace-worker.Dockerfile](../deploy/rivet/workspace-worker.Dockerfile) |
 
 Every image must pass Trivy 0.74.0 with zero HIGH or CRITICAL findings, including
 findings without an upstream fix. CI keeps the scanner/database versions, scan

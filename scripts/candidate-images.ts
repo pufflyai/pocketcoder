@@ -79,7 +79,11 @@ export async function buildCandidateImages(directory: string, commit: string, ar
   for (const role of imageRoles) {
     const tag = `pocketcoder-candidate-${role}:${commit}-${arch}`;
     const context = ["workspace", "desktop", "browser"].includes(role) ? "deploy/image" : ".";
-    const recipes = { workspace: "deploy/image/Dockerfile", egress: "packages/egress/Dockerfile" };
+    const recipes = {
+      workspace: "deploy/image/Dockerfile",
+      egress: "packages/egress/Dockerfile",
+      "rivet-worker": "deploy/rivet/workspace-worker.Dockerfile",
+    };
     const file = role in recipes ? recipes[role as keyof typeof recipes] : `deploy/image/${role}.Dockerfile`;
     await imageCommand([
       ...imageBuildCommand(role, arch, process.env.CI_IMAGE_CACHE === "true", process.env.CI_CACHE_WRITE === "true"),

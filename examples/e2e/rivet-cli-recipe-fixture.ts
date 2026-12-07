@@ -122,7 +122,10 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
   const mirror = serveMirror(packages);
   const engine = await startRivetEngine();
   // The worker lets agents reach the stand-in API on its loopback; a real API is a public host.
-  const worker = await startRivetWorker(engine, { loopbackPorts: [delegator.apiPort] });
+  const worker = await startRivetWorker(engine, {
+    loopbackPorts: [delegator.apiPort],
+    image: process.env.POCKETCODER_RIVET_CONFORMANCE_IMAGE,
+  });
   await mkdir(join(root, "templates"));
   const [older, newer] = packages.map((pkg) =>
     recipe(worker, `${lease.url}/v1`, pkg, mirror.url(pkg), delegator.apiUrl),

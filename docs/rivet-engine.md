@@ -198,12 +198,13 @@ one-use registration secret, like a VM supervisor. It runs Pi in one agentOS
 sandbox and keeps the session journal and Pi's conversations in actor storage.
 Model access stays an expiring lease that the actor writes into the sandbox.
 
-Build the workspace worker from the same commit as the controller:
+Use the `rivet-worker` digest from the same tested candidate as the controller.
+Find both digests in `published.json` from the
+[candidate image workflow](candidate-images.md). For an isolated local build:
 
 ```sh
 git archive HEAD | docker build -f deploy/rivet/workspace-worker.Dockerfile \
-  -t <registry>/pocketcoder-workspace-worker:<tag> -
-docker push <registry>/pocketcoder-workspace-worker:<tag>
+  -t pocketcoder-workspace-worker:dev -
 ```
 
 In the deployed profile, patch the `rivet-worker` Deployment's `worker`

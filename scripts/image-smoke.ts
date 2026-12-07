@@ -40,6 +40,7 @@ export const imageSmokeTests = {
 export const imageSmokeFlows = {
   session: ["deploy/image/session.conformance.test.ts"],
   desktop: ["examples/e2e/desktop.ts"],
+  rivet: ["packages/server/src/testing/rivet-workspace.conformance.test.ts"],
   browser: ["examples/e2e/browser.ts"],
   egress: [
     "packages/egress/src/proxy/docker-conformance.test.ts",
@@ -124,6 +125,9 @@ export async function smokeCandidateImages(directory: string, commit: string, ar
   try {
     await run("session-repeated-replies", [process.execPath, "test", ...imageSmokeFlows.session], {
       POCKETCODER_SESSION_CONFORMANCE_IMAGE: images.workspace as string,
+    });
+    await run("rivet-worker", [process.execPath, "test", ...imageSmokeFlows.rivet], {
+      POCKETCODER_RIVET_CONFORMANCE_IMAGE: images["rivet-worker"] as string,
     });
     await run("desktop-readiness", await imageTestCommand(fixture, "desktop", images.desktop as string));
     await run("filesystem", await imageTestCommand(fixture, "filesystem", images.server as string));

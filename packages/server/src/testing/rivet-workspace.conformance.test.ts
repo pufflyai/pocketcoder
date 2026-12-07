@@ -50,7 +50,7 @@ async function rivetController() {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pc-rivet-workspace-")));
   const engine = await startRivetEngine();
   const logs: string[] = [];
-  const worker = await startRivetWorker(engine);
+  const worker = await startRivetWorker(engine, { image: process.env.POCKETCODER_RIVET_CONFORMANCE_IMAGE });
   const tokenFile = join(root, "rivet-client-token");
   await writeFile(tokenFile, await engine.clientToken(), { mode: 0o600 });
   const port = freePort();
@@ -121,6 +121,12 @@ test.skipIf(!dockerAvailable)(
     const rivet = await rivetController();
     try {
       const { sdk } = rivet;
+      const image = process.env.POCKETCODER_RIVET_CONFORMANCE_IMAGE;
+      if (image) {
+        const inspected = Bun.spawnSync(["docker", "image", "inspect", "--format", "{{.Id}}", image]);
+        expect(inspected.exitCode).toBe(0);
+        expect(rivet.worker.template.spec.image).toEndWith(`@${inspected.stdout.toString().trim()}`);
+      }
       const id = await rivet.launch(rivet.worker.template);
       await waitFor(
         async () => {
