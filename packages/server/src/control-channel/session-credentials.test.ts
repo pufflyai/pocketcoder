@@ -101,7 +101,7 @@ test("each bound session receives, renews and loses its own leases in its own fo
   }
 });
 
-test("a session stays ready across a confirmed renewal, without a second install or mint", async () => {
+test("a session stays ready before and after renewal confirmation without another install or mint", async () => {
   const w = await sharedWorkspace();
   try {
     const identity = await w.bound();
@@ -113,8 +113,13 @@ test("a session stays ready across a confirmed renewal, without a second install
     const renewed = w.frames.at(-1);
     if (renewed?.type !== "credential_renewed") throw new Error("Missing renewal");
     const leaseId = renewed.payload.credential.lease_id;
-    await confirmCredential(w.deps, w.connection, { previous_lease_id: first.lease_id, lease_id: leaseId });
     const mints = w.f.issuer.controls.mintCalls;
+    expect(await w.owner.deliver(identity, w.f.workspace, 1)).toBe(true);
+    expect(w.installed()).toHaveLength(1);
+    expect(w.f.issuer.controls.mintCalls).toBe(mints);
+
+    await confirmCredential(w.deps, w.connection, { previous_lease_id: first.lease_id, lease_id: leaseId });
+    expect((await w.f.store.getWorkspaceLease(first.lease_id))?.state).toBe("superseded");
     expect(await w.owner.deliver(identity, w.f.workspace, 1)).toBe(true);
     expect(w.installed()).toHaveLength(1);
     expect(w.f.issuer.controls.mintCalls).toBe(mints);

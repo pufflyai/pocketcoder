@@ -28,6 +28,22 @@ async function readManagedIssuer(
 }
 
 type Vault = ReturnType<typeof createSecretVault>;
+
+function competingRenewal(row: WorkspaceLeaseRow, previous: WorkspaceLeaseRow) {
+  return (
+    row.id !== previous.id &&
+    row.secretName === previous.secretName &&
+    row.managedAuthority?.sessionId === previous.managedAuthority?.sessionId &&
+    row.managedAuthority?.slot === previous.managedAuthority?.slot
+  );
+}
+
+// Managed readiness can rely on the previous expiry until the replacement is confirmed.
+function preservesManagedExpiry(previous: WorkspaceLeaseRow, replacement: WorkspaceLeaseRow) {
+  const previousExpiry = previous.issuerExpiresAt ?? previous.requestExpiresAt;
+  const replacementExpiry = replacement.issuerExpiresAt ?? replacement.requestExpiresAt;
+  return !previous.managedAuthority || replacementExpiry >= previousExpiry;
+}
 export function createWorkspaceLeaseService({
   store,
   vault,
@@ -206,15 +222,12 @@ export function createWorkspaceLeaseService({
       if (!previous || previous.workspaceId !== workspaceId || previous.purpose !== "runtime-issuer")
         throw unavailable();
       for (const row of await store.listPendingWorkspaceLeases(workspaceId)) {
-        if (
-          row.id !== previous.id &&
-          row.secretName === previous.secretName &&
-          row.managedAuthority?.sessionId === previous.managedAuthority?.sessionId &&
-          row.managedAuthority?.slot === previous.managedAuthority?.slot
-        )
-          await store.supersedeWorkspaceLease(row.id, now());
+        if (competingRenewal(row, previous)) await store.supersedeWorkspaceLease(row.id, now());
       }
-      return fresh(previous, false);
+      const replacement = await fresh(previous, false);
+      if (preservesManagedExpiry(previous, replacement.lease)) return replacement;
+      await store.supersedeWorkspaceLease(replacement.lease.id, now());
+      throw unavailable();
     },
     async completeRenewal(workspaceId: string, previousLeaseId: string, leaseId: string) {
       const previous = await store.getWorkspaceLease(previousLeaseId),
