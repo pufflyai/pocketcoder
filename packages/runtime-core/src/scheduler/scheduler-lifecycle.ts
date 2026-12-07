@@ -27,7 +27,7 @@ export class SchedulerLifecycle {
   ): Promise<WorkspaceRow | null> {
     const { store, connections } = this.context.deps;
     const updated = await store.transition(row.id, {
-      from: ["provisioning", "connected", "ready", "preserving"],
+      from: ["provisioning", "connected", "ready", "pausing", "paused", "resuming", "preserving"],
       to: "terminating",
       reason,
       at,

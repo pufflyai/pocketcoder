@@ -3,6 +3,7 @@ import type { ExecutionDispatcher, ManagedQueueLimits, Store } from "@pstdio/poc
 import type { InputStorage, InputStorageOptions } from "../attachments/input-storage";
 import type { LiveTurns } from "../conversations/live-turns";
 import type { AppEnv } from "../http/middleware";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import type { WorkspaceService } from "../workspaces/service";
 import { registerSessionHistoryRoutes } from "./history-routes";
 import { registerSessionPreviewRoutes } from "./preview-routes";
@@ -28,11 +29,13 @@ export function registerManagedSessionRoutes(
     inputs?: InputStorage;
     inputStorageOptions?: InputStorageOptions;
     previews: Parameters<typeof registerSessionPreviewRoutes>[2];
+    provider: WorkspaceProvider;
   },
 ) {
   const { store, executionDispatcher } = deps;
   registerSessionRoutes(app, store);
   registerSessionWorkRoutes(app, store, {
+    provider: deps.provider,
     inputs: deps.inputs,
     storage: deps.inputStorageOptions,
     queue: deps.sessionQueueLimits,
@@ -40,7 +43,7 @@ export function registerManagedSessionRoutes(
   registerSessionStopRoutes(app, { store, executionDispatcher });
   registerSessionHistoryRoutes(app, store, { pollMs: deps.sessionEventPollMs ?? 250, liveTurns: deps.liveTurns });
   registerProfileRoutes(app, store);
-  registerSessionPreviewRoutes(app, store, deps.previews);
+  registerSessionPreviewRoutes(app, store, deps.previews, deps.provider);
 }
 
 // Placement uses the ordinary workspace service, so admission, capacity and lifecycle stay with their owners.
@@ -59,6 +62,7 @@ export function composeSessionRecovery(
       stop: async (principal, id) => {
         await service.cancel(principal, id);
       },
+      resume: (workspace) => service.resumeIdle(workspace),
     },
     onError: (error) => log(`session placement: ${String(error)}`),
   });

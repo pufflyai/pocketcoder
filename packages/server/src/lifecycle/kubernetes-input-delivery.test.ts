@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { digestOf } from "@pstdio/pocketcoder-contracts";
 import { FilesystemInputStorage } from "@pstdio/pocketcoder-drivers";
-import type { InputProjectionRef } from "@pstdio/pocketcoder-runtime-core";
+import type { InputProjectionRef, WorkspaceDriver } from "@pstdio/pocketcoder-runtime-core";
 import { loadConfig } from "../config/config";
 import { createStorageDriver, createWorkspaceDriver } from "./lifecycle-resources";
 
@@ -75,7 +75,7 @@ test("a Kubernetes controller with shared storage publishes uploaded files until
   try {
     const config = kubernetesConfig(root);
     const storage = createStorageDriver(config);
-    const driver = createWorkspaceDriver(
+    const driver: WorkspaceDriver = createWorkspaceDriver(
       config,
       undefined,
       storage?.kind === "kubernetes-shared" ? storage : undefined,

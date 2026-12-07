@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { piRunner } from "./pi";
 import { SessionProducer } from "./producer";
 
@@ -15,7 +16,7 @@ test("native cancellation stops real process descendants before the producer rep
     `const marker=${JSON.stringify(marker)};Bun.spawn([process.execPath,'-e',\`process.on('SIGTERM',()=>{});setInterval(()=>Bun.write(\${JSON.stringify(marker)},String(Date.now())),5)\`],{stdout:'ignore',stderr:'ignore'});for await(const line of console){const command=JSON.parse(line);if(command.type==='prompt'){console.log(JSON.stringify({type:'tool_execution_start',toolCallId:'sleep',toolName:'bash',args:{command:'sleep 100'}}));}if(command.type==='abort'){console.log(JSON.stringify({type:'message_end',message:{role:'assistant',content:[],stopReason:'aborted'}}));console.log(JSON.stringify({type:'agent_settled'}));}}`,
   );
   const producer = new SessionProducer(
-    join(directory, "requests"),
+    fileJournal(join(directory, "requests")),
     piRunner([process.execPath, fixture], join(directory, "pi")),
   );
   const input = envelope();

@@ -4,6 +4,7 @@ import type {
   PersistenceMount,
   PoolProviderInput,
   ProviderInput,
+  ProviderOperation,
   TemplateSnapshot,
 } from "@pstdio/pocketcoder-contracts";
 import type { WorkspaceRow } from "../types";
@@ -81,6 +82,8 @@ export interface WorkspaceDriver {
   readonly kind: string;
   // Input storage profiles this deployment can qualify. Omitted means the Docker controller-readonly profile.
   readonly inputStorageProfiles?: readonly InputProjectionStorage["profile"][];
+  // Operations this provider cannot serve. The API refuses them with operation.unsupported.
+  readonly unsupportedOperations?: readonly ProviderOperation[];
   create(launch: WorkspaceLaunch): Promise<ProviderRef>;
   createWarm(launch: WarmRuntimeLaunch): Promise<ProviderRef>;
   uncommittedWarmProvider?(runtime: { id: string; templateDigest: string }): Promise<ProviderRef>;
@@ -98,6 +101,9 @@ export interface WorkspaceDriver {
   // Lifecycle observation needs current provider identity, not repeated adapter
   // qualification. Admission and public capability inspection still use inspect.
   inspectState?(ref: ProviderRef): Promise<ProviderState>;
+  // Confirms a suspended or resumed sandbox. False means its provider identity is gone.
+  pause?(ref: ProviderRef): Promise<boolean>;
+  resume?(ref: ProviderRef, deadlineAt: Date): Promise<boolean>;
   // Resolves only after the selected pinned objects and ordered manifest are published and verified.
   // Dispatch owners must await this before sending an execution to the producer.
   publishInputs?(ref: ProviderRef, input: InputProjectionRef): Promise<PublishedInputProjection>;

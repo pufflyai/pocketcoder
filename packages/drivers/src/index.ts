@@ -53,4 +53,5 @@ export {
 export type { KubernetesSharedStorageOptions } from "./kubernetes/kubernetes-shared-profile";
 export { KubernetesSharedStorage } from "./kubernetes/kubernetes-shared-storage";
 export type { RegistryResolver } from "./registry/registry";
+export { RivetDriver, type RivetDriverOptions } from "./rivet/rivet";
 export { FileSecretResolver, type FileSecretResolverOptions } from "./secrets/file-secrets";

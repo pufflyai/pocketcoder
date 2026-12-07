@@ -208,7 +208,7 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       names = ["consumer"],
       revoke = false,
       profile: Partial<managed.ProfileConfig> = {},
-    ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile }),
+    ) => writePrincipals(tempDir, lease, templateName, { names, revoke, profile, scopes: [] }),
     image: image as string,
     rivetTemplate,
     e2bTemplate,
@@ -246,14 +246,17 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
     async revision() {
       return (await command(["git", "rev-parse", "HEAD"], { quiet: true })).stdout;
     },
-    async close() {
+    async close({ keepVms = false } = {}) {
       server?.kill("SIGTERM");
       await Promise.race([server?.exited, Bun.sleep(5000)]);
-      // A failed check leaves its VMs behind; remove this check's VMs only.
       try {
         const pager = Sandbox.list({ ...connection, query: { metadata: { "pocketcoder-installation": namespace } } });
-        while (pager.hasNext)
-          for (const vm of await pager.nextItems()) await Sandbox.kill(vm.sandboxId, connection).catch(() => {});
+        while (pager.hasNext) {
+          for (const vm of await pager.nextItems()) {
+            if (keepVms) console.error(`Retained E2B VM ${vm.sandboxId} for inspection until its deadline.`);
+            else await Sandbox.kill(vm.sandboxId, connection).catch(() => {});
+          }
+        }
       } finally {
         model.stop(true);
         await Promise.all([lease.close(), rm(tempDir, { recursive: true, force: true })]);
@@ -294,12 +297,17 @@ type Lease = Awaited<ReturnType<typeof startLeaseGateway>>;
 
 // One consumer principal per name, each with its own key file. "chat" shares one VM per owner
 // between two sessions unless profile overrides it. With revoke, the issuer revokes a lost
-// generation's model leases.
-async function writePrincipals(
+// generation's model leases. scopes adds to the session scopes.
+export async function writePrincipals(
   tempDir: string,
   lease: Lease,
   templateName: string,
-  { names, revoke, profile }: { names: string[]; revoke: boolean; profile: Partial<managed.ProfileConfig> },
+  {
+    names,
+    revoke,
+    profile,
+    scopes,
+  }: { names: string[]; revoke: boolean; profile: Partial<managed.ProfileConfig>; scopes: string[] },
 ) {
   const tokenFile = resolve(tempDir, "issuer.token");
   const principalsFile = resolve(tempDir, "principals.json");
@@ -307,7 +315,7 @@ async function writePrincipals(
   const keyFiles = Object.fromEntries(names.map((name) => [name, resolve(tempDir, `${name}.token`)]));
   const principals = names.map((name) => ({
     name,
-    scopes: ["sessions:read", "sessions:write"],
+    scopes: ["sessions:read", "sessions:write", ...scopes],
     templates: [templateName],
     key: { target: { kind: "file", path: keyFiles[name] } },
     issuers: {

@@ -15,7 +15,7 @@ import {
 import { executionFixture, serviceExecutionTemplate } from "@pstdio/pocketcoder-db/testing";
 import { DockerDriver } from "@pstdio/pocketcoder-drivers";
 import { DEFAULT_LIMITS } from "@pstdio/pocketcoder-runtime-core";
-import { relayProxyRequest, SessionProducer } from "@pstdio/pocketcoder-supervisor/testing";
+import { fileJournal, relayProxyRequest, SessionProducer } from "@pstdio/pocketcoder-supervisor/testing";
 import { buildServer } from "../app";
 import { execSpecOf } from "./ws-auth";
 
@@ -36,7 +36,7 @@ test.each([2, 8])("a native observation with %s large tool results crosses the r
       request_fingerprint: acceptance.fingerprint.slice(7),
     },
   };
-  const producer = new SessionProducer(directory, async ({ emit }) => {
+  const producer = new SessionProducer(fileJournal(directory), async ({ emit }) => {
     for (let i = 0; i < count; i++)
       emit(`tool-${i}`, "tool", [
         {

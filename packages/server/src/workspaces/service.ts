@@ -273,6 +273,10 @@ export class WorkspaceService {
     }
   }
 
+  async resumeIdle(workspace: WorkspaceRow) {
+    await this.deps.scheduler.resumeIdle(workspace);
+  }
+
   async cancel(principal: PrincipalRow, id: string): Promise<WorkspaceRow> {
     const { store, scheduler } = this.deps;
     const row = await this.getOwned(principal, id);

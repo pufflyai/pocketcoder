@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { digestOf, type InputObjectReference } from "@pstdio/pocketcoder-contracts";
 import { echoRunner } from "./echo";
 import { envelope } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { SessionProducer } from "./producer";
 
 test("native Echo reads immutable file IDs and retains typed tool output and attachment metadata", async () => {
@@ -27,7 +28,7 @@ test("native Echo reads immutable file IDs and retains typed tool output and att
     const inputs = { workspaceId: file.workspaceId, incarnationId: "test", objects: [file] };
     const { fingerprint: _, ...facts } = input.acceptance;
     const acceptance = { ...facts, inputs: { ...inputs, digest: digestOf(inputs) } };
-    const producer = new SessionProducer(join(directory, "journal"), echoRunner);
+    const producer = new SessionProducer(fileJournal(join(directory, "journal")), echoRunner);
     await producer.accept({
       ...input,
       acceptance: { ...acceptance, fingerprint: digestOf(acceptance) },

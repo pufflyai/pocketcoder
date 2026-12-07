@@ -11,6 +11,7 @@ import { type InputStorageConfig, inputStorageConfig } from "./input-storage-con
 import { resolveKubernetesScheduling } from "./kubernetes-scheduling-config";
 import { kubernetesSharedConfig } from "./kubernetes-shared-config";
 import { type PublicViewConfig, publicViewConfig } from "./public-views";
+import { rivetConfig } from "./rivet-config";
 import { type SessionConfig, sessionConfig } from "./session-queue";
 import { type StoreConfig, storeConfig } from "./store-config";
 
@@ -43,8 +44,9 @@ export interface ServerConfig extends Partial<SessionConfig> {
   egressImage: string | null;
   templateDir: string | null;
   templateGitRepositories?: string[];
-  driverKind: "docker" | "kubernetes" | "e2b";
+  driverKind: "docker" | "kubernetes" | "e2b" | "rivet";
   e2b?: ReturnType<typeof e2bConfig>;
+  rivet?: ReturnType<typeof rivetConfig>;
   // Directory for workspace provider input files. When the server itself
   // runs in a container against the host Docker daemon, this must be a
   // host path mounted into the server at the same absolute path so the
@@ -268,15 +270,20 @@ export function configSummary(config: ServerConfig) {
   };
 }
 
-function deploymentWorkloadLimits(raw?: string) {
-  return raw ? WorkloadLimitsSchema.parse(JSON.parse(raw)) : undefined;
-}
-
 // The vault key and which issuers the vault may call.
 function secretSettings(env: Environment) {
   return {
     ...(env.POCKETCODER_SECRET_KEY ? { secretKey: env.POCKETCODER_SECRET_KEY } : {}),
     ...(env.POCKETCODER_CLUSTER_LOCAL_ISSUERS === "true" ? { clusterLocalIssuers: true } : {}),
+  };
+}
+
+function driverSettings(env: Environment) {
+  const driverKind = enumEnv(env, "POCKETCODER_DRIVER", ["docker", "kubernetes", "e2b", "rivet"] as const, "docker");
+  return {
+    driverKind,
+    e2b: driverKind === "e2b" ? e2bConfig(env) : undefined,
+    rivet: driverKind === "rivet" ? rivetConfig(env) : undefined,
   };
 }
 
@@ -294,8 +301,7 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
   const listenPort = operator.listenPort;
   if (agent.listenPort === listenPort) throw new Error("Operator and agent listeners must use different ports");
   if (listenPort > 65_535) throw new Error("POCKETCODER_PORT must be at most 65535");
-  const driverKind = enumEnv(env, "POCKETCODER_DRIVER", ["docker", "kubernetes", "e2b"] as const, "docker");
-  const e2b = driverKind === "e2b" ? e2bConfig(env) : undefined;
+  const { driverKind, e2b, rivet } = driverSettings(env);
   const inputStorage = inputStorageConfig(env.POCKETCODER_INPUT_STORAGE);
   const warmPools = resolveWarmPools(env);
   const kubernetesNamespace = env.POCKETCODER_KUBERNETES_NAMESPACE ?? "default";
@@ -314,12 +320,14 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
     warmPools: warmPools.length,
   });
   const egressImage = env.POCKETCODER_EGRESS_IMAGE ?? null;
+  const workloadLimits = env.POCKETCODER_WORKLOAD_LIMITS;
   if (egressImage && !/@sha256:[0-9a-f]{64}$/.test(egressImage)) {
     throw new Error("POCKETCODER_EGRESS_IMAGE must be an immutable sha256 digest reference");
   }
   return {
     inputStorage,
     e2b,
+    rivet,
     kubernetesSharedStorage: shared,
     publicViews: publicViewConfig(env.POCKETCODER_PUBLIC_VIEWS),
     ...(env.POCKETCODER_PURGE_CONFIG ? { purgeConfigFile: env.POCKETCODER_PURGE_CONFIG } : {}),
@@ -357,7 +365,7 @@ export function loadConfig(env: Environment = process.env): ServerConfig {
         : `http://host.docker.internal:${agent.listenPort}`,
     ) as string,
     limits: resolveAdmissionLimits(env),
-    workloadLimits: deploymentWorkloadLimits(env.POCKETCODER_WORKLOAD_LIMITS),
+    workloadLimits: workloadLimits ? WorkloadLimitsSchema.parse(JSON.parse(workloadLimits)) : undefined,
     ...sessionConfig(env),
     schedulerIntervalMs: intEnv(env, "POCKETCODER_SCHEDULER_INTERVAL_MS", 1000),
     outboxIntervalMs: intEnv(env, "POCKETCODER_OUTBOX_INTERVAL_MS", 1000),

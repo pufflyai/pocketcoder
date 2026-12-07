@@ -1,5 +1,5 @@
-// Live check: a profile's warm period (idleSeconds) releases an idle chat's E2B VM. Another
-// owner then uses the freed capacity, and the first chat continues on new compute with its
+// Live check: a profile's warm period (idleSeconds) pauses an idle chat's E2B VM. Another
+// owner then uses the freed capacity, and the first chat continues in the same VM with its
 // history, files and attachment. It samples guest CPU and memory with one and five warm chats
 // and prints a timestamped mark at each step, so host samples taken on the workers can be
 // matched to it. See e2b-live-fixture.ts for the host it needs.
@@ -44,7 +44,10 @@ try {
     idleSeconds: IDLE_SECONDS,
     limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 5 },
   });
-  const controller = await live.startController(template.directory, { POCKETCODER_PRINCIPALS_FILE: principalsFile });
+  const controller = await live.startController(template.directory, {
+    POCKETCODER_PRINCIPALS_FILE: principalsFile,
+    POCKETCODER_MAX_ACTIVE_WORKSPACES: "1",
+  });
   const { api, consumer, completed, settled } = await live.managedClient(controller.baseUrl, keyFile);
   const vmIds = async () => (await live.vms()).map((vm) => vm.sandboxId);
   mark("no chats");
@@ -104,16 +107,19 @@ try {
   const fiveChats = await guestSample(vm as string);
   evidence.guest = { oneChat, fiveChats };
 
-  // Past the warm period the VM is released and every chat on it waits for new work.
-  await waitFor(() => live.gone(vm as string), (IDLE_SECONDS + 120) * 1000, "idle release");
-  const releasedAfterMs = Date.now() - lastActivity;
-  mark("released");
+  // A paused sandbox stops using a worker slot and remains available to resume.
+  await waitFor(async () => (await vmIds()).length === 0, (IDLE_SECONDS + 120) * 1000, "idle pause");
+  const observed = await Sandbox.getInfo(vm as string, live.connection);
+  assert.equal(observed.state, "paused", "the idle VM stays available in E2B");
+  const pausedAfterMs = Date.now() - lastActivity;
+  mark("paused");
   for (const sessionId of [id, ...others]) {
     const session = await api.sessions.get(sessionId);
     assert.deepEqual([session.state, session.reasonCode], ["suspended", "workspace_idle"], sessionId);
   }
-  assert.deepEqual(await vmIds(), [], "no VM runs after the release");
-  evidence.release = { vm, idleSeconds: IDLE_SECONDS, releasedAfterMs };
+  evidence.pause = { vm, idleSeconds: IDLE_SECONDS, pausedAfterMs };
+  await controller.restart();
+  assert.equal((await Sandbox.getInfo(vm as string, live.connection)).state, "paused");
   await Bun.sleep(QUIET_MS);
 
   // Another owner takes the freed capacity.
@@ -121,17 +127,21 @@ try {
   await completed(bob.sessionId, `Reply with exactly this diagnostic token: pocketcoder-doctor-${randomUUID()}`, "bob");
   const [bobVm] = await vmIds();
   assert.ok(bobVm && bobVm !== vm, "bob runs on new compute");
+  const wake = await consumer.ask("user", id, "Repeat the earlier diagnostic token.");
+  assert.equal((await api.sessions.get(id)).state, "suspended");
+  assert.deepEqual(await vmIds(), [bobVm], "resuming waits for the occupied launch slot");
   await consumer.close("user", bob.sessionId);
-  await waitFor(async () => (await vmIds()).length === 0, 180_000, "bob's VM cleanup");
+  await waitFor(() => live.gone(bobVm), 180_000, "bob's VM cleanup");
   evidence.otherOwner = { vm: bobVm };
   mark("other owner done");
 
-  // The first chat continues on new compute with the same ID, history, file and attachment.
-  const resumed = await timed(() => completed(id, "Repeat the earlier diagnostic token.", "resumed turn"));
+  // The first chat resumes in the same VM with its conversation and files.
+  const resumed = await timed(() => settled(id, wake.requestId, "resumed turn"));
+  assert.equal(resumed.result.outcome, "completed");
   assert.equal(resumed.result.finalResponse, token, "the resumed chat has its history");
   const [next] = await vmIds();
-  assert.ok(next && next !== vm && next !== bobVm, "the resumed chat runs on new compute");
-  assert.deepEqual(lines(await live.readFile(next, ledger)), [saved], "the resumed chat has its file");
+  assert.equal(next, vm, "the resumed chat runs in the original VM");
+  assert.deepEqual(lines(await live.readFile(vm as string, ledger)), [saved], "the resumed chat has its file");
   assert.equal((await api.files.get(id, brief.inputId)).state, "ready", "the attachment is kept");
   const again = await consumer.ask("user", id, `Append ${saved}-2 to ledger.txt after 1 seconds`, {
     attachments: [brief.inputId],
@@ -142,7 +152,7 @@ try {
   mark("resumed");
 
   for (const sessionId of [id, ...others]) await consumer.close("user", sessionId);
-  await waitFor(async () => (await vmIds()).length === 0, 180_000, "VM cleanup");
+  await waitFor(() => live.gone(vm as string), 180_000, "VM cleanup");
   console.log(JSON.stringify({ revision: await live.revision(), template: template.alias, ...evidence }, null, 2));
 } finally {
   await live.close();

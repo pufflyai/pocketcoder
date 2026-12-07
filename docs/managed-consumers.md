@@ -95,6 +95,24 @@ Merge feed changes by message/request ID. Clear the view when `reset` is true.
 A chat placed on fresh compute keeps its earlier context through the history
 seed. The consumer does not copy agent files or wait for the first workspace.
 
+## Runtime choice
+
+The operator picks the runtime per controller: lightweight Rivet actors or
+full-Linux E2B VMs. See [choose a runtime](templates.md#choose-a-runtime-rivet-or-e2b).
+The seven calls are the same on both. A key with `templates:read` sees the
+runtime in the catalog:
+
+```ts
+const [template] = await client.templates.list();
+// { kind: "rivet", unsupportedOperations: ["attachments", "previews", "terminals", "displays"] }
+console.log(template.provider);
+```
+
+A call that needs a missing operation, such as an upload to a Rivet session,
+throws `PocketCoderError` with `status` 409, `code` `"operation.unsupported"` and
+`details` `{ provider, operation }`. Do not retry it; hide the feature for that
+profile instead. See [unsupported operations](api.md#unsupported-operations).
+
 ## Attribute agent work
 
 The agent process sees `POCKETCODER_TURN_ID`. A tool can send it in a header such
@@ -108,5 +126,7 @@ only the public SDK. Consumers adopt this contract in their own rollout;
 PocketCoder does not change their business authorization or model spend controls.
 
 Run `bun --no-env-file examples/e2e/kubernetes-managed-sessions.ts` to qualify the managed API on an owned Kind cluster. It runs five parallel chats on one workspace, drains idle compute for another group, and checks close cleanup. The fixture deletes its own cluster and images after the run.
+
+Run `bun run example:e2e:rivet-managed-sessions --image <Rivet image@sha256:...>` to run one client, installed from the packed SDK and CLI, against a Rivet controller and an E2B controller. It covers a turn that writes and reads a file, reconnecting by session ID from new processes (CLI and SDK), sibling sessions with private histories, a retried request after a lost reply, canceling one chat while the other continues, another tenant's 404s, the provider inventory, and the `operation.unsupported` refusals on Rivet.
 
 Run `bun run example:e2e:e2b-managed-sessions --image <Rivet image@sha256:...>` to qualify the same contract on [self-hosted E2B](e2b-rivet.md) with the reference consumer. Set the E2B settings from `example:e2e:e2b-rivet` and set `POCKETCODER_E2B_HOST_IP` to an address the E2B VMs can reach. The check covers queueing before placement, a replayed acceptance, canceling one queued request, an old feed cursor, owner capacity, sibling and cross-owner placement, a generated file read after its VM is gone, and history and attachments that survive compute replacement.

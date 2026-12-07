@@ -52,6 +52,7 @@ export const ERROR_CODES = {
   "conversation.expired": 410,
   "conversation.deleted": 410,
   "operation.conflict": 409,
+  "operation.unsupported": 409,
   "source.not_allowed": 422,
   "source.invalid_revision": 422,
   "secret.unavailable": 503,

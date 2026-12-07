@@ -253,6 +253,7 @@ export {
   GitTemplateSourceSchema,
   type RecipeProvider,
 } from "./templates/git-recipe";
+export * from "./templates/provider-operations";
 export * from "./templates/runtime-credentials";
 export { sessionTemplate } from "./templates/session-template";
 export * from "./templates/template";
@@ -313,6 +314,7 @@ export { type ProviderArtifact, ProviderArtifactSchema, providerArtifact } from 
 export * from "./workspaces/service-control";
 export * from "./workspaces/workload-operation";
 export {
+  ACTIVE_WORKSPACE_STATES,
   ADMISSION_REASONS,
   type AdmissionDecision,
   type AdmissionReason,

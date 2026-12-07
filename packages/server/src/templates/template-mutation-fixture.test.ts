@@ -2,9 +2,10 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { issueMachineKey } from "@pstdio/pocketcoder-auth";
 import { ApiError } from "@pstdio/pocketcoder-contracts";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
-import { fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
+import { FakeDriver, fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
 import { type AppEnv, errorHandler, machineAuth, requestId } from "../http/middleware";
 import { createStructuredLogger } from "../observability/observability";
+import { workspaceProvider } from "../workspaces/provider-operations";
 import { registerCatalogRoutes } from "./catalog-routes";
 import type { GitRecipeOptions } from "./git-recipe";
 
@@ -39,7 +40,7 @@ export async function templateMutationFixture(
   app.use("*", requestId);
   app.onError(errorHandler(createStructuredLogger(() => {})));
   app.use("/v1/*", machineAuth(store, "template-test"));
-  registerCatalogRoutes({ app, store, egressImage, gitRecipes });
+  registerCatalogRoutes({ app, store, egressImage, gitRecipes, provider: workspaceProvider(new FakeDriver()) });
   const request = (path: string, init: RequestInit = {}) =>
     app.request(path, {
       ...init,

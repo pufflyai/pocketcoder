@@ -1,5 +1,3 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   type ConversationFact,
   type ConversationMessageInput,
@@ -24,6 +22,7 @@ import {
   WorkloadExecutionReferenceSchema,
 } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
+import type { ProducerJournal } from "./journal";
 import { type PublicationSelection, selectPublication } from "./publication";
 import { SessionRunError } from "./run-error";
 import { parseSessionRequest } from "./session-request";
@@ -49,6 +48,7 @@ interface Entry {
   snapshot: Snapshot;
   identity: ConversationRequestIdentity | null;
   keys: string[];
+  notificationFailed?: boolean;
 }
 
 // This is the physical producer journal. The controller remains the request owner.
@@ -56,15 +56,14 @@ interface Entry {
 export class SessionProducer {
   private readonly entries = new Map<string, Entry>();
   private readonly active = new Map<string, { abort: AbortController; done: Promise<void> }>();
+  private notifications = Promise.resolve();
   private accepting = true;
 
   constructor(
-    private readonly directory: string,
+    private readonly journal: ProducerJournal,
     private readonly runner: SessionRunner,
-    private readonly onMessage?: (message: ConversationMessageInput) => void,
-  ) {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-  }
+    private readonly onMessage?: (message: ConversationMessageInput) => void | boolean | Promise<void | boolean>,
+  ) {}
 
   async accept(raw: {
     acceptance: unknown;
@@ -79,12 +78,12 @@ export class SessionProducer {
   }) {
     const { acceptance, identity, execution, requestInputs, message } = parseSessionRequest(raw);
     const key = this.key(execution);
-    const existing = this.load(execution);
+    const existing = (await this.load(execution)) ?? this.entries.get(key);
     if (existing) {
       this.match(existing, acceptance.fingerprint);
       if (existing.identity && canonicalJson(existing.identity) !== canonicalJson(identity))
         throw new Error("Request identity conflict");
-      return structuredClone(existing.snapshot);
+      return this.reply(existing);
     }
     if (!this.accepting) throw new Error("Session producer is quiescing");
     // One runner owns a conversation at a time. Different conversations may run independently.
@@ -162,15 +161,18 @@ export class SessionProducer {
       }
     });
     this.active.set(key, { abort, done });
-    return structuredClone(entry.snapshot);
+    return this.reply(entry);
   }
 
   async lookup(execution: WorkloadExecutionReference) {
-    return structuredClone(this.load(execution)?.snapshot ?? { execution, phase: "absent" as const });
+    const entry = await this.load(execution);
+    if (!entry) return { execution, phase: "absent" as const };
+    return this.reply(entry);
   }
 
   async cancel(execution: WorkloadExecutionReference, fingerprint: string) {
-    let entry = this.load(execution);
+    const key = this.key(execution);
+    let entry = (await this.load(execution)) ?? this.entries.get(key);
     if (!entry) {
       entry = {
         identity: null,
@@ -183,63 +185,65 @@ export class SessionProducer {
           messages: [],
         },
       };
-      this.entries.set(this.key(execution), entry);
+      this.entries.set(key, entry);
       this.save(entry);
     }
     this.match(entry, fingerprint);
-    const active = this.active.get(this.key(execution));
+    const active = this.active.get(key);
     active?.abort.abort();
     await active?.done;
-    return structuredClone(entry.snapshot);
+    return this.reply(entry);
   }
 
   async ack(execution: WorkloadExecutionReference, fingerprint: string) {
-    const entry = this.require(execution, fingerprint);
+    const entry = await this.require(execution, fingerprint);
     if (!["terminal", "canceled"].includes(entry.snapshot.phase)) throw new Error("Execution is still running");
-    return structuredClone(entry.snapshot);
+    return this.reply(entry);
   }
 
   async quiesce() {
     this.accepting = false;
     await Promise.all([...this.active.values()].map(({ done }) => done));
+    await this.notifications.catch(() => {});
   }
 
   async shutdown() {
     this.accepting = false;
     for (const { abort } of this.active.values()) abort.abort();
-    await Promise.all([...this.active.values()].map(({ done }) => done));
+    await this.quiesce();
   }
 
   private key(execution: WorkloadExecutionReference) {
     return canonicalJson(WorkloadExecutionReferenceSchema.parse(execution));
   }
-  private path(execution: WorkloadExecutionReference) {
-    const key = digestOf(execution).slice(7);
-    return join(this.directory, `${key}.json`);
+  private name(execution: WorkloadExecutionReference) {
+    return digestOf(execution).slice(7);
+  }
+  // A reply waits until the journal holds everything it reports.
+  private async reply(entry: Entry) {
+    const snapshot = structuredClone(entry.snapshot);
+    await this.journal.settled();
+    return snapshot;
   }
   private save(entry: Entry) {
-    const path = this.path(entry.snapshot.execution);
-    writeFileSync(`${path}.tmp`, JSON.stringify(entry), { mode: 0o600 });
-    renameSync(`${path}.tmp`, path);
+    this.journal.write(this.name(entry.snapshot.execution), JSON.stringify(entry));
   }
-  private load(execution: WorkloadExecutionReference) {
+  private async load(execution: WorkloadExecutionReference) {
     const key = this.key(execution);
+    const raw = this.entries.has(key) ? undefined : await this.journal.read(this.name(execution));
+    // Another call may have loaded or created the entry while this one read the journal.
     const cached = this.entries.get(key);
     if (cached) return cached;
-    let raw: string;
-    try {
-      raw = readFileSync(this.path(execution), "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
-    }
+    if (raw === undefined) return;
     const saved = JSON.parse(raw) as Entry;
     const snapshot = ProducerObservationSchema.parse(saved.snapshot);
     if (snapshot.phase === "absent") throw new Error("Invalid journal entry");
-    const entry = {
+    const entry: Entry = {
       snapshot,
       identity: saved.identity ? ConversationRequestIdentitySchema.parse(saved.identity) : null,
       keys: saved.keys,
+      // After a restart, the lookup reply must carry any synthesized terminal along with its full transcript.
+      notificationFailed: true,
     };
     this.entries.set(key, entry);
     // Never rerun an accepted ID when the previous process died without a terminal fact.
@@ -249,8 +253,8 @@ export class SessionProducer {
   private match(entry: Entry, fingerprint: string) {
     if (entry.snapshot.fingerprint !== fingerprint) throw new Error("Request fingerprint conflict");
   }
-  private require(execution: WorkloadExecutionReference, fingerprint: string) {
-    const entry = this.load(execution);
+  private async require(execution: WorkloadExecutionReference, fingerprint: string) {
+    const entry = await this.load(execution);
     if (!entry) throw new Error("Execution not found");
     this.match(entry, fingerprint);
     return entry;
@@ -301,7 +305,20 @@ export class SessionProducer {
     if (added) entry.keys.push(key);
     messages[sequence] = message;
     this.save(entry);
-    this.onMessage?.(message);
+    // The control channel can commit a terminal fact as soon as it sees it.
+    // Publish in order once the producer can replay the same facts after a restart.
+    if (this.onMessage) {
+      this.notifications = this.notifications
+        .then(async () => {
+          // A terminal notification would commit an incomplete transcript after a delivery failure.
+          if (entry.notificationFailed) return;
+          await this.journal.settled();
+          if ((await this.onMessage?.(message)) === false) entry.notificationFailed = true;
+        })
+        .catch(() => {
+          entry.notificationFailed = true;
+        });
+    }
   }
   private finish(
     entry: Entry,

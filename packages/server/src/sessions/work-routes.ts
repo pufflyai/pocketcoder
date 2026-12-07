@@ -6,6 +6,7 @@ import { dispositionFilename } from "../attachments/attachments";
 import type { InputStorage, InputStorageOptions } from "../attachments/input-storage";
 import { MANAGED_ERROR_RESPONSES, managedBodyLimit } from "../http/managed-routes";
 import { type AppEnv, requireScope } from "../http/middleware";
+import type { WorkspaceProvider } from "../workspaces/provider-operations";
 
 const sessionParams = z.object({ sessionId: z.uuid() });
 const requestParams = sessionParams.extend({ requestId: z.uuid() });
@@ -17,7 +18,12 @@ const response = <T extends z.ZodType>(schema: T, description: string) => ({
 export function registerSessionWorkRoutes(
   app: OpenAPIHono<AppEnv>,
   store: Store,
-  options: { inputs?: InputStorage; storage?: InputStorageOptions; queue?: ManagedQueueLimits },
+  options: {
+    provider: WorkspaceProvider;
+    inputs?: InputStorage;
+    storage?: InputStorageOptions;
+    queue?: ManagedQueueLimits;
+  },
 ) {
   const base = "/v1/sessions/{sessionId}";
   app.use("/v1/sessions/:sessionId/requests", managedBodyLimit(1048576));
@@ -36,6 +42,7 @@ export function registerSessionWorkRoutes(
       responses: response(managed.RequestSchema, "Accepted or identically replayed request"),
     }),
     async (c) => {
+      if (c.req.valid("json").attachments.length) options.provider.require("attachments");
       const result = await store.managed.requests.accept(
         c.get("keyId"),
         c.req.valid("param").sessionId,
@@ -86,6 +93,7 @@ export function registerSessionWorkRoutes(
       responses: response(managed.InputObjectSchema, "Verified immutable input, or identical replay"),
     }),
     async (c) => {
+      options.provider.require("attachments");
       if (!options.inputs || !options.storage)
         throw new ApiError("attachment.unsupported", "Immutable input storage is not configured.");
       const { sessionId, inputId } = c.req.valid("param");

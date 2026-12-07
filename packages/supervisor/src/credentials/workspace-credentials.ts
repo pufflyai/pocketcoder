@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
-import { basename, dirname } from "node:path";
 import type { AgentFrame, ServerFrame, WorkspaceCredential } from "@pstdio/pocketcoder-contracts";
-import { openLeaseDirectory } from "./lease-directory";
+
+// Where lease files are written: a private folder for a VM supervisor, or the sandbox of a workspace
+// that runs inside another process. remove() keeps the order of earlier writes; close() waits for it.
+export interface LeaseFiles {
+  write(path: string, credential: string): Promise<void>;
+  remove(path: string): void | Promise<void>;
+  close(): Promise<void>;
+}
 
 type CredentialMessage = Pick<
   Extract<
@@ -17,7 +22,6 @@ type Installed = { value: WorkspaceCredential; renewAt: number; requestId: strin
 
 export class WorkspaceCredentials {
   private readonly files = new Map<string, Installed>();
-  private readonly directories = new Map<string, ReturnType<typeof openLeaseDirectory>>();
   private readonly confirmations = new Map<string, Confirmation>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pending = Promise.resolve();
@@ -31,6 +35,7 @@ export class WorkspaceCredentials {
       expired(): void;
       addSecret(credential: string): void;
     },
+    private readonly leaseFiles: LeaseFiles,
   ) {}
 
   get setupExpiresAt() {
@@ -40,8 +45,12 @@ export class WorkspaceCredentials {
     return expiry.length ? new Date(Math.min(...expiry)).toISOString() : null;
   }
 
-  install(values: WorkspaceCredential[]) {
+  install(values: WorkspaceCredential[], options: { reconcileSessions?: boolean } = {}) {
     return this.serialize(async () => {
+      if (options.reconcileSessions) {
+        const current = new Set(values.map((value) => value.path));
+        for (const [path, { value }] of this.files) if (value.session_id && !current.has(path)) await this.forget(path);
+      }
       for (const value of values) {
         const previous = this.files.get(value.path)?.value;
         await this.write(value);
@@ -90,10 +99,10 @@ export class WorkspaceCredentials {
 
   removeSession(sessionId: string) {
     return this.serialize(async () => {
-      this.drop(sessionId);
+      for (const [path, { value }] of this.files) if (value.session_id === sessionId) await this.forget(path);
       this.callbacks.send({ type: "credential_remove_ack", payload: { session_id: sessionId } });
       this.schedule();
-    });
+    }).catch(() => this.callbacks.expired());
   }
 
   completeSetup() {
@@ -101,7 +110,7 @@ export class WorkspaceCredentials {
       this.setupMemoryExpiry = null;
       for (const [path, { value }] of this.files) {
         if (value.purpose !== "setup-issuer") continue;
-        this.directories.get(dirname(path))?.remove(basename(path));
+        await this.leaseFiles.remove(path);
         this.files.delete(path);
       }
       this.schedule();
@@ -112,34 +121,30 @@ export class WorkspaceCredentials {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     await this.pending;
-    for (const path of this.files.keys()) this.directories.get(dirname(path))?.remove(basename(path));
-    for (const directory of this.directories.values()) directory.close();
-    this.directories.clear();
+    for (const path of this.files.keys()) await this.leaseFiles.remove(path);
+    await this.leaseFiles.close();
     this.files.clear();
     this.confirmations.clear();
   }
 
-  // Shared compute keeps running when one session ends or its lease expires; only its leases go.
-  private drop(sessionId: string) {
-    for (const [path, { value }] of [...this.files]) if (value.session_id === sessionId) this.forget(path);
-  }
-
   // An expired session lease goes alone; the session's other leases stay and the controller replaces it.
-  private dropExpiredSessions(now: number) {
-    for (const [path, { value }] of [...this.files])
-      if (value.session_id && Date.parse(value.expires_at) <= now) this.forget(path);
+  private expireSessions() {
+    return this.serialize(async () => {
+      const now = Date.now();
+      for (const [path, { value }] of this.files)
+        if (value.session_id && Date.parse(value.expires_at) <= now) await this.forget(path);
+      this.schedule();
+    });
   }
 
-  // Removes one lease file, and closes its folder once no lease of that folder is left.
-  private forget(path: string) {
-    const folder = dirname(path);
+  private async forget(path: string) {
     const lease = this.files.get(path)?.value;
-    this.directories.get(folder)?.remove(basename(path));
+    await this.leaseFiles.remove(path);
     this.files.delete(path);
-    if (lease) this.confirmations.delete(lease.lease_id);
-    if ([...this.files.keys()].some((other) => dirname(other) === folder)) return;
-    this.directories.get(folder)?.close();
-    this.directories.delete(folder);
+    if (lease)
+      for (const [previous, confirmation] of this.confirmations)
+        if (previous === lease.lease_id || confirmation.lease_id === lease.lease_id)
+          this.confirmations.delete(previous);
   }
 
   private serialize(work: () => Promise<void>) {
@@ -158,14 +163,7 @@ export class WorkspaceCredentials {
       .reduce((total, row) => total + Buffer.byteLength(row.value.credential), Buffer.byteLength(value.credential));
     if (expiresAt <= now || bytes > 524_288) throw new Error("Workspace credential cannot be installed.");
     this.callbacks.addSecret(value.credential);
-    const parent = dirname(value.path);
-    let directory = this.directories.get(parent);
-    if (!directory) {
-      await mkdir(parent, { recursive: true, mode: 0o700 });
-      directory = openLeaseDirectory(parent);
-      this.directories.set(parent, directory);
-    }
-    directory.write(basename(value.path), value.credential);
+    await this.leaseFiles.write(value.path, value.credential);
     this.files.set(value.path, { value, renewAt: now + (expiresAt - now) / 2, requestId: null, retryAt: now });
   }
 
@@ -181,7 +179,11 @@ export class WorkspaceCredentials {
       }
       next = Math.min(next, this.setupMemoryExpiry);
     }
-    this.dropExpiredSessions(now);
+    if ([...this.files.values()].some(({ value }) => value.session_id && Date.parse(value.expires_at) <= now)) {
+      // Recheck the expiry after any renewal already writing a replacement file.
+      void this.expireSessions().catch(() => this.callbacks.expired());
+      return;
+    }
     for (const row of this.files.values()) {
       const expiry = Date.parse(row.value.expires_at);
       if (expiry <= now) {

@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { envelopeWithFiles } from "./fixture.test";
+import { fileJournal } from "./journal";
 import { piRunner } from "./pi";
 import { seedPiSession } from "./pi-history";
 import { SessionProducer } from "./producer";
@@ -75,7 +76,10 @@ for await (const line of console) {
 }
 `,
   );
-  const producer = new SessionProducer(join(directory, "requests"), piRunner([process.execPath, fixture], sessions));
+  const producer = new SessionProducer(
+    fileJournal(join(directory, "requests")),
+    piRunner([process.execPath, fixture], sessions),
+  );
   try {
     await producer.accept({ ...input, inputDirectory: current });
     await producer.quiesce();
@@ -128,7 +132,10 @@ test.each([
   const script = join(directory, "rpc.ts");
   await Bun.write(path, original);
   await Bun.write(script, `await Bun.write(${JSON.stringify(marker)}, "spawned");`);
-  const producer = new SessionProducer(join(directory, "journal"), piRunner([process.execPath, script], directory));
+  const producer = new SessionProducer(
+    fileJournal(join(directory, "journal")),
+    piRunner([process.execPath, script], directory),
+  );
   try {
     await producer.accept({ ...input, inputDirectory: join(directory, "projection") });
     await producer.quiesce();
