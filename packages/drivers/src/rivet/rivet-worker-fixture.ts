@@ -11,7 +11,7 @@ export const RIVET_WORKER_IMAGE = `example.invalid/pocketcoder-rivet-worker@sha2
 // The worker runs every adapter in-process; the last word of the command picks its runner.
 const ECHO_COMMAND = ["bun", ARTIFACT, "session", "echo"];
 const PI_COMMAND = ["bun", ARTIFACT, "session", "pi"];
-const PI_ENVIRONMENT = ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE"];
+const PI_ENVIRONMENT = ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE", "PI_AGENT_INSTRUCTIONS"];
 // Each conversation has its own runner state, so sibling sessions can share one actor.
 const CAPABILITIES = [
   "unknown-outcome",

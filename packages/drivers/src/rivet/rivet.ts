@@ -27,6 +27,7 @@ function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
   if (spec.recipe?.provider.kind === "e2b") throw new Error("This Git recipe requires E2B.");
   if (workspace.sourceDescriptor || input.restore)
     throw new Error("Rivet requires a service template with fresh workspace storage.");
+  if (Object.keys(manifest.spec.services).length !== 1) throw new Error("Rivet requires one session service.");
   if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
   if (workspace.deadlineAt <= new Date()) throw new Error("Workspace deadline has passed.");
   return requireRivetTemplate(manifest, spec);
@@ -61,7 +62,7 @@ export class RivetDriver implements WorkspaceDriver {
     const actor = await this.engine
       .create(WORKSPACE_ACTOR, [workspace.id, workspace.templateDigest], {
         launch: input,
-        deadlineAt: workspace.deadlineAt.toISOString(),
+        ceilingAt: workspace.lifetime?.ceilingAt ?? workspace.deadlineAt.toISOString(),
         sandbox: agentSandboxSpec(manifest),
       })
       .catch((error) => {

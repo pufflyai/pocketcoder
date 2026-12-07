@@ -39,10 +39,12 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
   const journal = await sqliteJournal(db);
   const workspace = await openSandbox(sandbox, { loopbackPorts });
   let session: Awaited<ReturnType<typeof openSession>> | null = null;
+  let starting: Promise<void> | undefined;
   let exec: ExecSpec | null = null;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let reconnect: string | undefined;
   let stopped = false;
+  let stopping: Promise<void> | undefined;
   let finish!: (reason: EndReason) => void;
   const ended = new Promise<EndReason>((resolve) => {
     finish = resolve;
@@ -89,18 +91,33 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
     connection.setEpoch(frame.payload.epoch);
     try {
       await credentials.install(frame.payload.credentials);
+      if (stopped) return;
+      if (frame.payload.reconnect_credential) {
+        reconnect = frame.payload.reconnect_credential;
+        connection.setReconnectCredential(reconnect);
+      }
+      exec ??= frame.payload.exec;
+      const current = exec;
+      if (!session) {
+        starting ??= (async () => {
+          await installPackages();
+          if (stopped) return;
+          const opened = await openSession(current, { db, journal, workspace, send, sandbox });
+          if (stopped) {
+            await opened.producer.shutdown();
+            await opened.close();
+          } else {
+            session = opened;
+          }
+        })();
+        await starting;
+        if (stopped) return;
+      }
     } catch {
-      return stop("shutdown");
+      return stop("registration_failed");
     }
-    if (frame.payload.reconnect_credential) {
-      reconnect = frame.payload.reconnect_credential;
-      connection.setReconnectCredential(reconnect);
-    }
-    exec ??= frame.payload.exec;
-    if (!session && !(await installPackages())) return;
-    session ??= await openSession(exec, { db, journal, workspace, send, sandbox });
     heartbeat ??= setInterval(() => send("heartbeat", { child: "waiting" }), HEARTBEAT_MS);
-    reportReady(exec);
+    if (exec) reportReady(exec);
   }
 
   async function handle(message: string) {
@@ -136,12 +153,10 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
   async function installPackages() {
     try {
       await workspace.install();
-      return true;
     } catch (error) {
       const detail = (error instanceof Error ? error.message : String(error)).slice(0, 512);
       send("process_state", { phase: "exited", setup_step: "packages", detail });
-      await stop("shutdown");
-      return false;
+      throw error;
     }
   }
 
@@ -162,17 +177,25 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
     if (response?.status === 401) await stop("registration_failed");
   }
 
-  async function stop(reason: EndReason) {
-    if (stopped) return;
+  function stop(reason: EndReason) {
+    if (stopping) return stopping;
     stopped = true;
     clearInterval(heartbeat);
-    await session?.producer.shutdown();
-    await proxy.closeAll();
-    await credentials.stop();
-    await session?.close();
-    await workspace.dispose();
-    connection.close();
-    finish(reason);
+    stopping = (async () => {
+      try {
+        await starting?.catch(() => {});
+        await session?.producer.shutdown();
+      } finally {
+        await Promise.allSettled([proxy.closeAll(), credentials.stop(), session?.close()]);
+        try {
+          await workspace.dispose();
+        } finally {
+          connection.close();
+          finish(reason);
+        }
+      }
+    })();
+    return stopping;
   }
 
   connection.connect();

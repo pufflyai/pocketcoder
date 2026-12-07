@@ -86,7 +86,10 @@ export async function openPiRunner(
     const cwd = `${WORKSPACE_ROOT}/${id}`;
     const restored = await prepareFolder(cwd, run.restore, run.signal);
     const conversation = await harness.createConversation(
-      { ownership: { kind: "ownerless" }, agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd } },
+      {
+        ownership: { kind: "ownerless" },
+        agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd, instructions: gateway.instructions },
+      },
       context,
     );
     const priorMessages = restored ? run.restorePriorMessages : run.priorMessages;
@@ -106,7 +109,7 @@ export async function openPiRunner(
     shells.set(conversation.id, withShellEnv(workspace.sandbox, sessionShellEnv(shellEnv, id)));
     if (run.target) attached.set(conversation.id, remoteSandbox(run.target));
     else attached.delete(conversation.id);
-    const abort = () => void conversation.abort(context);
+    const abort = () => void conversation.abort(context).catch(() => {});
     run.signal.addEventListener("abort", abort, { once: true });
     try {
       run.signal.throwIfAborted();
