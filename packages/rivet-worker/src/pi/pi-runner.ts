@@ -84,7 +84,7 @@ export async function openPiRunner(db: SqliteDatabase, workspace: WorkspaceSandb
     const id = run.identity.conversation_id;
     models.setProvider(sessionProvider(gateway, id, (path) => workspace.sandbox.readFile(path)));
     const conversation = await conversationOf(id, run);
-    const abort = () => void conversation.abort(context);
+    const abort = () => void conversation.abort(context).catch(() => {});
     run.signal.addEventListener("abort", abort, { once: true });
     try {
       run.signal.throwIfAborted();

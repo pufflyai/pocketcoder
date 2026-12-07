@@ -55,6 +55,7 @@ interface Entry {
 export class SessionProducer {
   private readonly entries = new Map<string, Entry>();
   private readonly active = new Map<string, { abort: AbortController; done: Promise<void> }>();
+  private notifications = Promise.resolve();
   private accepting = true;
 
   constructor(
@@ -76,7 +77,7 @@ export class SessionProducer {
   }) {
     const { acceptance, identity, execution, requestInputs, message } = parseSessionRequest(raw);
     const key = this.key(execution);
-    const existing = await this.load(execution);
+    const existing = (await this.load(execution)) ?? this.entries.get(key);
     if (existing) {
       this.match(existing, acceptance.fingerprint);
       if (existing.identity && canonicalJson(existing.identity) !== canonicalJson(identity))
@@ -169,7 +170,8 @@ export class SessionProducer {
   }
 
   async cancel(execution: WorkloadExecutionReference, fingerprint: string) {
-    let entry = await this.load(execution);
+    const key = this.key(execution);
+    let entry = (await this.load(execution)) ?? this.entries.get(key);
     if (!entry) {
       entry = {
         identity: null,
@@ -182,11 +184,11 @@ export class SessionProducer {
           messages: [],
         },
       };
-      this.entries.set(this.key(execution), entry);
+      this.entries.set(key, entry);
       this.save(entry);
     }
     this.match(entry, fingerprint);
-    const active = this.active.get(this.key(execution));
+    const active = this.active.get(key);
     active?.abort.abort();
     await active?.done;
     return this.reply(entry);
@@ -201,12 +203,13 @@ export class SessionProducer {
   async quiesce() {
     this.accepting = false;
     await Promise.all([...this.active.values()].map(({ done }) => done));
+    await this.notifications.catch(() => {});
   }
 
   async shutdown() {
     this.accepting = false;
     for (const { abort } of this.active.values()) abort.abort();
-    await Promise.all([...this.active.values()].map(({ done }) => done));
+    await this.quiesce();
   }
 
   private key(execution: WorkloadExecutionReference) {
@@ -299,7 +302,12 @@ export class SessionProducer {
     if (added) entry.keys.push(key);
     messages[sequence] = message;
     this.save(entry);
-    this.onMessage?.(message);
+    // The control channel can commit a terminal fact as soon as it sees it.
+    // Publish in order once the producer can replay the same facts after a restart.
+    if (this.onMessage) {
+      this.notifications = this.notifications.then(() => this.journal.settled()).then(() => this.onMessage?.(message));
+      void this.notifications.catch(() => {});
+    }
   }
   private finish(
     entry: Entry,

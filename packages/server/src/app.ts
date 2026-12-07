@@ -341,7 +341,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     upgradeWebSocket(terminalWsEvents(terminalDeps)),
   );
 
-  registerRelayRoutes(app, { store, hub, service, inputs });
+  registerRelayRoutes(app, { store, hub, service, inputs, provider });
   return {
     sessionRecovery: composeSessionRecovery(store, service, log, sessionCredentials({ store, hub, workspaceLeases })),
     sessionPurge: createSessionPurge({ store, persistence, purgeInputs: storedInputPurge(store, inputs), log }),
