@@ -5,6 +5,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Store, WorkspaceDriver } from "@pstdio/pocketcoder-runtime-core";
 import type { Hono } from "hono";
 import type { AppEnv } from "../http/middleware";
+import { type Maintenance, maintenanceGate } from "../maintenance/maintenance";
 import type { WorkspaceService } from "../workspaces/service";
 import { attachLeases } from "./attach-leases";
 import { registerAttachLeaseRoutes, registerAttachRoute } from "./attach-routes";
@@ -18,6 +19,7 @@ export function composeAttach(
     driver: Pick<WorkspaceDriver, "workspaceTools">;
     attachTargets?: Record<string, string>;
     eventSigningKey?: string;
+    maintenance?: Maintenance;
     workspaceServerUrl: string;
   },
   service: WorkspaceService,
@@ -33,7 +35,10 @@ export function composeAttach(
   return {
     targets,
     // Authenticated by an attach lease, not a machine key, so registered before machine authentication.
-    registerHolder: (app: OpenAPIHono<AppEnv>) => registerAttachRoute(app, leases, deps.driver),
+    registerHolder(app: OpenAPIHono<AppEnv>) {
+      if (deps.maintenance) app.use("/v1/attach", maintenanceGate(deps.maintenance));
+      registerAttachRoute(app, leases, deps.driver);
+    },
     register(app: OpenAPIHono<AppEnv>) {
       registerAttachLeaseRoutes(app, leases, service);
       registerSessionTargetRoutes(app, deps.store, targets, Object.keys(controllers).length > 0);

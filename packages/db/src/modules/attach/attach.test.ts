@@ -37,6 +37,7 @@ test("a session has one target, and attaching again returns the one it replaced"
     const at = new Date();
     const sessionId = randomUUID();
     const target = {
+      bindingId: randomUUID(),
       principalId: f.principal.id,
       sessionId,
       controller: "dev",
@@ -49,7 +50,13 @@ test("a session has one target, and attaching again returns the one it replaced"
       attachedAt: at,
     };
     expect(await f.store.sessionTargets.put(target)).toBeNull();
-    const replacement = { ...target, leaseId: randomUUID(), lease: "pal_second", incarnationId: "generation-2" };
+    const replacement = {
+      ...target,
+      bindingId: randomUUID(),
+      leaseId: randomUUID(),
+      lease: "pal_second",
+      incarnationId: "generation-2",
+    };
     expect(await f.store.sessionTargets.put(replacement)).toEqual(target);
     expect(await f.store.sessionTargets.get(f.principal.id, sessionId)).toEqual(replacement);
     // A producer call reaches the target only while the session is open and on a workspace.

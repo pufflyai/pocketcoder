@@ -1,7 +1,7 @@
 // The agent controller's side of an attachment: which workspace on another controller a managed
 // session's tools work in. This controller keeps the lease and forwards the producer's tool calls
 // with it. The producer only gets a grant that is good for its session's turn on its workspace.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   ApiError,
   type AttachOperation,
@@ -20,7 +20,14 @@ const GRANT_MS = 60 * 60_000;
 const GRANT_DOMAIN = "pocketcoder-session-target-v1\0";
 const CALL_MS = 11 * 60_000;
 
-type Claims = { principalId: string; sessionId: string; workspaceId: string; exp: number };
+type Claims = {
+  principalId: string;
+  sessionId: string;
+  workspaceId: string;
+  leaseId: string;
+  bindingId: string;
+  exp: number;
+};
 
 export type SessionTargets = ReturnType<typeof sessionTargets>;
 
@@ -102,6 +109,7 @@ export function sessionTargets(deps: {
       if (described.workspaceId !== workspaceId)
         throw new ApiError("validation.invalid", "The lease belongs to another workspace.");
       const target = {
+        bindingId: randomUUID(),
         principalId,
         sessionId,
         controller,
@@ -134,7 +142,14 @@ export function sessionTargets(deps: {
       const principalId = record.acceptance.callerPrincipalId;
       const target = sessionId && (await deps.store.sessionTargets.get(principalId, sessionId));
       if (!sessionId || !target) return undefined;
-      const claims: Claims = { principalId, sessionId, workspaceId: workspace.id, exp: now().getTime() + GRANT_MS };
+      const claims: Claims = {
+        principalId,
+        sessionId,
+        workspaceId: workspace.id,
+        leaseId: target.leaseId,
+        bindingId: target.bindingId,
+        exp: now().getTime() + GRANT_MS,
+      };
       const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
       return {
         url: `${deps.agentUrl.replace(/\/$/, "")}/v1/agent/targets/${sessionId}`,
@@ -154,6 +169,9 @@ export function sessionTargets(deps: {
         throw new ApiError("target.detached", "The session has no target workspace. Attach it to one first.");
       if (current.workspaceId !== claims.workspaceId)
         throw new ApiError("auth.invalid_key", "The session runs on other compute now.");
+      // A replacement attachment needs its own grant even when it uses the same lease.
+      if (current.target.bindingId !== claims.bindingId || current.target.leaseId !== claims.leaseId)
+        throw new ApiError("auth.invalid_key", "The session attachment has changed.");
       return call(current.target, operation);
     },
   };

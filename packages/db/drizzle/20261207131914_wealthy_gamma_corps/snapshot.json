@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "5b1a20ed-ef24-4eec-8797-e992229cca4f",
+  "id": "270249b3-ba31-4e96-9f46-257e6daa6ec8",
   "prevIds": [
-    "5af8beb5-78b8-4451-8ac1-cae9d486cd06"
+    "e44a8acd-ab2f-4a59-b786-a3c1cb0e3eb6"
   ],
   "ddl": [
     {
@@ -2438,6 +2438,19 @@
       "entityType": "columns",
       "schema": "public",
       "table": "managed_recovery_points"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "binding_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "managed_session_targets"
     },
     {
       "type": "uuid",
@@ -8736,14 +8749,14 @@
       "table": "workspace_operations"
     },
     {
-      "value": "\"from_state\" IS NULL OR \"from_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
+      "value": "\"from_state\" IS NULL OR \"from_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
       "name": "workspace_state_history_from_check",
       "entityType": "checks",
       "schema": "public",
       "table": "workspace_state_history"
     },
     {
-      "value": "\"to_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
+      "value": "\"to_state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
       "name": "workspace_state_history_to_check",
       "entityType": "checks",
       "schema": "public",
@@ -8771,7 +8784,7 @@
       "table": "workspace_terminal_sessions"
     },
     {
-      "value": "\"state\" IN ('queued', 'provisioning', 'connected', 'ready', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
+      "value": "\"state\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
       "name": "workspaces_state_check",
       "entityType": "checks",
       "schema": "public",
@@ -8799,7 +8812,7 @@
       "table": "workspaces"
     },
     {
-      "value": "\"terminal_intent\" IS NULL OR \"terminal_intent\" IN ('queued', 'provisioning', 'connected', 'ready', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
+      "value": "\"terminal_intent\" IS NULL OR \"terminal_intent\" IN ('queued', 'provisioning', 'connected', 'ready', 'pausing', 'paused', 'resuming', 'preserving', 'terminating', 'succeeded', 'failed', 'canceled', 'expired', 'preserved')",
       "name": "workspaces_terminal_intent_check",
       "entityType": "checks",
       "schema": "public",

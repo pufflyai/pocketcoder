@@ -30,6 +30,7 @@ export function createAttachTables(
   const managedSessionTargets = table(
     "managed_session_targets",
     {
+      bindingId: uuid("binding_id").notNull(),
       principalId: uuid("principal_id")
         .notNull()
         .references(() => principals.id),
