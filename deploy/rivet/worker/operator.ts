@@ -23,6 +23,8 @@ const gateway = { resource: "actor_gateway", target: "any", operations: ["create
 const grants = {
   "rivet-worker-token": [
     { resource: "node", target: "any", operations: crud },
+    // RivetKit reads and registers its pool settings before reporting ready.
+    { resource: "pool", target: "any", operations: ["read", "update"] },
     { resource: "actor", target: "any", operations: crud },
     gateway,
   ],

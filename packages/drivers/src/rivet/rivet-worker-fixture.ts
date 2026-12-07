@@ -223,7 +223,7 @@ export async function startRivetWorker(
   const digest = packaged?.digest ?? (await installSourceDescriptor(root));
   const tokenFile = join(root, "token");
   const port = packaged ? healthPort() : undefined;
-  await writeFile(tokenFile, await engine.workerToken(undefined, { managePool: !packaged }), { mode: 0o600 });
+  await writeFile(tokenFile, await engine.workerToken(), { mode: 0o600 });
   const container = basename(root);
   const imageRef = packaged?.reference ?? RIVET_WORKER_IMAGE;
   const workerEnv = {

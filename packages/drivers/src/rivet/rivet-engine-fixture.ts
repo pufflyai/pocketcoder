@@ -97,10 +97,10 @@ export async function startRivetEngine() {
     pool: "default",
     // Client and worker tokens like the ones PC-222's operator issues to the controller and workers.
     clientToken: (seconds = 600) => token(seconds, []),
-    workerToken: (seconds = 600, { managePool = true } = {}) =>
+    workerToken: (seconds = 600) =>
       token(seconds, [
         { resource: "node", target: "any", operations: ["create", "read", "update", "delete", "list"] },
-        ...(managePool ? [{ resource: "pool", target: "any", operations: ["read", "update"] }] : []),
+        { resource: "pool", target: "any", operations: ["read", "update"] },
       ]),
     async close() {
       await docker(["rm", "--force", name]).catch(() => {});
