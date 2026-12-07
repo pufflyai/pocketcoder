@@ -190,13 +190,26 @@ async function managedAdmission(
   sending = false,
 ) {
   if (record.acceptance.execution.owner === "process") return true;
-  const rows = await tx.select().from(context.tables.conversationRequests);
-  const row = rows.find(
-    (row) =>
-      row.managed &&
-      row.identity.turn_id === record.acceptance.execution.requestId &&
-      row.principalId === record.acceptance.callerPrincipalId,
+  const requests = context.tables.conversationRequests;
+  const scope = and(
+    eq(requests.principalId, record.acceptance.callerPrincipalId),
+    eq(sql<string>`${requests.identity}->>'turn_id'`, record.acceptance.execution.requestId),
+    isNotNull(requests.managed),
   );
+  const identity = record.conversationIdentity;
+  const query = () => tx.select({ managed: requests.managed, conversationId: requests.conversationId }).from(requests);
+  const [exact] = identity
+    ? await query()
+        .where(
+          and(
+            scope,
+            eq(requests.conversationId, identity.conversation_id),
+            eq(requests.requestId, identity.request_id),
+          ),
+        )
+        .limit(1)
+    : [];
+  const row = exact ?? (await query().where(scope).limit(1))[0];
   if (!row?.managed) return true;
   if (record.producerSendClaimedAt && !sending) return true;
   let reason: string | null = null;

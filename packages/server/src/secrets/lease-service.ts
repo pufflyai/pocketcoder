@@ -38,6 +38,19 @@ function competingRenewal(row: WorkspaceLeaseRow, previous: WorkspaceLeaseRow) {
   );
 }
 
+function matchesRenewal(workspaceId: string, previous: WorkspaceLeaseRow, installed: WorkspaceLeaseRow) {
+  return (
+    previous.id !== installed.id &&
+    previous.workspaceId === workspaceId &&
+    installed.workspaceId === workspaceId &&
+    previous.secretName === installed.secretName &&
+    previous.purpose === installed.purpose &&
+    previous.managedAuthority?.sessionId === installed.managedAuthority?.sessionId &&
+    previous.managedAuthority?.generation === installed.managedAuthority?.generation &&
+    previous.managedAuthority?.slot === installed.managedAuthority?.slot
+  );
+}
+
 // Managed readiness can rely on the previous expiry until the replacement is confirmed.
 function preservesManagedExpiry(previous: WorkspaceLeaseRow, replacement: WorkspaceLeaseRow) {
   const previousExpiry = previous.issuerExpiresAt ?? previous.requestExpiresAt;
@@ -232,18 +245,14 @@ export function createWorkspaceLeaseService({
     async completeRenewal(workspaceId: string, previousLeaseId: string, leaseId: string) {
       const previous = await store.getWorkspaceLease(previousLeaseId),
         installed = await store.getWorkspaceLease(leaseId);
-      if (
-        !previous ||
-        !installed ||
-        previous.id === installed.id ||
-        installed.workspaceId !== workspaceId ||
-        previous.workspaceId !== workspaceId ||
-        installed.state !== "delivered" ||
-        previous.secretName !== installed.secretName
-      )
-        throw unavailable();
+      if (!previous || !installed || !matchesRenewal(workspaceId, previous, installed)) throw unavailable();
+      // The supervisor can discard a confirmation for a lease that has already been replaced.
+      if (["superseded", "expired", "revoked"].includes(installed.state)) return false;
+      if (installed.state !== "delivered") throw unavailable();
       // The resource lets the old credential expire. No per-credential revoke is needed.
-      await store.supersedeWorkspaceLease(previous.id, now());
+      if (!["superseded", "expired", "revoked"].includes(previous.state))
+        await store.supersedeWorkspaceLease(previous.id, now());
+      return true;
     },
     async completeSetup(workspaceId: string) {
       await revokeAll(
