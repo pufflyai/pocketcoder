@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ErrorEnvelopeSchema } from "@pstdio/pocketcoder-contracts";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { openDeviceSessions } from "./device-sessions";
 import { createEnrollment } from "./enrollment";
@@ -133,8 +134,8 @@ test("machine and developer bindings cannot share a controller principal", () =>
       tenants: [tenant],
       machines: [
         {
-          controller: tenant.controller,
-          principalId,
+          controller: "https://tenant-a-alias.gateway.example.com",
+          principalId: principalId.toUpperCase(),
           templates: tenant.templates,
           issuerKey: tenant.issuerKey,
           tokenDigest: "a".repeat(64),
@@ -143,6 +144,19 @@ test("machine and developer bindings cannot share a controller principal", () =>
       ],
     }),
   ).toThrow("dedicated controller principal");
+});
+
+test("a missing or revoked workspace session tells the developer how to sign in again", async () => {
+  const enrollment = createEnrollment(
+    parseSettings({ issuer, clientId, publicOrigin: "https://gateway.example.com", tenants: [tenant] }),
+    { sessions: openDeviceSessions(":memory:") },
+  );
+  const response = await enrollment(new Request("https://gateway.example.com/v1/workspaces"));
+  expect(response.status).toBe(401);
+  expect(ErrorEnvelopeSchema.parse(await response.json()).error).toMatchObject({
+    code: "auth.invalid_key",
+    message: expect.stringContaining("pcd auth login"),
+  });
 });
 
 test("the gateway reloads a rotated controller issuer key without restarting", async () => {

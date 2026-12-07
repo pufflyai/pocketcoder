@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { ERROR_CODES, type ErrorCode, ErrorEnvelopeSchema, errorEnvelope } from "@pstdio/pocketcoder-contracts";
 import type { Connection } from "./settings";
 
 const workspace = "/v1/workspaces";
@@ -42,6 +44,14 @@ export function workspaceJson(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+export function workspaceError(code: ErrorCode, message: string, status: number = ERROR_CODES[code]) {
+  return workspaceJson(errorEnvelope(code, message, randomUUID()), status);
+}
+
+function controllerUnavailable() {
+  return workspaceError("relay.upstream_error", "The gateway could not reach the workspace controller.");
+}
+
 async function responseJson(response: Response) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Missing controller response body.");
@@ -80,7 +90,9 @@ export async function forwardWorkspaceRequest(
     let body: ArrayBuffer | undefined;
     if (request.method === "POST" && request.body) {
       body = await request.arrayBuffer();
-      if (body.byteLength > workspaceRequestLimit) return workspaceJson({ error: "request_too_large" }, 413);
+      if (body.byteLength > workspaceRequestLimit) {
+        return workspaceError("request.body_too_large", "The workspace request exceeds the gateway limit.");
+      }
       headers.set("Content-Type", "application/json");
     }
 
@@ -97,16 +109,19 @@ export async function forwardWorkspaceRequest(
     if (response.status === 204) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     if (response.status < 200 || (response.status >= 300 && response.status < 400)) {
       await response.body?.cancel();
-      return workspaceJson({ error: "controller_unavailable" }, 502);
+      return controllerUnavailable();
     }
     if (response.status >= 400 && !response.headers.get("content-type")?.includes("application/json")) {
       await response.body?.cancel();
-      return workspaceJson({ error: "controller_error" }, response.status);
+      return workspaceError("relay.upstream_error", "The workspace controller rejected the request.", response.status);
     }
     const result = await responseJson(response);
-    if (JSON.stringify(result).includes(key.token)) return workspaceJson({ error: "controller_unavailable" }, 502);
+    if (JSON.stringify(result).includes(key.token)) return controllerUnavailable();
+    if (response.status >= 400 && !ErrorEnvelopeSchema.safeParse(result).success) {
+      return workspaceError("relay.upstream_error", "The workspace controller rejected the request.", response.status);
+    }
     return workspaceJson(result, response.status);
   } catch {
-    return workspaceJson({ error: "controller_unavailable" }, 502);
+    return controllerUnavailable();
   }
 }

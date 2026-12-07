@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { WorkspaceCreateRequestSchema } from "@pstdio/pocketcoder-contracts";
 import { forwardWorkspaceRequest } from "./workspace-gateway";
 
 const workspace = "1557ee8f-2190-4b6f-9277-b3461c521966";
@@ -9,7 +10,12 @@ const key = {
 };
 
 test("a launch request can carry the full default input budget", async () => {
-  const launch = { template: { name: "example" }, launch_input: "a".repeat(65_532) };
+  const launch = WorkspaceCreateRequestSchema.parse({
+    external_id: "input-budget",
+    template: { name: "example" },
+    launch_input: { blob: "a".repeat(65_525) },
+  });
+  expect(Buffer.byteLength(JSON.stringify(launch.launch_input))).toBe(65_536);
   const result = await forwardWorkspaceRequest(
     new Request("https://gateway.example.com/v1/workspaces", {
       method: "POST",
@@ -27,9 +33,10 @@ test("a launch request can carry the full default input budget", async () => {
 test("a workspace change poll can outlive an ordinary controller request", async () => {
   const started = Date.now();
   const result = await forwardWorkspaceRequest(
-    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/changes?wait_ms=30000`),
+    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/changes?after=0&wait=30`),
     key,
-    async (_url, init) => {
+    async (url, init) => {
+      expect(new URL(url).searchParams.get("wait")).toBe("30");
       await Bun.sleep(8250);
       init.signal?.throwIfAborted();
       return Response.json({ state: "ready" });

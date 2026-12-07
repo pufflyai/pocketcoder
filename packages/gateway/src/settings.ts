@@ -21,7 +21,7 @@ export const controllerKey = z.string().regex(/^pkt_[A-Za-z0-9_-]+$/);
 const grant = z
   .strictObject({
     controller: controllerOrigin,
-    principalId: z.uuid(),
+    principalId: z.uuid().transform((value) => value.toLowerCase()),
     templates: z
       .array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/))
       .min(1)
@@ -85,7 +85,7 @@ export function parseSettings(input: unknown) {
     throw new Error("An identity may have only one account binding.");
   }
   if (machineBindings.size !== machines.length) throw new Error("A machine token may have only one account binding.");
-  const principals = [...tenants, ...machines].map((entry) => JSON.stringify([entry.controller, entry.principalId]));
+  const principals = [...tenants, ...machines].map((entry) => entry.principalId);
   if (new Set(principals).size !== principals.length) {
     throw new Error("Each gateway identity needs a dedicated controller principal.");
   }

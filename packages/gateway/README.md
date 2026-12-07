@@ -26,6 +26,8 @@ Register a desktop OpenID Connect client that supports a loopback redirect and P
 
 A developer grant accepts a configured OpenID subject, verified email address, or both. When both are present the identity must satisfy both. The issuer key needs `keys:write` and authority over the target principal and granted templates. Give it enough remaining validity to issue one-hour keys. Store it outside workspace pods and rotate it before it expires. For automatic rotation, set `issuerKeyFile` instead of `issuerKey` and mount the rotated token at that absolute path. The gateway reads the file each time it issues a controller key. In Kubernetes, mount the Secret as a volume so the mounted file receives rotation updates.
 
+Use a unique controller principal ID for each developer and machine identity configured on a gateway. Give managed principals distinct names across controllers because the controller derives their IDs from those names.
+
 For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
 
 For Kubernetes, use `deploy/kubernetes/gateway` as a base. Pin the gateway image digest in your overlay and create `pocketcoder-gateway-config` with a `config.json` entry. Point your ingress at the gateway Service on port 8080. Keep one replica for the SQLite session database.

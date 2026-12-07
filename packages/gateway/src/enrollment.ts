@@ -5,7 +5,12 @@ import { z } from "zod";
 import { type DeviceSessions, sessionDigest } from "./device-sessions";
 import { verifyIdentity } from "./oidc";
 import { type Connection, connection, controllerKey, type EnrollmentSettings, type Grant } from "./settings";
-import { forwardWorkspaceRequest, isWorkspaceRequest, workspaceJson as json } from "./workspace-gateway";
+import {
+  forwardWorkspaceRequest,
+  isWorkspaceRequest,
+  workspaceJson as json,
+  workspaceError,
+} from "./workspace-gateway";
 
 const keyResult = z.object({
   token: z.string().nullable(),
@@ -16,6 +21,17 @@ const deviceLifetimeSeconds = 60 * 60;
 type Binding = NonNullable<ReturnType<EnrollmentSettings["bindings"]["get"]>>;
 type Issuance = { key: Connection } | { error: "sign_in_again" | "controller_unavailable"; status: 409 | 502 };
 type Access = Issuance | { error: "sign_in_again" | "invalid_machine_token"; status: 401 };
+
+function workspaceAccessError(error: Extract<Access, { error: string }>["error"]) {
+  switch (error) {
+    case "sign_in_again":
+      return workspaceError("auth.invalid_key", "Sign in again with pcd auth login to continue.");
+    case "invalid_machine_token":
+      return workspaceError("auth.invalid_key", "The machine token is invalid or expired.");
+    case "controller_unavailable":
+      return workspaceError("relay.upstream_error", "The gateway could not obtain a controller key.");
+  }
+}
 
 export function createEnrollment(
   settings: EnrollmentSettings,
@@ -151,7 +167,7 @@ export function createEnrollment(
     await response.body?.cancel();
     if (cachedKeys.get(digest) === current) cachedKeys.delete(digest);
     const fresh = await authorise();
-    if ("error" in fresh) return json({ error: fresh.error }, fresh.status);
+    if ("error" in fresh) return workspaceAccessError(fresh.error);
     return forwardWorkspaceRequest(retry, fresh.key, requestController);
   }
 
@@ -169,7 +185,7 @@ export function createEnrollment(
   async function forwardMachine(request: Request, credential: string) {
     const digest = sessionDigest(credential);
     const access = await machineAccess(digest);
-    if ("error" in access) return json({ error: access.error }, access.status);
+    if ("error" in access) return workspaceAccessError(access.error);
     return forwardAuthorized(request, digest, access.key, () => machineAccess(digest));
   }
 
@@ -178,7 +194,9 @@ export function createEnrollment(
     credential: string | undefined,
     action: "workspace" | "refresh" | "logout",
   ) {
-    if (!credential || !/^pds_[A-Za-z0-9_-]{43}$/.test(credential)) return json({ error: "sign_in_again" }, 401);
+    if (!credential || !/^pds_[A-Za-z0-9_-]{43}$/.test(credential)) {
+      return action === "workspace" ? workspaceAccessError("sign_in_again") : json({ error: "sign_in_again" }, 401);
+    }
     const digest = sessionDigest(credential);
     if (action === "logout") {
       sessions.revoke(digest);
@@ -186,7 +204,9 @@ export function createEnrollment(
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
     const result = await refresh(digest, action === "refresh");
-    if ("error" in result) return json({ error: result.error }, result.status);
+    if ("error" in result) {
+      return action === "workspace" ? workspaceAccessError(result.error) : json({ error: result.error }, result.status);
+    }
     if (action === "workspace") return forwardAuthorized(request, digest, result.key, () => refresh(digest));
     return json(result.key);
   }
@@ -245,7 +265,8 @@ export function createEnrollment(
         if (settings.publicOrigin) return json({ error: "not_found" }, 404);
         return deviceRequest(request, credential, "refresh");
     }
-    if (!isWorkspaceRequest(request.method, pathname)) return json({ error: "not_found" }, 404);
+    if (!isWorkspaceRequest(request.method, pathname))
+      return workspaceError("request.not_found", "Unknown gateway route.");
     if (credential && /^pdm_[A-Za-z0-9_-]{43}$/.test(credential)) return forwardMachine(request, credential);
     return deviceRequest(request, credential, "workspace");
   };

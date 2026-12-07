@@ -28,6 +28,7 @@ const settings = parseSettings({
       ...tenant,
       subject: "account-holder-b",
       controller: "https://tenant-b.gateway.example.com",
+      principalId: "0aa2d9c8-65e3-4f4e-a203-ecf3b39f89cd",
       templates: ["other-codex"],
       issuerKey: "pkt_test-fixture-b",
     },
@@ -164,7 +165,7 @@ test("a device renews its workspace key without another sign-in and can revoke i
 });
 
 test("device sessions survive a restart and stop renewing after an account is removed", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "cloud-workspaces-enrollment-"));
+  const directory = mkdtempSync(join(tmpdir(), "gateway-enrollment-"));
   const file = join(directory, "sessions.sqlite");
   let sessions = openDeviceSessions(file);
   const hits: string[] = [];
