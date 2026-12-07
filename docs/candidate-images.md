@@ -127,7 +127,7 @@ gh workflow run images.yml --ref feature/pc-105-scanned-candidate-images
 
 The publication job needs the repository gates and both native image jobs to
 pass. Only that job can write packages. Before its first registry write, it
-checks the complete twelve-image set and the checksums and identities of all
+checks the complete fourteen-image set and the checksums and identities of all
 scan, SBOM, scanner, archive and smoke evidence.
 
 It writes only `candidate-<full-source-commit>-<architecture>` and

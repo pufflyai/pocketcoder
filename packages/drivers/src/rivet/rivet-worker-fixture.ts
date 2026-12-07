@@ -193,6 +193,26 @@ async function installSourceDescriptor(root: string) {
   return sourceDigest;
 }
 
+function healthPort() {
+  const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null) });
+  const port = reservation.port;
+  reservation.stop(true);
+  return port;
+}
+
+async function waitForWorkerHealth(port: number) {
+  const url = `http://127.0.0.1:${port}`;
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline; await Bun.sleep(200)) {
+    const health = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) }).catch(() => undefined);
+    if (!health?.ok) continue;
+    await health.body?.cancel();
+    const metrics = await fetch(`${url}/metrics`, { signal: AbortSignal.timeout(1000) });
+    if (!metrics.ok || !(await metrics.text()).trim()) throw new Error("Rivet worker metrics are unavailable");
+    return;
+  }
+  throw new Error("The packaged Rivet worker did not report ready after registering with the Engine");
+}
+
 // loopbackPorts are host ports every workspace's agent may reach, for a test's stand-in services.
 export async function startRivetWorker(
   engine: Awaited<ReturnType<typeof startRivetEngine>>,
@@ -202,7 +222,8 @@ export async function startRivetWorker(
   const root = await mkdtemp(join(tmpdir(), "pc-rivet-worker-"));
   const digest = packaged?.digest ?? (await installSourceDescriptor(root));
   const tokenFile = join(root, "token");
-  await writeFile(tokenFile, await engine.workerToken(), { mode: 0o600 });
+  const port = packaged ? healthPort() : undefined;
+  await writeFile(tokenFile, await engine.workerToken(undefined, { managePool: !packaged }), { mode: 0o600 });
   const container = basename(root);
   const imageRef = packaged?.reference ?? RIVET_WORKER_IMAGE;
   const workerEnv = {
@@ -211,6 +232,7 @@ export async function startRivetWorker(
     RIVET_POOL: engine.pool,
     POCKETCODER_WORKER_IMAGE: imageRef,
     POCKETCODER_WORKER_LOOPBACK_PORTS: loopbackPorts.join(","),
+    ...(port ? { WORKER_HTTP_PORT: String(port) } : {}),
   };
   const spawn = () => {
     if (packaged) {
@@ -256,6 +278,13 @@ export async function startRivetWorker(
     child.kill("SIGKILL");
     await child.exited;
   }
+  if (port) {
+    await waitForWorkerHealth(port).catch(async (error) => {
+      await stop();
+      await rm(root, { recursive: true, force: true });
+      throw error;
+    });
+  }
   return {
     template: serviceTemplate(imageRef, digest, {
       name: "rivet-echo",
@@ -271,6 +300,7 @@ export async function startRivetWorker(
     async restart() {
       await stop();
       child = spawn();
+      if (port) await waitForWorkerHealth(port);
     },
     // A worker cut off from the network: its connections go quiet but its actors keep their state.
     // Resuming it brings back a stale writer from an older workspace generation.
