@@ -29,14 +29,16 @@ service, run normal commands such as `pcd templates list` and
 `pcd workspaces create --template <name> --wait`. The CLI requests a fresh
 workspace key when needed. The service can expire or revoke the session.
 
-For a separate device session, export `POCKETCODER_CREDENTIAL_FILE` with
-its absolute path in your shell. Keep this file private and outside workspace
+For a separate device session, set `POCKETCODER_CREDENTIAL_FILE` to its
+absolute path in the shell or your selected environment file. Keep this file private and outside workspace
 directories. An explicit `POCKETCODER_KEY` takes precedence. If you also
 set `POCKETCODER_URL` while using a saved session, use its account endpoint.
 
 Run `pcd auth logout` to revoke the saved session and remove its local
 credential file. Previously issued workspace keys can remain valid until
-their own expiry.
+their own expiry. If the file is unreadable or the enrollment service is gone,
+`pcd auth logout --local-only` clears the file on this device. A valid session
+at the service can still be used until it is revoked or expires.
 
 ## Environment files
 

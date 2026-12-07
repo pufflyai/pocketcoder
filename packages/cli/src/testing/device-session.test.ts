@@ -59,15 +59,21 @@ test("workspace commands renew a saved device session and logout revokes it", as
       }),
       { mode: 0o600 },
     );
-    const env = { POCKETCODER_CREDENTIAL_FILE: file, NODE_EXTRA_CA_CERTS: cert };
-    const listed = await runCli(["workspaces", "list"], { env });
+    const envFile = join(directory, "account.env");
+    writeFileSync(envFile, `POCKETCODER_CREDENTIAL_FILE=${file}\n`);
+    const args = ["--env-file", envFile];
+    const env = { POCKETCODER_CREDENTIAL_FILE: undefined, NODE_EXTRA_CA_CERTS: cert };
+    const listed = await runCli([...args, "workspaces", "list"], { env });
     expect(listed.exitCode).toBe(0);
     expect(listed.output).toContain("(no workspaces)");
-    const mismatch = await runCli(["workspaces", "list"], {
+    const mismatch = await runCli([...args, "workspaces", "list"], {
       env: { ...env, POCKETCODER_URL: "https://other.invalid" },
     });
     expect(mismatch.exitCode).toBe(1);
-    expect((await runCli(["auth", "logout"], { env })).exitCode).toBe(0);
+    expect((await runCli([...args, "auth", "logout"], { env })).exitCode).toBe(0);
+    expect(existsSync(file)).toBe(false);
+    writeFileSync(file, "{", { mode: 0o600 });
+    expect((await runCli([...args, "auth", "logout", "--local-only"], { env })).exitCode).toBe(0);
     expect(existsSync(file)).toBe(false);
     expect(calls).toEqual([
       `POST /v1/device-keys/refresh Bearer pds_${"a".repeat(43)}`,

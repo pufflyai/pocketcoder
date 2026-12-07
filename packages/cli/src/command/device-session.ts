@@ -3,22 +3,29 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 
-const override = process.env.POCKETCODER_CREDENTIAL_FILE;
-const credentialPath = override ? resolve(override) : join(homedir(), ".config", "pocketcoder", "device.json");
-
 function secureOrigin(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const url = URL.parse(value);
   return url?.protocol === "https:" && url.origin === value;
 }
 
-function readDeviceSession() {
+function deviceCredentialPath() {
+  const override = process.env.POCKETCODER_CREDENTIAL_FILE;
+  return override ? resolve(override) : join(homedir(), ".config", "pocketcoder", "device.json");
+}
+
+function readDeviceSession(path: string, allowMissing = false) {
   let fd: number;
   try {
-    fd = openSync(credentialPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (error) {
-    if (!override && (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error(`Could not open the PocketCoder credential file at ${credentialPath}.`);
+    if (
+      (allowMissing || !process.env.POCKETCODER_CREDENTIAL_FILE) &&
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+    ) {
+      return undefined;
+    }
+    throw new Error(`Could not open the PocketCoder credential file at ${path}.`);
   }
 
   try {
@@ -92,7 +99,7 @@ async function obtainAccess(session: DeviceSession) {
 }
 
 export function deviceSessionClient(explicitUrl: string | undefined) {
-  const session = readDeviceSession();
+  const session = readDeviceSession(deviceCredentialPath());
   if (!session) return undefined;
   if (explicitUrl && explicitUrl.replace(/\/$/, "") !== session.endpoint) {
     throw new Error(
@@ -128,12 +135,19 @@ export function deviceSessionClient(explicitUrl: string | undefined) {
   });
 }
 
-export async function signOutDevice() {
-  const session = readDeviceSession();
-  if (!session) return;
-  const response = await sessionRequest(session, "/v1/device-session", "DELETE");
-  if (!response.ok && response.status !== 401) {
-    throw new Error(`The PocketCoder sign-in service could not revoke the device session (HTTP ${response.status}).`);
+export async function signOutDevice(localOnly: boolean) {
+  const path = deviceCredentialPath();
+  if (!localOnly) {
+    const session = readDeviceSession(path, true);
+    if (!session) return;
+    const response = await sessionRequest(session, "/v1/device-session", "DELETE");
+    if (!response.ok && response.status !== 401) {
+      throw new Error(`The PocketCoder sign-in service could not revoke the device session (HTTP ${response.status}).`);
+    }
   }
-  unlinkSync(credentialPath);
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 }
