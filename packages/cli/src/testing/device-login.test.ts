@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { runCli } from "./cli-test-support";
 
 const clientId = "cli-browser-fixture";
 const deviceToken = `pds_${"a".repeat(43)}`;
@@ -154,6 +155,11 @@ test("pcd auth login completes the browser callback and saves only the device se
       sessionToken: deviceToken,
     });
     expect(statSync(credentials).mode & 0o777).toBe(0o600);
+    const retry = await runCli(["auth", "login", "https://gateway.invalid", "--no-browser"], {
+      env: { POCKETCODER_CREDENTIAL_FILE: credentials },
+    });
+    expect(retry.exitCode).toBe(1);
+    expect(retry.output).toContain("Run pcd auth logout first");
   } finally {
     child.kill();
     await server.stop(true);

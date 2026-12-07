@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
@@ -25,6 +26,8 @@ export async function signInDevice(origin: string, browser: boolean) {
   origin = origin.replace(/\/$/, "");
   if (!secureOrigin(origin)) throw new Error("Enter an HTTPS origin for the sign-in service.");
   const path = deviceCredentialPath();
+  const credentialsExist = "A credential file already exists. Run pcd auth logout first.";
+  if (existsSync(path)) throw new Error(credentialsExist);
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const fetchOptions = { redirect: "error", signal: AbortSignal.timeout(10_000) } as const;
   const metadata = await fetch(`${origin}/v1/login-config`, fetchOptions);
@@ -81,7 +84,7 @@ export async function signInDevice(origin: string, browser: boolean) {
     } catch (error) {
       response.writeHead(400).end("PocketCoder sign-in failed. Check the terminal.");
       if ((error as NodeJS.ErrnoException)?.code === "EEXIST") {
-        result.reject(new Error("A credential file already exists. Run pcd auth logout first."));
+        result.reject(new Error(credentialsExist));
       } else {
         result.reject(
           error instanceof Error && error.constructor === Error
