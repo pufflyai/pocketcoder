@@ -19,6 +19,7 @@ export interface AttachLeaseStore {
 }
 
 export interface SessionTargetRow {
+  bindingId: string;
   principalId: string;
   sessionId: string;
   controller: string;

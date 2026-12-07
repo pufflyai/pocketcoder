@@ -29,9 +29,7 @@ function checkLaunch({ workspace, mounts, secrets, input }: WorkspaceLaunch) {
     throw new Error("Rivet requires a service template with fresh workspace storage.");
   if (mounts.length || secrets.length) throw new Error("Rivet workspaces cannot use mounts or mounted secrets.");
   if (workspace.deadlineAt <= new Date()) throw new Error("Workspace deadline has passed.");
-  const serviceTemplate = requireRivetTemplate(manifest, spec);
-  if (Object.keys(serviceTemplate.spec.services).length !== 1) throw new Error("Rivet requires one session service.");
-  return serviceTemplate;
+  return requireRivetTemplate(manifest, spec);
 }
 
 // Workspace IDs and digests never contain "/", so the key needs no escaping.

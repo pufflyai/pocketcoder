@@ -39,7 +39,10 @@ export async function createTestServer(
   store: Store,
   limits = {},
   readiness?: Readiness,
-  options: Pick<BuildDeps, "publicViews" | "screenshotOptions" | "sessionQueueLimits" | "sessionEventPollMs"> = {},
+  options: Pick<
+    BuildDeps,
+    "maintenance" | "publicViews" | "screenshotOptions" | "sessionQueueLimits" | "sessionEventPollMs"
+  > = {},
 ): Promise<TestServer> {
   const driver = new FakeDriver();
   const principal = await store.createPrincipal(
