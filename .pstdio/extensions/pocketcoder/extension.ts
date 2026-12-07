@@ -1,5 +1,4 @@
 import { defineExtension } from "@pstdio/sdk/extensions";
-import { createMachineHarness } from "./src/agent";
 import { catalogView } from "./src/catalog-view";
 import { commands } from "./src/commands";
 import { relaunchMachine, resumeMachine } from "./src/machine-lifecycle";
@@ -31,7 +30,7 @@ export default defineExtension({
     openManagedSessions,
   ],
   workspaceTypes: [createMachineProvider()],
-  harnesses: [createMachineHarness(), createManagedHarness()],
+  harnesses: [createManagedHarness()],
   resourceKinds: [instanceKind, machineKind, templateKind],
   views: [instancesView, templatesView, machinesView, catalogView, templateFileView],
   pages: [instancesPage, instancePage, catalogPage, templatePage],

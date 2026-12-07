@@ -40,7 +40,7 @@ if (target === "unit" || target === "typecheck") {
     ]) {
       if (existsSync(path)) await command(["bun", "x", "tsc", "--project", path]);
     }
-    for (const extension of ["pocketcoder", "pocketcoder-workspaces"]) {
+    for (const extension of ["harness-pocketcoder", "pocketcoder", "pocketcoder-workspaces"]) {
       await command(["bun", "run", "--cwd", `.pstdio/extensions/${extension}`, "typecheck"]);
     }
   }

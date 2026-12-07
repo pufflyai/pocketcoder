@@ -24,3 +24,12 @@ test("an untyped cached session cannot prove its connection target", async () =>
   await storage.set("machine-session:instance:machine", "old-relay-or-native-chat");
   expect(await machineSessionCache(storage, "instance", "machine", { kind: "session" }).get()).toBeUndefined();
 });
+
+test("the native cache keeps sessions for the active harness", async () => {
+  const storage = createMemoryStorage();
+  await storage.set('machine-session:instance:machine:["session"]', "old-embedded-harness");
+  const cache = machineSessionCache(storage, "instance", "machine", { kind: "session" });
+  expect(await cache.get()).toBeUndefined();
+  await cache.set("standalone-harness");
+  expect(await cache.get()).toBe("standalone-harness");
+});
