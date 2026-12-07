@@ -235,14 +235,15 @@ test("a cancel requested before the controller receives creation can stop the re
       throw new Error("Lost the workspace creation reply");
     },
   };
-  const startup = expect(startJob(api, intent, async () => {})).rejects.toThrow("Lost the workspace creation reply");
+  const startup = startJob(api, intent, async () => {});
   await creating.promise;
   try {
     expect(await cancelRun(fixture.api, intent)).toEqual({ state: "pending" });
   } finally {
     release.resolve();
+    // Bun waits within the assertion, so release the blocked response first.
+    await expect(startup).rejects.toThrow("Lost the workspace creation reply");
   }
-  await startup;
   const canceled = await cancelRun(fixture.api, intent);
   expect(canceled.state).toBe("workspace");
   if (canceled.state === "workspace") {
