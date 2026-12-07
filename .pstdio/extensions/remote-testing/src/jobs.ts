@@ -37,7 +37,7 @@ const workspacePath = (id: string) => `/v1/workspaces/${encodeURIComponent(id)}`
 
 type PlacedRun = RunRecord & { workspaceId: string };
 export type StartedRun = PlacedRun & { incarnationId: string };
-type SaveRun = (record: RunRecord) => Promise<void>;
+type SaveRun = (record: PlacedRun) => Promise<void>;
 
 export class JobStartRejected extends Error {}
 

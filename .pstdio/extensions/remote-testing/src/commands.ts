@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { type CommandContext, defineCommand, type ExtensionContextBase, params } from "@pstdio/sdk/extensions";
 import { type RunSummary, type SaveFile, waitForResult } from "./collect";
@@ -57,6 +58,20 @@ async function cancelAndSave(ctx: CommandContext, api: Api, runId: string) {
   return canceled;
 }
 
+async function updateRun(
+  ctx: CommandContext,
+  runId: string,
+  patch: { set?: Record<string, string | boolean>; unset?: string[] },
+) {
+  const records = ctx.storage.records;
+  const saved = await records.commit({
+    operationId: randomUUID(),
+    edits: [{ recordId: records.id(key(runId)), ...patch }],
+  });
+  if (saved.state === "refused" || saved.state === "needs-attention")
+    throw new Error(`Could not save run ${runId}. ${saved.reason ?? saved.state}`);
+}
+
 async function launch(ctx: CommandContext, api: Api, stored: StoredRun) {
   const { error: _error, ...intent } = stored;
   let current = intent;
@@ -66,7 +81,9 @@ async function launch(ctx: CommandContext, api: Api, stored: StoredRun) {
       intent,
       async (record) => {
         current = record;
-        await ctx.storage.set(key(record.runId), record);
+        const set: Record<string, string> = { "/workspaceId": record.workspaceId };
+        if (record.incarnationId) set["/incarnationId"] = record.incarnationId;
+        await updateRun(ctx, record.runId, { set });
         if (await ctx.storage.get(cancelKey(record.runId))) {
           await cancelAndSave(ctx, api, record.runId);
           throw new Error("The run was canceled before it started.");
@@ -74,11 +91,11 @@ async function launch(ctx: CommandContext, api: Api, stored: StoredRun) {
       },
       ctx.signal,
     );
-    await ctx.storage.set(key(started.runId), started);
+    if (stored.error) await updateRun(ctx, started.runId, { unset: ["/error", "/startRejected"] });
     return started;
   } catch (error) {
     const startRejected = error instanceof JobStartRejected;
-    await ctx.storage.set(key(current.runId), { ...current, error: String(error), startRejected });
+    await updateRun(ctx, current.runId, { set: { "/error": String(error), "/startRejected": startRejected } });
     if (startRejected) await cancelRun(api, current).catch(() => {});
     throw new Error(`Run ${current.runId}: ${String(error)}`, { cause: error });
   }
@@ -167,6 +184,8 @@ export const showRun = defineCommand({
     const record = await readRun(ctx, input.runId);
     if (record.summary && !input.refresh) return record.summary;
     const { api } = configured(ctx, await ctx.settings.all());
+    if (record.summary && record.workspaceId && record.incarnationId)
+      return collect(ctx, api, { ...record, workspaceId: record.workspaceId, incarnationId: record.incarnationId });
     const cancellation = await ctx.storage.get<CancelIntent>(cancelKey(record.runId));
     if (cancellation?.canceledWorkspaceId)
       return { runId: record.runId, workspaceId: cancellation.canceledWorkspaceId, status: "canceled" };
