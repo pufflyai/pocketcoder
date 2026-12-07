@@ -21,6 +21,23 @@ over HTTP. `superuser create` and `backup create` use the private local socket i
 `pcd --version` prints the installed `@pstdio/pocketcoder-cli` version, and
 `pcd --help` lists the command tree. Neither needs credentials.
 
+## Saved device sessions
+
+A hosted enrollment service can save a device session at
+`~/.config/pocketcoder/device.json`. After signing in once with that
+service, run normal commands such as `pcd templates list` and
+`pcd workspaces create --template <name> --wait`. The CLI requests a fresh
+workspace key when needed. The service can expire or revoke the session.
+
+For a separate device session, export `POCKETCODER_CREDENTIAL_FILE` with
+its absolute path in your shell. Keep this file private and outside workspace
+directories. An explicit `POCKETCODER_KEY` takes precedence. If you also
+set `POCKETCODER_URL` while using a saved session, use its account endpoint.
+
+Run `pcd auth logout` to revoke the saved session and remove its local
+credential file. Previously issued workspace keys can remain valid until
+their own expiry.
+
 ## Environment files
 
 `pcd` uses project-scoped environment discovery. It finds the
