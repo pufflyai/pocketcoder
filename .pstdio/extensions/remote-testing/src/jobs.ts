@@ -179,7 +179,8 @@ export async function cancelRun(api: Api, record: RunRecord) {
   const started = record.incarnationId ? { ...placed, incarnationId: record.incarnationId } : null;
   if (!started || !(await lookupExecution(api, started))) {
     await api.json("POST", `${workspacePath(workspaceId)}/cancel`);
-    return { state: "workspace" as const, workspaceId };
+    // Acceptance can race the first lookup. Preserve the accepted job's result after fencing the workspace.
+    if (!started || !(await lookupExecution(api, started))) return { state: "workspace" as const, workspaceId };
   }
   await api.json("POST", `${workspacePath(workspaceId)}/executions/${record.requestId}/cancel`, {
     execution: processRef(started, started.incarnationId),

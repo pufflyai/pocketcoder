@@ -44,7 +44,8 @@ async function readRun(ctx: CommandContext, runId?: string) {
   return record;
 }
 
-async function cancelAndSave(ctx: CommandContext, api: Api, record: StoredRun) {
+async function cancelAndSave(ctx: CommandContext, api: Api, runId: string) {
+  const record = await readRun(ctx, runId);
   const canceled = await cancelRun(api, record);
   if (canceled.state === "workspace") {
     await ctx.storage.set(cancelKey(record.runId), {
@@ -67,7 +68,7 @@ async function launch(ctx: CommandContext, api: Api, stored: StoredRun) {
         current = record;
         await ctx.storage.set(key(record.runId), record);
         if (await ctx.storage.get(cancelKey(record.runId))) {
-          await cancelAndSave(ctx, api, record);
+          await cancelAndSave(ctx, api, record.runId);
           throw new Error("The run was canceled before it started.");
         }
       },
@@ -170,7 +171,7 @@ export const showRun = defineCommand({
     if (cancellation?.canceledWorkspaceId)
       return { runId: record.runId, workspaceId: cancellation.canceledWorkspaceId, status: "canceled" };
     if (cancellation) {
-      const canceled = await cancelAndSave(ctx, api, record);
+      const canceled = await cancelAndSave(ctx, api, record.runId);
       if (canceled.state === "execution") return collect(ctx, api, canceled.run);
       if (canceled.state === "workspace")
         return { runId: record.runId, workspaceId: canceled.workspaceId, status: "canceled" };
@@ -194,13 +195,11 @@ export const listRuns = defineCommand({
       .map((entry) => entry.value as unknown as StoredRun | CancelIntent);
     const cancellations = new Map(
       records
-        .filter((record): record is CancelIntent => Boolean(record && "cancelRequested" in record))
+        .filter((record): record is CancelIntent => typeof record?.runId === "string" && "cancelRequested" in record)
         .map((record) => [record.runId, record]),
     );
     return records
-      .filter((record): record is StoredRun =>
-        Boolean(record && "startedAt" in record && typeof record.runId === "string"),
-      )
+      .filter((record): record is StoredRun => typeof record?.runId === "string" && "startedAt" in record)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
       .map((record) => {
         const startupStatus = record.error ? "error" : "running";
@@ -230,7 +229,7 @@ export const cancel = defineCommand({
     const existing = await ctx.storage.get<CancelIntent>(cancelKey(record.runId));
     if (existing?.canceledWorkspaceId) return { runId: record.runId, canceled: true };
     await ctx.storage.set(cancelKey(record.runId), { runId: record.runId, cancelRequested: true });
-    const canceled = await cancelAndSave(ctx, api, await readRun(ctx, record.runId));
+    const canceled = await cancelAndSave(ctx, api, record.runId);
     return { runId: record.runId, canceled: canceled.state !== "pending" };
   },
 });
