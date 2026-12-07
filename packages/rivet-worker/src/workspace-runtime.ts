@@ -39,7 +39,7 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
   const journal = await sqliteJournal(db);
   const workspace = await openSandbox(sandbox, { loopbackPorts });
   let session: Awaited<ReturnType<typeof openSession>> | null = null;
-  let starting: Promise<void> | undefined;
+  let starting: Promise<boolean> | undefined;
   let exec: ExecSpec | null = null;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let reconnect: string | undefined;
@@ -100,8 +100,7 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
       const current = exec;
       if (!session) {
         starting ??= (async () => {
-          await installPackages();
-          if (stopped) return;
+          if (!(await installPackages()) || stopped) return false;
           const opened = await openSession(current, { db, journal, workspace, send, sandbox });
           if (stopped) {
             await opened.producer.shutdown();
@@ -109,9 +108,11 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
           } else {
             session = opened;
           }
+          return true;
         })();
-        await starting;
+        const installed = await starting;
         if (stopped) return;
+        if (!installed) return stop("shutdown");
       }
     } catch {
       return stop("registration_failed");
@@ -153,10 +154,11 @@ export async function startWorkspaceRuntime(raw: unknown, { db, sandbox, loopbac
   async function installPackages() {
     try {
       await workspace.install();
+      return true;
     } catch (error) {
       const detail = (error instanceof Error ? error.message : String(error)).slice(0, 512);
       send("process_state", { phase: "exited", setup_step: "packages", detail });
-      throw error;
+      return false;
     }
   }
 
