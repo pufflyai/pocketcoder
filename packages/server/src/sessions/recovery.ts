@@ -107,7 +107,10 @@ export function createSessionRecovery(deps: {
   async function replace(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
     const workspace = await store.getWorkspace(binding.workspaceId);
     if (candidate.session.reasonCode === "credentials_refused") return;
-    if (candidate.session.reasonCode === "workspace_draining" && workspace && !workspace.terminalAt) return;
+    const reason = candidate.session.reasonCode;
+    const draining =
+      reason === "workspace_draining" || (reason === "workspace_idle" && workspace?.providerKind !== "e2b");
+    if (draining && workspace && !workspace.terminalAt) return;
     const templateChanged = candidate.templateDigest && workspace?.templateDigest !== candidate.templateDigest;
     if (candidate.queueCount && templateChanged && !ended(workspace)) {
       await store.managed.capacity.retire(candidate.id, now());
