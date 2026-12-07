@@ -24,7 +24,8 @@
   "dependencies": {
     "@pstdio/pocketcoder-contracts": "workspace:*",
     "@pstdio/pocketcoder-db": "workspace:*",
-    "sandbox-agent": "0.5.7"
+    "sandbox-agent": "0.5.7",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@pstdio/pocketcoder-testkit": "workspace:*"

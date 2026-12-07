@@ -88,7 +88,7 @@ function leaseFiles(vm: AgentOs): LeaseFiles {
         await vm.filesystem.mkdir(dirname(path), { recursive: true });
         await vm.filesystem.writeFile(path, credential);
       }),
-    remove: (path) => void next(() => vm.filesystem.remove(path)),
+    remove: (path) => next(() => vm.filesystem.remove(path)),
     close: () => queue,
   };
 }

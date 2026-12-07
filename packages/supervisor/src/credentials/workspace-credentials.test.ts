@@ -116,3 +116,84 @@ test("reconnect removes session leases omitted by the controller", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("reconnect waits for an asynchronous writer to remove an omitted lease", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pc-reconnect-lease-async-"));
+  const files = hostLeaseFiles();
+  const deleting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const manager = new WorkspaceCredentials(
+    { send: () => true, expired() {}, addSecret() {} },
+    {
+      ...files,
+      async remove(path) {
+        deleting.resolve();
+        await release.promise;
+        files.remove(path);
+      },
+    },
+  );
+  const withdrawn = { ...credential(join(root, "session", "runtime")), session_id: randomUUID() };
+  try {
+    await manager.install([withdrawn]);
+    let ready = false;
+    const reconnect = manager.install([], { reconcileSessions: true }).then(() => {
+      ready = true;
+    });
+    await deleting.promise;
+    await Bun.sleep(0);
+    expect(ready).toBe(false);
+    release.resolve();
+    await reconnect;
+    expect(await readdir(dirname(withdrawn.path))).toEqual([]);
+  } finally {
+    release.resolve();
+    await manager.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("session removal waits for a lease deletion started by the expiry timer", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pc-expired-lease-async-"));
+  const files = hostLeaseFiles();
+  const deleting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let acknowledged = false;
+  const manager = new WorkspaceCredentials(
+    {
+      send(message) {
+        if (message.type === "credential_remove_ack") acknowledged = true;
+        return true;
+      },
+      expired() {},
+      addSecret() {},
+    },
+    {
+      ...files,
+      async remove(path) {
+        deleting.resolve();
+        await release.promise;
+        files.remove(path);
+      },
+    },
+  );
+  const sessionId = randomUUID();
+  const path = join(root, "session", "runtime");
+  try {
+    await manager.install([
+      { ...credential(path), session_id: sessionId, expires_at: new Date(Date.now() + 100).toISOString() },
+    ]);
+    await deleting.promise;
+    const removing = manager.removeSession(sessionId);
+    await Bun.sleep(0);
+    expect(acknowledged).toBe(false);
+    release.resolve();
+    await removing;
+    expect(acknowledged).toBe(true);
+    expect(await readdir(dirname(path))).toEqual([]);
+  } finally {
+    release.resolve();
+    await manager.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
