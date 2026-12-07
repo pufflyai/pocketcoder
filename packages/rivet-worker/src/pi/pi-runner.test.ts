@@ -190,3 +190,37 @@ test("the agent's shell gets the template's environment with each session's own 
     await rm(directory, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("a canceled first turn leaves a replacement conversation eligible for history", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-seed-"));
+  const model = startModelFixture();
+  const workspace = await openSandbox();
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
+  const runner = await openPiRunner(db, workspace, { url: model.url, model: "fixture", bearerFile: BEARER_FILE });
+  const workspaceId = crypto.randomUUID();
+  const conversationId = crypto.randomUUID();
+  const priorMessages = [{ role: "assistant" as const, content: "The previous answer was observatory-42." }];
+  const turn = (signal: AbortSignal) => {
+    const request = acceptRequest(workspaceId, "actor@1", "Continue the earlier conversation.", conversationId);
+    return { acceptance: request.acceptance, identity: request.conversationIdentity, priorMessages, signal, emit() {} };
+  };
+  try {
+    await workspace.leaseFiles.write(leaseOf(conversationId), "seed-lease");
+    await expect(runner.run(turn(AbortSignal.abort(new Error("Canceled before submit"))))).rejects.toThrow(
+      "Canceled before submit",
+    );
+    expect(model.requests).toHaveLength(0);
+    await runner.run(turn(new AbortController().signal));
+    expect(JSON.stringify(model.requests)).toContain("observatory-42");
+    await runner.run(turn(new AbortController().signal));
+    expect(
+      model.requests.at(-1)?.messages.filter(({ content }) => String(content).includes("Previous conversation:")),
+    ).toHaveLength(1);
+  } finally {
+    await runner.close();
+    await db.close();
+    await workspace.dispose();
+    await model.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);

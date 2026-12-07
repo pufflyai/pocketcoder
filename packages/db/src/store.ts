@@ -152,6 +152,7 @@ export class DatabaseStore implements Store {
     this.countActive = admission.countActive;
     this.countQueued = admission.countQueued;
     this.claimWorkspaceAdmission = admission.claimWorkspaceAdmission;
+    this.claimWorkspaceResume = admission.claimWorkspaceResume;
     this.setQueuedAdmissionReason = admission.setQueuedAdmissionReason;
     const transitions = createTransitions(context);
     this.updateWorkspace = transitions.updateWorkspace;
@@ -284,6 +285,7 @@ export class DatabaseStore implements Store {
   readonly countActive: Store["countActive"];
   readonly countQueued: Store["countQueued"];
   readonly claimWorkspaceAdmission: Store["claimWorkspaceAdmission"];
+  readonly claimWorkspaceResume: Store["claimWorkspaceResume"];
   readonly setQueuedAdmissionReason: Store["setQueuedAdmissionReason"];
   readonly updateWorkspace: Store["updateWorkspace"];
   readonly transition: Store["transition"];

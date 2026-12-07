@@ -34,7 +34,7 @@ export async function reconcileProviderRow(
   const lost = !found || mismatched;
   if (lost && row.runtimeRegistration)
     await deps.store.endWorkspaceRuntime(row.id, row.runtimeRegistration.incarnationId, now);
-  if (lost && (row.state === "connected" || row.state === "ready")) {
+  if (lost && ["connected", "ready", "pausing", "paused", "resuming"].includes(row.state)) {
     await deps.store.transition(row.id, {
       from: [row.state],
       to: "terminating",
@@ -44,7 +44,7 @@ export async function reconcileProviderRow(
     });
     return;
   }
-  const connected = row.state === "connected" || row.state === "ready";
+  const connected = ["connected", "ready", "resuming"].includes(row.state);
   if (connected && !row.disconnectedAt) {
     // The old connection died with the previous server process; start the
     // reconnect grace now.

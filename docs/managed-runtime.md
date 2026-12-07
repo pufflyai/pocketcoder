@@ -47,10 +47,12 @@ and place again when they have work. A new message also moves an older live
 binding to the profile's current template release once its work has finished.
 
 A profile's optional `idleSeconds` sets a warm period. When a workspace has had
-no queued or unfinished request for that long, PocketCoder drains it the same
-way, and its sessions become `suspended` with reason `workspace_idle`. The next
-message places new compute and starts the session from its last saved turn (see
-[session files](#session-files)), so the chat keeps its ID, history and files.
+no queued or unfinished request for that long, its sessions become `suspended`
+with reason `workspace_idle`. On E2B, PocketCoder pauses the sandbox and frees
+its active workspace slot. The next message waits for capacity and wakes the
+same sandbox. The original workspace deadline still applies while it is paused.
+Other providers drain idle workspaces. The next message places new compute and
+starts the session from its last saved turn (see [session files](#session-files)).
 Without `idleSeconds`, idle compute stays until its deadline or a drain for room.
 
 The controller-wide and per-principal admission limits still apply. Managed

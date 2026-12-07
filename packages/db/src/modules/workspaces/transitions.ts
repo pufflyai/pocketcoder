@@ -74,7 +74,10 @@ export async function transitionWorkspace(
   const [current] = await tx.select().from(workspaces).where(eq(workspaces.id, id)).for("update");
   req.check?.();
   if (!current || !permitsTransition(current, req)) return null;
-  if (current.purgeRequestedAt && ["provisioning", "connected", "ready", "preserving", "queued"].includes(req.to))
+  if (
+    current.purgeRequestedAt &&
+    ["provisioning", "connected", "ready", "pausing", "paused", "resuming", "preserving", "queued"].includes(req.to)
+  )
     return null;
   if (req.to === "ready" && !(await setupLeaseClosed(tx, context.tables, workspaceFromRow(current)))) return null;
   if (!(await prepareLeaseTransition(tx, context.tables, id, req.to, req.at))) return null;
