@@ -197,7 +197,7 @@ test("reports survive a detached writer and a command that needs a forced deadli
     return startJob(fixture.api, record, async () => {});
   }
   const [normal, timed] = await Promise.all([
-    spaced("setsid sleep 300 & true", 30),
+    spaced('export LANG=C.UTF-8; test "$(locale charmap)" = UTF-8 && { setsid sleep 300 & true; }', 30),
     spaced("trap '' TERM; sleep 300", 5),
   ]);
   const [passed, timedOut] = await Promise.all([
@@ -208,5 +208,42 @@ test("reports survive a detached writer and a command that needs a forced deadli
   expect(timedOut).toMatchObject({ status: "timed_out", exitCode: 137 });
   for (const result of [passed, timedOut]) {
     expect(result.artifacts.map(({ name }) => name)).toContain("outputs/test results/report.txt");
+  }
+}, 300_000);
+
+test("a cancel requested before the controller receives creation can stop the recovered workspace", async () => {
+  const intent = createRun({
+    template: fixture.template,
+    repository: "app",
+    source: { revision: fixture.git.passing, baseRef: "origin/main", baseSha: fixture.git.passing },
+    command: "exit 78",
+    artifacts: [],
+    timeoutSeconds: 60,
+  });
+  const creating = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const api: Api = {
+    ...fixture.api,
+    async json<T>(...args: Parameters<Api["json"]>) {
+      if (args[0] !== "POST" || args[1] !== "/v1/workspaces") return fixture.api.json<T>(...args);
+      creating.resolve();
+      await release.promise;
+      await fixture.api.json(...args);
+      throw new Error("Lost the workspace creation reply");
+    },
+  };
+  const startup = expect(startJob(api, intent, async () => {})).rejects.toThrow("Lost the workspace creation reply");
+  await creating.promise;
+  try {
+    expect(await cancelRun(fixture.api, intent)).toEqual({ state: "pending" });
+  } finally {
+    release.resolve();
+  }
+  await startup;
+  const canceled = await cancelRun(fixture.api, intent);
+  expect(canceled.state).toBe("workspace");
+  if (canceled.state === "workspace") {
+    const workspace = await readWorkspace(fixture.api, canceled.workspaceId);
+    expect(["terminating", "canceled"]).toContain(workspace.state);
   }
 }, 300_000);

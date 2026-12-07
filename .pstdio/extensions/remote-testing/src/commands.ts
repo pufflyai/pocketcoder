@@ -2,13 +2,13 @@ import { join } from "node:path";
 import { type CommandContext, defineCommand, type ExtensionContextBase, params } from "@pstdio/sdk/extensions";
 import { type RunSummary, type SaveFile, waitForResult } from "./collect";
 import { type Api, connectionApi } from "./connection";
-import { cancelRun, createRun, type RunRecord, type StartedRun, startJob } from "./jobs";
+import { cancelRun, createRun, JobStartRejected, type RunRecord, type StartedRun, startJob } from "./jobs";
 import { list, readSettings } from "./settings";
 import { resolveSource } from "./source";
 
-type StoredRun = RunRecord & { summary?: RunSummary; error?: string };
+type StoredRun = RunRecord & { summary?: RunSummary; error?: string; startRejected?: boolean };
 const key = (runId: string) => `run:${runId}`;
-const canceledKey = (runId: string) => `canceled-before-start:${runId}`;
+const cancelKey = (runId: string) => `cancel:${runId}`;
 // The host ends a CLI command after about six minutes, so a command returns a run that is still
 // going before then. `runs show` picks it up again.
 const WAIT_MS = 5 * 60_000;
@@ -53,7 +53,7 @@ async function launch(ctx: CommandContext, api: Api, stored: StoredRun) {
       async (record) => {
         current = record;
         await ctx.storage.set(key(record.runId), record);
-        if (await ctx.storage.get(canceledKey(record.runId))) {
+        if (await ctx.storage.get(cancelKey(record.runId))) {
           await cancelRun(api, record);
           throw new Error("The run was canceled before it started.");
         }
@@ -63,7 +63,9 @@ async function launch(ctx: CommandContext, api: Api, stored: StoredRun) {
     await ctx.storage.set(key(started.runId), started);
     return started;
   } catch (error) {
-    await ctx.storage.set(key(current.runId), { ...current, error: String(error) });
+    const startRejected = error instanceof JobStartRejected;
+    await ctx.storage.set(key(current.runId), { ...current, error: String(error), startRejected });
+    if (startRejected) await cancelRun(api, current).catch(() => {});
     throw new Error(`Run ${current.runId}: ${String(error)}`, { cause: error });
   }
 }
@@ -141,7 +143,8 @@ export const run = defineCommand({
 export const showRun = defineCommand({
   id: "runs.show",
   title: "Show a remote test run",
-  cli: { description: "Wait for a run and print its result. With --refresh, collect it again from the controller." },
+  cli: { description: "Recover an interrupted start or collect its result. With --refresh, collect again." },
+  mutating: true,
   params: {
     runId: params.text({ label: "Run ID" }),
     refresh: params.boolean({ label: "Collect again from the controller", default: false }),
@@ -149,9 +152,18 @@ export const showRun = defineCommand({
   async run(ctx, input) {
     const record = await readRun(ctx, input.runId);
     if (record.summary && !input.refresh) return record.summary;
-    if (await ctx.storage.get(canceledKey(record.runId)))
-      return { runId: record.runId, workspaceId: record.workspaceId, status: "canceled" as const };
     const { api } = configured(ctx, await ctx.settings.all());
+    if (await ctx.storage.get(cancelKey(record.runId))) {
+      const canceled = await cancelRun(api, record);
+      if (canceled.state === "execution") return collect(ctx, api, canceled.run);
+      if (canceled.state === "workspace")
+        return { runId: record.runId, workspaceId: canceled.workspaceId, status: "canceled" };
+      return { runId: record.runId, status: "cancel_requested" };
+    }
+    if (record.startRejected) {
+      await cancelRun(api, record);
+      return { runId: record.runId, workspaceId: record.workspaceId, status: "error", error: record.error };
+    }
     return collect(ctx, api, await launch(ctx, api, record));
   },
 });
@@ -163,8 +175,8 @@ export const listRuns = defineCommand({
   async run(ctx) {
     const records = (await ctx.storage.records.list())
       .filter((entry) => entry.exists && !entry.deleted)
-      .map((entry) => entry.value as unknown as StoredRun & { canceledBeforeStart?: boolean });
-    const canceled = new Set(records.filter((record) => record?.canceledBeforeStart).map((record) => record.runId));
+      .map((entry) => entry.value as unknown as StoredRun & { cancelRequested?: boolean });
+    const canceled = new Set(records.filter((record) => record?.cancelRequested).map((record) => record.runId));
     return records
       .filter((record) => typeof record?.runId === "string" && typeof record.startedAt === "string")
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
@@ -176,7 +188,7 @@ export const listRuns = defineCommand({
           revision: record.source.revision,
           command: record.command,
           startedAt: record.startedAt,
-          status: canceled.has(record.runId) ? "canceled" : (record.summary?.status ?? startupStatus),
+          status: record.summary?.status ?? (canceled.has(record.runId) ? "cancel_requested" : startupStatus),
         };
       });
   },
@@ -190,9 +202,9 @@ export const cancel = defineCommand({
   params: { runId: params.text({ label: "Run ID" }) },
   async run(ctx, input) {
     const record = await readRun(ctx, input.runId);
-    if (!(await cancelRun(configured(ctx, await ctx.settings.all()).api, record))) {
-      await ctx.storage.set(canceledKey(record.runId), { runId: record.runId, canceledBeforeStart: true });
-    }
-    return { runId: record.runId, canceled: true };
+    const { api } = configured(ctx, await ctx.settings.all());
+    await ctx.storage.set(cancelKey(record.runId), { runId: record.runId, cancelRequested: true });
+    const canceled = await cancelRun(api, record);
+    return { runId: record.runId, canceled: canceled.state !== "pending" };
   },
 });

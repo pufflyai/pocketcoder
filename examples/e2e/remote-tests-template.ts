@@ -30,9 +30,14 @@ started=$(date -u +%FT%TZ)
 echo "remote-test: $head, $base_ref at $base_sha, merge base $(git merge-base HEAD "$base_ref")"
 # Keep timeout's own diagnostics apart from command output. Escalate before the VM's grace ends.
 timeout_log=${SCRATCH}/timeout.stderr
-LC_ALL=C timeout --verbose --kill-after=5s "$(field timeoutSeconds)" \
-  bash -c 'exec 1>&3 2>&4 3>&- 4>&-; exec bash -c "$1"' runner "$(field command)" \
-  3>&1 4>&2 2>"$timeout_log" &
+locale_set=false
+job_locale=
+if [ -v LC_ALL ]; then locale_set=true; job_locale=$LC_ALL; fi
+LC_ALL=C timeout --verbose --kill-after=5s "$(field timeoutSeconds)" bash -c '
+  exec 1>&3 2>&4 3>&- 4>&-
+  if [ "$1" = true ]; then export LC_ALL="$2"; else unset LC_ALL; fi
+  exec bash -c "$3"
+' runner "$locale_set" "$job_locale" "$(field command)" 3>&1 4>&2 2>"$timeout_log" &
 job=$!
 canceled=false
 trap 'canceled=true; kill -TERM "$job" 2>/dev/null || true' TERM INT

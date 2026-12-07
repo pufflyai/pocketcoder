@@ -39,6 +39,8 @@ type PlacedRun = RunRecord & { workspaceId: string };
 export type StartedRun = PlacedRun & { incarnationId: string };
 type SaveRun = (record: RunRecord) => Promise<void>;
 
+export class JobStartRejected extends Error {}
+
 const externalId = (record: RunRecord) => `remote-testing-${record.runId}`;
 
 export function createRun(request: RunRequest): RunRecord {
@@ -73,7 +75,7 @@ async function waitUntilReady(api: Api, record: PlacedRun, signal?: AbortSignal)
     const workspace = await readWorkspace(api, record.workspaceId);
     if (workspace.state === "ready") return workspace;
     if (!STARTING.includes(workspace.state))
-      throw new Error(
+      throw new JobStartRejected(
         `The test workspace is ${workspace.state}${workspace.reason_code ? ` (${workspace.reason_code})` : ""} before the job started. ${workspace.failure?.log_tail ?? ""}`.trim(),
       );
     await Bun.sleep(2000);
@@ -92,9 +94,9 @@ export async function startJob(api: Api, intent: RunRecord, save: SaveRun, signa
   const workspace = await waitUntilReady(api, record, signal);
   const resolved = workspace.source?.resolved_commit;
   if (resolved !== record.source.revision)
-    throw new Error(`The workspace checked out ${resolved}, not the requested ${record.source.revision}.`);
+    throw new JobStartRejected(`The workspace checked out ${resolved}, not the requested ${record.source.revision}.`);
   if (Date.now() + record.timeoutSeconds * 1000 > Date.parse(workspace.deadline_at))
-    throw new Error(`The run timeout ends after the workspace deadline (${workspace.deadline_at}).`);
+    throw new JobStartRejected(`The run timeout ends after the workspace deadline (${workspace.deadline_at}).`);
   const runtime = await api.json<{
     incarnationId: string;
     callerPrincipalId: string;
@@ -130,7 +132,10 @@ export async function startJob(api: Api, intent: RunRecord, save: SaveRun, signa
       acceptance: { ...facts, fingerprint: digestOf(facts) },
     });
   } catch (error) {
-    if (!(await lookupExecution(api, started))) throw error;
+    if (await lookupExecution(api, started)) return started;
+    if (error instanceof PocketCoderError && [400, 401, 403, 404, 409, 422].includes(error.status))
+      throw new JobStartRejected(error.message, { cause: error });
+    throw error;
   }
   return started;
 }
@@ -169,19 +174,19 @@ async function lookupExecution(api: Api, record: StartedRun) {
 // A cancel can recover a workspace with a lost creation response without creating new work.
 export async function cancelRun(api: Api, record: RunRecord) {
   const workspaceId = record.workspaceId ?? (await findWorkspace(api, record));
-  if (!workspaceId) return false;
+  if (!workspaceId) return { state: "pending" as const };
   const placed = { ...record, workspaceId };
   const started = record.incarnationId ? { ...placed, incarnationId: record.incarnationId } : null;
   if (!started || !(await lookupExecution(api, started))) {
     await api.json("POST", `${workspacePath(workspaceId)}/cancel`);
-    return false;
+    return { state: "workspace" as const, workspaceId };
   }
   await api.json("POST", `${workspacePath(workspaceId)}/executions/${record.requestId}/cancel`, {
     execution: processRef(started, started.incarnationId),
     cancelId: record.requestId,
     scope: "operation",
   });
-  return true;
+  return { state: "execution" as const, run: started };
 }
 
 async function findWorkspace(api: Api, record: RunRecord) {
