@@ -4,20 +4,26 @@ export class RfbInput {
   private pending = Buffer.alloc(0);
   private phase: "version" | "security" | "init" | "messages" = "version";
 
-  constructor(private readonly control: boolean) {}
+  constructor(
+    private readonly control: boolean,
+    private readonly onInput?: () => void,
+  ) {}
 
   receive(bytes: Uint8Array) {
     if (this.pending.length + bytes.length > 65_536) throw new Error("RFB input exceeds its limit.");
     this.pending = Buffer.concat([this.pending, bytes]);
     const messages: Uint8Array[] = [];
+    let receivedInput = false;
     while (this.pending.length) {
       const length = this.messageLength();
       if (length === null || this.pending.length < length) break;
       const message = this.pending.subarray(0, length);
+      receivedInput ||= this.phase === "messages" && (message[0] === 4 || message[0] === 5);
       this.validate(message);
       messages.push(message);
       this.pending = this.pending.subarray(length);
     }
+    if (receivedInput) this.onInput?.();
     return messages;
   }
 

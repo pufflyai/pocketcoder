@@ -11,6 +11,7 @@ import {
   RuntimeTemplatePolicySchema,
   SecuritySchema,
   ServiceSchema,
+  TerminalSchema,
   TimeoutsSchema,
 } from "./template-alpha-schema";
 import {
@@ -63,6 +64,8 @@ export const WorkloadTemplateBaseSchema = z.strictObject({
       ServiceSchema.extend({ process: HarnessSchema.strict().optional(), autostart: z.boolean().optional() }).strict(),
     ),
     previews: PreviewsSchema,
+    terminal: TerminalSchema.strict().optional(),
+    display: RuntimeTemplatePolicySchema.shape.display,
     credentialSlots: z.record(WorkloadNameSchema, CredentialSlotSchema),
     // Optional, so templates without packages keep their digest.
     packages: z.record(WorkloadNameSchema, WorkloadPackageSchema).optional(),

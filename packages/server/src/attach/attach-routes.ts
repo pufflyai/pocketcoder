@@ -5,8 +5,9 @@ import {
   ATTACH_FILE_MAX_BYTES,
   AttachRequestSchema,
 } from "@pstdio/pocketcoder-contracts";
-import type { WorkspaceDriver, WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
+import type { Store, WorkspaceDriver, WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 import { type AppEnv, requireScope } from "../http/middleware";
+import { workspaceActivity } from "../workspaces/idle-activity";
 import type { WorkspaceService } from "../workspaces/service";
 import { type AttachLeases, insideRoot } from "./attach-leases";
 
@@ -37,6 +38,7 @@ export function registerAttachRoute(
   app: OpenAPIHono<AppEnv>,
   leases: AttachLeases,
   driver: Pick<WorkspaceDriver, "workspaceTools">,
+  store: Pick<Store, "updateWorkspace">,
 ) {
   app.post("/v1/attach", async (c) => {
     const parsed = AttachRequestSchema.safeParse(await c.req.json().catch(() => null));
@@ -51,18 +53,22 @@ export function registerAttachRoute(
     const path = operation.op === "exec" ? operation.cwd : operation.path;
     if (!insideRoot(lease.root, path))
       throw new ApiError("validation.invalid", `Paths must stay inside the checkout ${lease.root}.`);
-    const tools = await toolsOf(driver, workspace);
     if (operation.op === "exec")
       return c.json(
-        await reach(() =>
-          tools.exec({
-            command: operation.command,
-            cwd: operation.cwd,
-            env: operation.env,
-            timeoutMs: operation.timeoutMs ?? ATTACH_EXEC_MAX_MS,
-          }),
-        ),
+        await withAttachedActivity(store, workspace, lease.expiresAt, async () => {
+          const tools = await toolsOf(driver, workspace);
+          return reach(() =>
+            tools.exec({
+              command: operation.command,
+              cwd: operation.cwd,
+              env: operation.env,
+              timeoutMs: operation.timeoutMs ?? ATTACH_EXEC_MAX_MS,
+            }),
+          );
+        }),
       );
+    const tools = await toolsOf(driver, workspace);
+    await workspaceActivity(store, workspace).record();
     if (operation.op === "read") {
       const bytes = await reach(() => tools.read(operation.path));
       return c.json({ contentBase64: Buffer.from(bytes).toString("base64") });
@@ -73,6 +79,35 @@ export function registerAttachRoute(
     await reach(() => tools.write(operation.path, content));
     return c.json({});
   });
+}
+
+async function withAttachedActivity<T>(
+  store: Pick<Store, "updateWorkspace">,
+  workspace: WorkspaceRow,
+  expiresAt: Date,
+  work: () => Promise<T>,
+) {
+  const { intervalMs, record } = workspaceActivity(store, workspace);
+  await record();
+  const stopAt = Math.min(expiresAt.getTime(), workspace.deadlineAt.getTime());
+  let pending: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    if (Date.now() >= stopAt) clearInterval(timer);
+    else
+      pending ??= record()
+        .catch(() => {})
+        .finally(() => {
+          pending = undefined;
+        });
+  }, intervalMs);
+  timer.unref();
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+    await pending;
+    if (Date.now() < stopAt) await record().catch(() => {});
+  }
 }
 
 async function toolsOf(driver: Pick<WorkspaceDriver, "workspaceTools">, workspace: WorkspaceRow) {

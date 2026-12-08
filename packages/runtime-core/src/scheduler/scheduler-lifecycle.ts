@@ -33,6 +33,7 @@ export class SchedulerLifecycle {
       at,
       patch: { terminalIntent: terminalState },
       ...(reason === "deadline_expired" ? { expectedDeadlineAt: row.deadlineAt } : {}),
+      ...(reason === "idle_expired" && row.lastActivityAt ? { expectedLastActivityAt: row.lastActivityAt } : {}),
     });
     if (!updated) {
       return null;

@@ -7,6 +7,7 @@
     "e2b-live-fixture.ts",
     "e2b-helm*.ts",
     "e2b-preview.ts",
+    "e2b-development.ts",
     "e2b-ci-*.ts",
     "e2b-source.ts",
     "e2b-managed-sessions.ts",

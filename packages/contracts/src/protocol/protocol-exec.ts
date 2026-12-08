@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { parseDurationMs } from "../common/duration";
 import { DisplaySchema } from "../displays/display";
 import { CONVERSATION_RESTORE_CAPABILITIES, LAUNCH_MODES, SourceDescriptorSchema } from "../persistence/persistence";
 import { PreviewsSchema } from "../previews/preview";
 import { HarnessSchema, ServiceSchema, SetupStepSchema, TimeoutsSchema } from "../templates/template";
+import type { Terminal } from "../templates/template-alpha-schema";
+import { TERMINAL_REPLAY_BUFFER_BYTES } from "../terminals/terminal";
 import { WaitingRuntimeSpecSchema } from "../workspaces/finite-process";
 import { RestoreTransferSpecSchema } from "./protocol-checkpoint";
 
@@ -90,3 +93,18 @@ export const ExecSpecSchema = z.object({
 });
 
 export type ExecSpec = z.infer<typeof ExecSpecSchema>;
+
+export function terminalExecSpec(
+  terminal: Terminal | undefined,
+  materializeEnv: (env: Terminal["env"]) => Terminal["env"],
+) {
+  if (!terminal) return null;
+  return {
+    command: terminal.command,
+    env: materializeEnv(terminal.env),
+    ...(terminal.cwd ? { cwd: terminal.cwd } : {}),
+    max_sessions: terminal.maxSessions,
+    idle_timeout_seconds: Math.ceil(parseDurationMs(terminal.idleTimeout) / 1000),
+    replay_buffer_bytes: TERMINAL_REPLAY_BUFFER_BYTES,
+  };
+}

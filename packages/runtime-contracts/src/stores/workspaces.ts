@@ -188,6 +188,7 @@ export interface TransitionRequest {
   at: Date;
   patch?: WorkspacePatch;
   expectedConnectionEpoch?: number;
+  expectedLastActivityAt?: Date;
   expectedDeadlineAt?: Date;
   check?: () => void;
 }
