@@ -1,6 +1,6 @@
 # Candidate images
 
-The image workflow builds seven image roles from one source commit for Linux amd64 and arm64.
+The image workflow builds eight image roles from one source commit for Linux amd64 and arm64.
 The workflow runs each architecture on a native runner. Local amd64 emulation
 helps find defects but does not replace native acceptance.
 
@@ -13,6 +13,7 @@ helps find defects but does not replace native acceptance.
 | egress | `packages/egress/Dockerfile` | Restricted-network proxy for both drivers |
 | manager | `deploy/image/manager.Dockerfile` | Private account database, finite owner bootstrap and account reconciliation |
 | gateway | `deploy/image/gateway.Dockerfile` | Optional developer sign-in and scoped machine credentials |
+| rivet-worker | `deploy/rivet/workspace-worker.Dockerfile` | AgentOS workspace worker for Rivet Engine |
 
 Real agent images extend the workspace image and install the reviewed agent
 and its application tools. These probe images do not install every agent CLI.
@@ -52,6 +53,7 @@ first start's file syncs took several seconds. The desktop image must stay below
 Native session requests through controllers, real
 filesystem and checkpoint security tests, authenticated desktop and browser
 viewers, and the existing Docker and Kubernetes egress conformance tests.
+The Rivet worker connects to a disposable Engine and completes a managed workspace turn.
 The manager provisions two accounts through its HTTP API, claims finite owner
 keys, proves account isolation, and keeps its inventory across restart.
 Its sampler must record physical private-volume bytes. The server image ships

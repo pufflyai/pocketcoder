@@ -12,6 +12,9 @@ import { loadConfig } from "../config/config";
 import { startPocketCoderServer } from "../lifecycle/lifecycle";
 import { waitFor } from "./e2e-test-support";
 
+const candidateImage = process.env.POCKETCODER_RIVET_CONFORMANCE_IMAGE;
+const skipWithoutDocker = !dockerAvailable && !candidateImage;
+
 function freePort() {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const port = Number(server.port);
@@ -47,10 +50,15 @@ async function ownerToken(directory: string) {
 
 // A controller on a real Engine and worker, with an owner key that publishes templates and creates workspaces.
 async function rivetController() {
+  if (!dockerAvailable) throw new Error("Docker is required to qualify the packaged Rivet worker");
   const root = await realpath(await mkdtemp(join(tmpdir(), "pc-rivet-workspace-")));
   const engine = await startRivetEngine();
   const logs: string[] = [];
-  const worker = await startRivetWorker(engine);
+  const worker = await startRivetWorker(engine, { image: candidateImage }).catch(async (error) => {
+    await engine.close();
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  });
   const tokenFile = join(root, "rivet-client-token");
   await writeFile(tokenFile, await engine.clientToken(), { mode: 0o600 });
   const port = freePort();
@@ -115,12 +123,17 @@ async function rivetController() {
   };
 }
 
-test.skipIf(!dockerAvailable)(
+test.skipIf(skipWithoutDocker)(
   "a managed workspace on a Rivet Engine reaches ready and completes one echo turn",
   async () => {
     const rivet = await rivetController();
     try {
       const { sdk } = rivet;
+      if (candidateImage) {
+        const inspected = Bun.spawnSync(["docker", "image", "inspect", "--format", "{{.Id}}", candidateImage]);
+        expect(inspected.exitCode).toBe(0);
+        expect(rivet.worker.template.spec.image).toEndWith(`@${inspected.stdout.toString().trim()}`);
+      }
       const id = await rivet.launch(rivet.worker.template);
       await waitFor(
         async () => {
@@ -163,7 +176,7 @@ test.skipIf(!dockerAvailable)(
 
 // The worker reports the failed install as a setup step, so the workspace fails with that cause at
 // once instead of waiting until the controller finds it lost.
-test.skipIf(!dockerAvailable)(
+test.skipIf(skipWithoutDocker)(
   "a Rivet workspace whose pinned package cannot be installed fails with a setup cause",
   async () => {
     const rivet = await rivetController();

@@ -13,6 +13,7 @@ test("a release tag gives every role its version tag and latest", () => {
     "egress",
     "manager",
     "gateway",
+    "rivet-worker",
   ]);
   expect(plan[0]).toEqual({
     role: "server",

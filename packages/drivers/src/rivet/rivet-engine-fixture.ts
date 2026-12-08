@@ -97,7 +97,6 @@ export async function startRivetEngine() {
     pool: "default",
     // Client and worker tokens like the ones PC-222's operator issues to the controller and workers.
     clientToken: (seconds = 600) => token(seconds, []),
-    // A worker also writes its pool's settings when it starts, so it needs the pool grant.
     workerToken: (seconds = 600) =>
       token(seconds, [
         { resource: "node", target: "any", operations: ["create", "read", "update", "delete", "list"] },
