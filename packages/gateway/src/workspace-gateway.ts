@@ -12,6 +12,7 @@ import type { Connection } from "./settings";
 const workspace = "/v1/workspaces";
 const workspaceId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const workspaceRead = new RegExp(`^${workspace}/${workspaceId}(?:/(?:changes|logs|conversation(?:/open)?))?$`, "i");
+const workspaceChanges = new RegExp(`^${workspace}/${workspaceId}/changes$`, "i");
 const workspaceConversations = new RegExp(`^${workspace}/${workspaceId}/conversations(?:/${workspaceId})?$`, "i");
 const workspaceLogs = new RegExp(`^${workspace}/${workspaceId}/logs$`, "i");
 const workspaceConversationPage = new RegExp(
@@ -38,8 +39,17 @@ export function serveWorkspaceGateway(
   fetch: (request: Request) => Promise<Response>,
   address = { hostname: "0.0.0.0", port: 8080 },
 ) {
-  // Renewal can use separate controller probe and issuance calls before forwarding.
-  return Bun.serve({ ...address, idleTimeout: 60, maxRequestBodySize: workspaceRequestLimit, fetch });
+  return Bun.serve({
+    ...address,
+    idleTimeout: 60,
+    maxRequestBodySize: workspaceRequestLimit,
+    fetch(request, server) {
+      // An expired key can require two long polls and two issue calls before sending a response.
+      if (request.method === "GET" && workspaceChanges.test(new URL(request.url).pathname))
+        server.timeout(request, 110);
+      return fetch(request);
+    },
+  });
 }
 
 export function isWorkspaceRequest(method: string, pathname: string) {
@@ -141,7 +151,7 @@ export async function forwardWorkspaceRequest(
       redirect: "error",
       signal: AbortSignal.any([
         request.signal,
-        AbortSignal.timeout(requestUrl.pathname.endsWith("/changes") ? 40_000 : 8_000),
+        AbortSignal.timeout(workspaceChanges.test(requestUrl.pathname) ? 40_000 : 8_000),
       ]),
     });
     if (response.status === 204) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });

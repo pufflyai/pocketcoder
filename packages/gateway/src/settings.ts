@@ -78,7 +78,9 @@ export function parseSettings(input: unknown) {
     throw new Error(`Invalid enrollment configuration at ${result.error.issues[0]?.path.join(".") || "root"}.`);
   }
   const { issuer, clientId, publicOrigin, tenants, machines } = result.data;
-  const bindings = new Map(tenants.map((entry) => [entry.subject ?? `email:${entry.email}`, entry]));
+  const bindings = new Map(
+    tenants.map((entry) => [entry.subject ? `subject:${entry.subject}` : `email:${entry.email}`, entry]),
+  );
   const machineBindings = new Map(machines.map((entry) => [entry.tokenDigest, entry]));
   const enrolledEmails = tenants.flatMap((entry) => entry.email ?? []);
   if (bindings.size !== tenants.length || new Set(enrolledEmails).size !== enrolledEmails.length) {
@@ -95,7 +97,10 @@ export function parseSettings(input: unknown) {
 export type EnrollmentSettings = ReturnType<typeof parseSettings>;
 
 export function findEnrollment(settings: EnrollmentSettings, identity: { subject: string; email?: string }) {
-  const key = settings.bindings.has(identity.subject) ? identity.subject : `email:${identity.email}`;
+  const subjectKey = `subject:${identity.subject}`;
+  const key = settings.bindings.has(subjectKey) ? subjectKey : identity.email && `email:${identity.email}`;
+  if (!key) return undefined;
   const binding = settings.bindings.get(key);
-  return binding && (!binding.email || binding.email === identity.email) ? { key, binding } : undefined;
+  if (!binding || (binding.email && binding.email !== identity.email)) return undefined;
+  return { key: binding.subject ?? key, binding };
 }

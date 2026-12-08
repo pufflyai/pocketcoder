@@ -147,8 +147,11 @@ export function createEnrollment(
   async function refresh(digest: string, probe = false): Promise<Access> {
     const session = await sessions.active(digest, now());
     if (!session) return { error: "sign_in_again", status: 401 };
-    const binding = settings.bindings.get(session.subject);
-    if (!binding || bindingIdentity(binding) !== session.binding) {
+    // Keep saved session keys readable during rollout. The fingerprint distinguishes overlapping keys.
+    const binding = [settings.bindings.get(`subject:${session.subject}`), settings.bindings.get(session.subject)].find(
+      (candidate) => candidate && bindingIdentity(candidate) === session.binding,
+    );
+    if (!binding) {
       await sessions.revoke(digest);
       cachedKeys.delete(digest);
       return { error: "sign_in_again", status: 401 };

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { openDeviceSessions } from "./device-sessions";
+import { openDeviceSessions, sessionDigest } from "./device-sessions";
 import { createEnrollment } from "./enrollment";
 import { deviceLogin, parseSettings } from "./settings";
 import { serveWorkspaceGateway } from "./workspace-gateway";
@@ -177,6 +177,7 @@ test("device sessions survive a restart and stop renewing after an account is re
   try {
     const signIn = createEnrollment(settings, { keys: jwks, sessions, requestController });
     const enrolled = deviceLogin.parse(await (await signIn(request(await token()))).json());
+    expect(sessions.active(sessionDigest(enrolled.sessionToken), Date.now())?.subject).toBe(subject);
     sessions.close();
     sessions = openDeviceSessions(file);
     const restart = createEnrollment(settings, { keys: jwks, sessions, requestController });

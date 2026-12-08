@@ -30,7 +30,7 @@ Use a unique controller principal ID for each developer and machine identity con
 
 The gateway keeps workspace log responses to at most 12 chunks per page and conversation history to at most three messages per page. Use the returned cursor to read the next page. If a conversation page still exceeds 5 MiB, request fewer messages.
 
-For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
+For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Keep the config file private and readable by container UID 1000. Before starting Compose with SQLite, create the state directory with owner UID 1000, group GID 1000, and mode `0700`. Preserve this directory across upgrades. Compose mounts the configuration read-only.
 
 For Kubernetes, use `deploy/kubernetes/gateway` as a base. Pin the gateway image digest in your overlay and create `pocketcoder-gateway-config` with a `config.json` entry. Point your ingress at the gateway Service on port 8080. Keep one replica for the SQLite session database.
 

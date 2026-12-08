@@ -77,15 +77,32 @@ async function waitForAuthorization(stream: ReadableStream<Uint8Array>) {
   try {
     for (;;) {
       const chunk = await reader.read();
+      if (chunk.done) {
+        output += `${decoder.decode()}\n`;
+      } else {
+        output += decoder.decode(chunk.value, { stream: true });
+      }
+      const link = /^(https:\/\/[^\r\n]+\/authorize\?[^\r\n]+)\r?\n/m.exec(output);
+      if (link?.[1]) return new URL(link[1]);
       if (chunk.done) throw new Error("The CLI exited before printing the browser URL.");
-      output += decoder.decode(chunk.value, { stream: true });
-      const link = /^https:\/\/[^\n]+\/authorize\?[^\n]+$/m.exec(output);
-      if (link) return new URL(link[0]);
     }
   } finally {
     reader.releaseLock();
   }
 }
+
+test("the browser fixture waits for the full authorization URL line", async () => {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode("https://localhost/authorize?client_id=fixture"));
+      controller.enqueue(encoder.encode("&state=state-fixture\n"));
+      controller.close();
+    },
+  });
+  const authorization = await waitForAuthorization(stream);
+  expect(authorization.searchParams.get("state")).toBe("state-fixture");
+});
 
 test("pcd auth login completes the browser callback and saves only the device session", async () => {
   const folder = mkdtempSync(join(tmpdir(), "pcd-login-"));
