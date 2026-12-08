@@ -333,6 +333,7 @@ JSON
 
 ```text
 GET  /v1/workspaces                    scope workspaces:read    filters: external_id, state, template, metadata, created_after, created_before, limit, cursor
+GET  /v1/workspaces/activity           scope workspaces:read    query: range (hour, day, week)
 GET  /v1/workspaces/{id}               scope workspaces:read
 POST /v1/workspaces/{id}/cancel        scope workspaces:cancel  idempotent; returns the current resource
 GET  /v1/workspaces/{id}/changes       scope workspaces:read    query: after (change_cursor), wait (0..30 seconds)
@@ -340,6 +341,19 @@ GET  /v1/workspaces/{id}/logs          scope logs:read          query: cursor (o
 GET  /v1/workspaces/{id}/network-events scope network:read      query: cursor (opaque), limit
 GET  /v1/workspaces/{id}/terminal-sessions scope terminal:read  query: cursor (opaque), limit
 ```
+
+Activity defaults to the last 24 hours. It returns the current active count as
+`running`, the maximum count in the range as `peak`, and the overall and
+per-template count histories. Each point gives a Unix timestamp in milliseconds
+and the count from that timestamp until the next point. Active time includes
+provisioning and shutdown. It excludes queued, paused, and ended workspaces.
+
+The controller reads only the caller's workspace history. An effective `admin`
+grant or the explicit `workspaces:activity:all` grant enables the aggregate
+across owners. The latter grants activity only and requires `workspaces:read`.
+Grant it only to administrators who use restricted sign-in credentials.
+
+Use `pcd workspaces activity --range hour` or `client.workspaces.activity("hour")`.
 
 `provider_artifact` names the exact provider build a workspace started from, such
 as `{"kind": "e2b-template", "id": "<template ID>", "build": "<build ID>"}` on E2B.

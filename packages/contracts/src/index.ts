@@ -342,3 +342,4 @@ export {
   WorkspaceResourceSchema,
   type WorkspaceState,
 } from "./workspaces/workspace";
+export * from "./workspaces/workspace-activity";
