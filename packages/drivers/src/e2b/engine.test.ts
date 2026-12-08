@@ -63,9 +63,26 @@ test("stopping a job also ends its engine before the outputs are copied", async 
   await stopJob(vm.run, { container: "job-container", engine: true }, 7);
   expect(vm.commands).toEqual([
     ["docker", "stop", "--time", "7", "job-container"],
-    ["docker", "rm", "--force", ENGINE],
+    ["docker", "ps", "--all", "--quiet", "--filter", `name=^/${ENGINE}$`],
+    ["docker", "rm", "--force", "container-id"],
   ]);
   const plain = recordingVm();
   await stopJob(plain.run, { container: "job-container" }, 7);
   expect(plain.commands).toEqual([["docker", "stop", "--time", "7", "job-container"]]);
+});
+
+test("an output collection retry can stop a job after its engine was already removed", async () => {
+  let enginePresent = true;
+  const run = async (args: string[]) => {
+    if (args[1] === "ps") return enginePresent ? "engine-id" : "";
+    if (args[1] === "rm") {
+      if (!enginePresent) throw new Error("engine already removed");
+      enginePresent = false;
+    }
+    return "";
+  };
+  const job = { container: "job-container", engine: true };
+  await stopJob(run, job, 7);
+  expect(enginePresent).toBe(false);
+  await stopJob(run, job, 7);
 });

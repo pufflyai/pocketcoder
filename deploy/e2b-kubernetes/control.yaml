@@ -162,7 +162,7 @@ spec:
                 case "$v" in ''|*[!0-9]*) echo "e2b-limits: $v is not a whole number" >&2; exit 2 ;; esac
               done
               limits="max_ram_mb=$MAX_RAM_MB, max_vcpu=$MAX_VCPU, max_length_hours=$MAX_LENGTH_HOURS, disk_mb=$DISK_MB, max_disk_size_mb=$MAX_DISK_SIZE_MB"
-              psql "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" -v ON_ERROR_STOP=1 \
+              psql "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" --single-transaction -v ON_ERROR_STOP=1 \
                 -c "update tiers set $limits" \
                 -c "update default_limits set $limits" \
                 -c "update project_limits set $limits"

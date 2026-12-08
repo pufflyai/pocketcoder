@@ -69,5 +69,8 @@ export function engineWorkloadArgs() {
 // writing to its output folders while the controller copies them.
 export async function stopJob(run: SandboxCommand, job: { container: string; engine?: boolean }, graceSeconds: number) {
   await run(["docker", "stop", "--time", String(graceSeconds), job.container], (graceSeconds + 30) * 1000);
-  if (job.engine) await run(["docker", "rm", "--force", ENGINE], 60_000);
+  if (!job.engine) return;
+  // Output collection may retry after the engine has already been removed.
+  const engine = await run(["docker", "ps", "--all", "--quiet", "--filter", `name=^/${ENGINE}$`]);
+  if (engine) await run(["docker", "rm", "--force", engine], 60_000);
 }

@@ -14,6 +14,16 @@ test("a CI job may ask for its own container engine", async () => {
   expect(parsed.workload?.spec.containerEngine).toEqual({ memory: "2Gi" });
 });
 
+test("the engine memory meets Docker's minimum", async () => {
+  const raw = await engineTemplate();
+  for (const memory of ["0Mi", "5Mi", "0Gi"]) {
+    raw.spec.containerEngine.memory = memory;
+    expect(() => runtimeTemplateDefinition(raw)).toThrow("at least 6Mi");
+  }
+  raw.spec.containerEngine.memory = "6Mi";
+  expect(runtimeTemplateDefinition(raw).workload?.spec.containerEngine?.memory).toBe("6Mi");
+});
+
 test("only an unrestricted CI job may ask for a container engine", async () => {
   // The engine can make the job root in its VM, where it could bypass the in-VM egress companion.
   const restricted = await engineTemplate();
