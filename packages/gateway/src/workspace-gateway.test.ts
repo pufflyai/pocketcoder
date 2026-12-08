@@ -119,6 +119,39 @@ test("the ordinary workspace routes upload an input and read a retained job repo
   expect(new Uint8Array(await exported.arrayBuffer())).toEqual(bytes);
 });
 
+test("binary reports can exceed the gateway's JSON response limit", async () => {
+  const chunks = [new Uint8Array(3 * 1024 * 1024).fill(0x66), new Uint8Array(3 * 1024 * 1024).fill(0xff)];
+  const report = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  const response = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/exports/${workspace}/content`),
+    key,
+    async () => new Response(report, { headers: { "content-type": "application/octet-stream" } }),
+  );
+  expect(response.status).toBe(200);
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.concat(chunks));
+});
+
+test("the gateway never relays credential bytes split across download chunks", async () => {
+  const report = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("result pkt_"));
+      controller.enqueue(new TextEncoder().encode("fixture"));
+      controller.close();
+    },
+  });
+  const response = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/exports/${workspace}/content`),
+    key,
+    async () => new Response(report, { headers: { "content-type": "application/octet-stream" } }),
+  );
+  await expect(response.arrayBuffer()).rejects.toThrow("protected credential");
+});
+
 test("large conversation history keeps its cursor while fitting the gateway response budget", async () => {
   const result = await forwardWorkspaceRequest(
     new Request(`https://gateway.example.com/v1/workspaces/${workspace}/conversation?cursor=previous`),

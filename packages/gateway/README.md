@@ -33,8 +33,8 @@ The gateway keeps workspace log responses to at most 12 chunks per page and conv
 Finite jobs use the same workspace and execution routes as other clients. To
 use uploaded workspace inputs and retained output files, grant the identity
 `attachments:write` and `outputs:read` as needed. The gateway accepts up to
-2 MiB per upload and returns up to 5 MiB per download. The controller still
-applies the template's limits.
+16 MiB per attachment and streams retained files. The controller still applies
+the template's limits.
 
 For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
 

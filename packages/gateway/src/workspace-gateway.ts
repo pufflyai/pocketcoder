@@ -32,6 +32,7 @@ const executionWrite = new RegExp(
 );
 const workspaceCancel = new RegExp(`^${workspace}/${workspaceId}/cancel$`, "i");
 export const workspaceRequestLimit = 2 * 1024 * 1024;
+const workspaceAttachmentLimit = 16 * 1024 * 1024;
 const responseLimit = 5 * 1024 * 1024;
 // JSON escaping can expand a 64 KiB log chunk or 256 KiB message sixfold.
 const gatewayLogPageLimit = 12;
@@ -43,7 +44,7 @@ export function serveWorkspaceGateway(
   address = { hostname: "0.0.0.0", port: 8080 },
 ) {
   // Renewal can use separate controller probe and issuance calls before forwarding.
-  return Bun.serve({ ...address, idleTimeout: 60, maxRequestBodySize: workspaceRequestLimit, fetch });
+  return Bun.serve({ ...address, idleTimeout: 60, maxRequestBodySize: workspaceAttachmentLimit, fetch });
 }
 
 export function isWorkspaceRequest(method: string, pathname: string) {
@@ -150,18 +151,14 @@ async function workspaceResponse(response: Response, path: string, token: string
       status: response.status,
     });
   }
-  const data = await responseBytes(response);
   if (response.status === 200 && workspaceExportContent.test(path)) {
-    if (response.headers.get("content-type") !== "application/octet-stream" || data.includes(token))
+    if (response.headers.get("content-type") !== "application/octet-stream" || !response.body) {
+      await response.body?.cancel();
       return controllerUnavailable();
-    return new Response(data, {
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    }
+    return streamExport(response.body, token);
   }
+  const data = await responseBytes(response);
   const result = JSON.parse(data.toString("utf8")) as unknown;
   if (JSON.stringify(result).includes(token)) return controllerUnavailable();
   if (response.status >= 400 && !ErrorEnvelopeSchema.safeParse(result).success) {
@@ -172,6 +169,33 @@ async function workspaceResponse(response: Response, path: string, token: string
   return workspaceJson(result, response.status);
 }
 
+function streamExport(source: ReadableStream<Uint8Array>, token: string) {
+  const withheldBytes = Buffer.byteLength(token) - 1;
+  let tail = Buffer.alloc(0);
+  const body = source.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        // Check across read boundaries before releasing any bytes of the key.
+        const buffer = Buffer.concat([tail, chunk]);
+        if (buffer.includes(token)) throw new Error("The controller returned a protected credential.");
+        const keepFrom = Math.max(0, buffer.length - withheldBytes);
+        if (keepFrom) controller.enqueue(buffer.subarray(0, keepFrom));
+        tail = buffer.subarray(keepFrom);
+      },
+      flush(controller) {
+        if (tail.length) controller.enqueue(tail);
+      },
+    }),
+  );
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 export async function forwardWorkspaceRequest(
   request: WorkspaceRequest,
   key: Connection,
@@ -180,11 +204,12 @@ export async function forwardWorkspaceRequest(
   const requestUrl = new URL(request.url);
   const target = controllerRequestUrl(key.endpoint, requestUrl);
   const upload = request.method === "PUT" && workspaceAttachment.test(requestUrl.pathname);
+  const download = request.method === "GET" && workspaceExportContent.test(requestUrl.pathname);
   try {
     let body: ArrayBuffer | undefined;
     if ((request.method === "POST" || upload) && request.body) {
       body = await request.arrayBuffer();
-      if (body.byteLength > workspaceRequestLimit) {
+      if (body.byteLength > (upload ? workspaceAttachmentLimit : workspaceRequestLimit)) {
         return workspaceError("request.body_too_large", "The workspace request exceeds the gateway limit.");
       }
     }
@@ -194,10 +219,7 @@ export async function forwardWorkspaceRequest(
       headers: controllerHeaders(request, key.token, upload),
       body,
       redirect: "error",
-      signal: AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(requestUrl.pathname.endsWith("/changes") ? 40_000 : 8_000),
-      ]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(requestTimeout(requestUrl.pathname, download))]),
     });
     return await workspaceResponse(response, requestUrl.pathname, key.token);
   } catch (error) {
@@ -206,4 +228,10 @@ export async function forwardWorkspaceRequest(
     }
     return controllerUnavailable();
   }
+}
+
+function requestTimeout(path: string, download: boolean) {
+  if (download) return 300_000;
+  if (path.endsWith("/changes")) return 40_000;
+  return 8_000;
 }
