@@ -19,7 +19,12 @@ export async function resolveDisposableStorageRef(
   // physical reference if publication succeeded and saving its reply failed.
   const found = (await driver.listStorage()).find(({ storageId }) => storageId === allocation.id);
   if (!found) return;
-  if (found.workspaceId !== allocation.workspaceId) throw new Error("Shared allocation belongs to another workspace");
+  // An incomplete staging directory may have no manifest yet. Its recorded
+  // allocation ID is sufficient because only the controller can write there.
+  const incompleteStage = found.ref.staged === true && found.workspaceId === null;
+  if (!incompleteStage && found.workspaceId !== allocation.workspaceId) {
+    throw new Error("Shared allocation belongs to another workspace");
+  }
   await store.updateWorkspaceStorage(allocation.id, { providerRef: found.ref }, new Date());
   return found.ref;
 }

@@ -143,7 +143,7 @@ export {
   type ExecutionTransport,
   PROJECTION_CAPACITY_WAIT_MS,
 } from "./scheduler/execution-dispatcher";
-export { stopWorkspaceProvider } from "./scheduler/provider-termination";
+export { cleanupUncommittedProvider, stopWorkspaceProvider } from "./scheduler/provider-termination";
 export {
   type AdmissionLimits,
   type ConnectionHub,

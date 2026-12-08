@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ApiError, digestOf, isTerminal } from "@pstdio/pocketcoder-contracts";
 import {
+  cleanupUncommittedProvider,
   type PrincipalRow,
   stopWorkspaceProvider,
   type WorkspaceOperationRow,
@@ -89,13 +90,7 @@ export class PersistencePurgeService {
         reason = "purge_operation_in_progress";
         throw new Error(reason);
       }
-      if (driver.kind === "kubernetes" && needsKubernetesStopProof(workspace)) {
-        // Job disappearance cannot prove a disconnected node stopped. Capture
-        // proof before any removal, or require the proof saved by an earlier stop.
-        await stopWorkspaceProvider(store, driver, workspace, 1, this.context.now(), false);
-        const stopped = await store.getWorkspace(workspaceId);
-        if (!stopped?.providerRef?.terminationEvidence) throw new Error(reason);
-      }
+      if (driver.kind === "kubernetes") await this.proveKubernetesStop(workspace);
       hub.close(workspaceId);
       if (!isTerminal(workspace.state)) {
         if (workspace.state === "queued") {
@@ -136,6 +131,26 @@ export class PersistencePurgeService {
         this.context.now(),
       );
     }
+  }
+
+  private async proveKubernetesStop(workspace: WorkspaceRow) {
+    const { store, driver } = this.context.deps;
+    const at = this.context.now();
+    if (workspace.providerRef) {
+      // Capture the exact Job's proof before removal. A missing Job alone
+      // cannot prove that a disconnected node stopped.
+      await stopWorkspaceProvider(store, driver, workspace, 1, at, false);
+      if (!(await store.getWorkspace(workspace.id))?.providerRef?.terminationEvidence)
+        throw new Error("Workspace provider stop is not proven");
+      return;
+    }
+    if (workspace.launchAttempts === 0 || workspace.state === "queued") return;
+    if (workspace.terminalAt) {
+      if (workspace.reasonCode === "launch_failed") return;
+      const history = await store.listStateHistory(workspace.id);
+      if (history.some((entry) => entry.toState === workspace.state && entry.fromState === "queued")) return;
+    }
+    await cleanupUncommittedProvider(store, driver, workspace, 1, at);
   }
 
   // The purge fence blocks every new grant and write. Cancel admitted copies
@@ -200,13 +215,4 @@ export class PersistencePurgeService {
     }
     return false;
   }
-}
-
-function needsKubernetesStopProof(workspace: WorkspaceRow) {
-  if (workspace.providerRef) return true;
-  // Requeued attempts and settled launch failures have already fenced the
-  // provider. In these states there may never have been a Job to reference.
-  const launchSettled =
-    workspace.state === "queued" || (workspace.state === "failed" && workspace.reasonCode === "launch_failed");
-  return workspace.launchAttempts > 0 && !launchSettled;
 }

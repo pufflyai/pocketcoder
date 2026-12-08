@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { finiteOutputMounts } from "@pstdio/pocketcoder-contracts";
@@ -11,7 +11,7 @@ import { FakeDriver } from "@pstdio/pocketcoder-testkit";
 import { prepareDisposableRuntimeStorage } from "./disposable-runtime-storage";
 import { finiteExportCleanup, finiteExports } from "./finite-exports";
 
-test.each(["stored", "interrupted"])(
+test.each(["stored", "interrupted", "staged"])(
   "canceling an unstarted finite workspace releases its %s shared allocation",
   async (mode) => {
     const f = await executionFixture();
@@ -45,7 +45,13 @@ test.each(["stored", "interrupted"])(
       expect(await storage.listStorage()).toHaveLength(1);
       const allocation = await f.store.getWorkspaceStorage(f.id);
       if (!allocation) throw new Error("Shared allocation missing");
-      if (mode === "interrupted") await f.store.updateWorkspaceStorage(allocation.id, { providerRef: {} }, now);
+      if (mode === "staged") {
+        const ref = { kind: storage.kind, id: allocation.id };
+        await storage.completeExtraction(ref);
+        await storage.deleteStorage(ref);
+        await mkdir(join(root, "shared", "pending", allocation.id), { recursive: true });
+      }
+      if (mode !== "stored") await f.store.updateWorkspaceStorage(allocation.id, { providerRef: {} }, now);
       await new Scheduler({
         store: f.store,
         driver: new FakeDriver(),

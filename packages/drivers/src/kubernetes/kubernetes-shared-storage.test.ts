@@ -31,7 +31,10 @@ test("retains output after compute removal until trusted extraction is complete"
     };
     const interrupted = join(root, "pending", input.storageId);
     await mkdir(join(interrupted, "output"), { recursive: true });
+    const unrelated = join(root, "pending", randomUUID());
+    await mkdir(unrelated, { recursive: true });
     const allocation = await storage.allocate(input);
+    await rm(unrelated, { recursive: true });
     const retried = await new KubernetesSharedStorage(storage.options).allocate(input);
     expect(retried.ref.uid).toBe(input.uid);
     expect(retried.ref.gid).toBe(input.gid);

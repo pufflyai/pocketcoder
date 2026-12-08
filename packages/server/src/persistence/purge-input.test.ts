@@ -52,34 +52,46 @@ test("provider input cleanup failure keeps purge pending and retries", async () 
   expect(await Bun.file(app.egress).exists()).toBe(false);
 });
 
-test("purge settles after a Kubernetes launch failed before submitting a Job", async () => {
-  const app = await server(await createStore());
-  Object.assign(app.driver, {
-    kind: "kubernetes",
-    create() {
-      throw new ProviderNotSubmittedError(new Error("provider admission was refused before submission"));
-    },
-  });
-  const response = await app.request("/v1/workspaces", {
-    method: "POST",
-    headers: { "idempotency-key": "never-submitted" },
-    body: JSON.stringify({ external_id: "never-submitted", template: { name: "fixture-persistent" } }),
-  });
-  expect(response.status).toBe(201);
-  const { id } = (await response.json()) as { id: string };
-  for (let attempt = 0; attempt < DEFAULT_LIMITS.maxLaunchAttempts; attempt++) await app.scheduler.tick();
-  expect(await app.store.getWorkspace(id)).toMatchObject({
-    state: "failed",
-    reasonCode: "launch_failed",
-    providerRef: null,
-  });
-  const purge = await app.request(`/v1/workspaces/${id}/purge`, {
-    method: "POST",
-    headers: { "idempotency-key": "purge-never-submitted" },
-    body: "{}",
-  });
-  expect(purge.status).toBe(202);
-  const operation = (await purge.json()) as { id: string };
-  await app.persistence.retryPurges();
-  expect(await app.store.getOperation(operation.id)).toMatchObject({ state: "succeeded" });
-});
+test.each(["exhausted", "requeued"])(
+  "purge settles when a Kubernetes launch is %s without submitting a Job",
+  async (mode) => {
+    const app = await server(await createStore());
+    Object.assign(app.driver, {
+      kind: "kubernetes",
+      create() {
+        throw new ProviderNotSubmittedError(new Error("provider admission was refused before submission"));
+      },
+    });
+    const response = await app.request("/v1/workspaces", {
+      method: "POST",
+      headers: { "idempotency-key": "never-submitted" },
+      body: JSON.stringify({ external_id: "never-submitted", template: { name: "fixture-persistent" } }),
+    });
+    expect(response.status).toBe(201);
+    const { id } = (await response.json()) as { id: string };
+    if (mode === "exhausted") {
+      for (let attempt = 0; attempt < DEFAULT_LIMITS.maxLaunchAttempts; attempt++) await app.scheduler.tick();
+      expect(await app.store.getWorkspace(id)).toMatchObject({
+        state: "failed",
+        reasonCode: "launch_failed",
+        providerRef: null,
+      });
+    } else {
+      await app.scheduler.tick();
+      const queued = await app.store.getWorkspace(id);
+      expect(queued).toMatchObject({ state: "queued", providerRef: null });
+      expect(queued?.launchAttempts).toBeGreaterThan(0);
+      const canceled = await app.request(`/v1/workspaces/${id}/cancel`, { method: "POST" });
+      expect(await canceled.json()).toMatchObject({ state: "canceled" });
+    }
+    const purge = await app.request(`/v1/workspaces/${id}/purge`, {
+      method: "POST",
+      headers: { "idempotency-key": "purge-never-submitted" },
+      body: "{}",
+    });
+    expect(purge.status).toBe(202);
+    const operation = (await purge.json()) as { id: string };
+    await app.persistence.retryPurges();
+    expect(await app.store.getOperation(operation.id)).toMatchObject({ state: "succeeded" });
+  },
+);

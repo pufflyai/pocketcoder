@@ -136,7 +136,13 @@ export class KubernetesSharedStorage implements WorkspaceStorageDriver {
     let bytes = 0;
     let files = 0;
     for (const row of await this.listStorage()) {
-      const used = counters((await this.record(row.ref)).mounts);
+      const allocation = await this.record(row.ref).catch((error: NodeJS.ErrnoException) => {
+        // An interrupted staging directory was never published or mounted.
+        if (row.ref.staged && (error.code === "ENOENT" || error instanceof SyntaxError)) return null;
+        throw error;
+      });
+      if (!allocation) continue;
+      const used = counters(allocation.mounts);
       bytes += used.bytes;
       files += used.files;
     }
