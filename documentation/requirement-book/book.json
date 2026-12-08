@@ -1,0 +1,634 @@
+{
+  "version": 1,
+  "chapters": [
+    {
+      "id": 1,
+      "title": "Mission and product boundaries",
+      "group": "Core"
+    },
+    {
+      "id": 2,
+      "title": "Templates and workspaces",
+      "group": "Core"
+    },
+    {
+      "id": 3,
+      "title": "Agent sessions",
+      "group": "Core"
+    },
+    {
+      "id": 4,
+      "title": "Workloads",
+      "group": "Core"
+    },
+    {
+      "id": 5,
+      "title": "Files",
+      "group": "Core"
+    },
+    {
+      "id": 6,
+      "title": "Credentials and isolation",
+      "group": "Core"
+    },
+    {
+      "id": 7,
+      "title": "Capacity, idle and recovery",
+      "group": "Core"
+    },
+    {
+      "id": 8,
+      "title": "Deployment and hosting",
+      "group": "Core"
+    },
+    {
+      "id": 9,
+      "title": "API, SDK and CLI",
+      "group": "Core"
+    }
+  ],
+  "rules": [
+    {
+      "ref": "RB 1.A.1",
+      "chapter": 1,
+      "title": "Purpose",
+      "level": 1,
+      "statement": "1. PocketCoder runs isolated workspaces for two kinds of work: agent sessions and workloads.\n2. An agent session is a conversation with a coding agent that has its own files, tools and history.\n3. A workload is compute that runs a command to an end or serves a process, such as a CI job.\n4. PocketCoder owns templates, admission, access, credentials, lifecycle, conversation history and files. Clients build their products on top of it.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "",
+      "acceptance": [],
+      "related": [],
+      "governing": []
+    },
+    {
+      "ref": "RB 1.A.2",
+      "chapter": 1,
+      "title": "One runtime per kind of work",
+      "level": 1,
+      "statement": "1. Agent sessions run on Rivet. Workloads run on E2B.\n2. The template's kind decides the runtime. There is no setting to choose a runtime, and no other runtime.\n3. PocketCoder has no Docker or Kubernetes workspace driver. Kubernetes may host PocketCoder itself, but never runs workspaces directly.\n4. Being opinionated is the point. A new runtime, option or mode needs a human decision and an edit to this book.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "",
+      "acceptance": [],
+      "related": ["RB 2.A.1"],
+      "governing": []
+    },
+    {
+      "ref": "RB 1.A.3",
+      "chapter": 1,
+      "title": "What PocketCoder does not do",
+      "level": 1,
+      "statement": "1. PocketCoder provides no model gateway and does not manage model choice, tokens or spend. The deployment's model gateway owns them. PocketCoder limits physical capacity only.\n2. PocketCoder does not own a consumer's business permissions, approvals or audit. The consumer's own API enforces them.\n3. PocketCoder never names or special-cases a consumer in its code, docs, tests or templates. Consumer needs become general features.\n4. Client user interfaces, such as chat apps, project boards and IDE panels, live in the clients. PocketCoder ships its API, SDK and CLI.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "",
+      "acceptance": [],
+      "related": [],
+      "governing": []
+    },
+    {
+      "ref": "RB 1.A.4",
+      "chapter": 1,
+      "title": "Self-hosted or hosted, never both",
+      "level": 1,
+      "statement": "1. The same PocketCoder release runs self-hosted or as our hosted service.\n2. A self-hosted installation never connects to our hosted service.\n3. Customers of the hosted service use the same API, SDK and CLI as self-hosted users.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "",
+      "acceptance": [],
+      "related": ["RB 8.A.1", "RB 8.A.2"],
+      "governing": []
+    },
+    {
+      "ref": "RB 1.A.5",
+      "chapter": 1,
+      "title": "Mission test",
+      "level": 1,
+      "statement": "Before planning a feature or fix, check that:\n1. it serves agent sessions or workloads;\n2. it keeps the Rivet and E2B split from RB 1.A.2 and adds no new option;\n3. a person and an agent can drive it end to end through the same API, SDK or CLI;\n4. no long-lived credential becomes readable from a workspace;\n5. it would work the same self-hosted and hosted.\nIf the answer is no and you cannot fix that, raise it instead of building it.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "",
+      "acceptance": [],
+      "related": [],
+      "governing": []
+    },
+    {
+      "ref": "RB 1.A.6",
+      "chapter": 1,
+      "title": "Candidates to remove",
+      "level": 1,
+      "statement": "These features exist today but do not clearly serve RB 1.A.1. Each needs a keep or remove decision:\n1. workspace checkpoints, warm pools and Kubernetes shared storage, which only the Docker and Kubernetes drivers use;\n2. interactive terminals and desktop displays;\n3. website previews from E2B workspaces;\n4. native macOS and Windows workers;\n5. the Prompt Studio extensions in `.pstdio/extensions`, which are clients;\n6. the `v1alpha1` template format.",
+      "rationale": "",
+      "status": "proposed",
+      "section": "",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 2.A.1",
+      "chapter": 2,
+      "title": "Two template kinds",
+      "level": 2,
+      "statement": "1. Every template has one kind: `agent` or `workload`.\n2. An `agent` template starts agent sessions on Rivet. A `workload` template starts workloads on E2B.\n3. One template format serves both kinds. A field that does not apply to a kind is refused when the template is validated, not at launch.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "Validating an agent template that sets a workload-only field, such as a container engine, fails and names the field.",
+          "tests": []
+        },
+        {
+          "statement": "A deployment serves agent and workload templates from one controller and one catalog.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 2.A.2",
+      "chapter": 2,
+      "title": "Define and manage templates easily",
+      "level": 2,
+      "statement": "1. A person or agent can write a template file, validate it offline, and publish it as a new version.\n2. Templates can also come from a pinned Git revision (a recipe), so the source of each version is known.\n3. Published versions never change. A changed template is a new version.\n4. People can list templates and versions, see which sessions or workloads use a version, and retire a version.\n5. A profile pins one template version, so a deployment can run two configurations side by side and move between them.\n6. Validation errors name the field and the reason.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "`pcd templates validate <file>` reports every invalid field without a running controller.",
+          "tests": []
+        },
+        {
+          "statement": "Publishing the same version with different content fails.",
+          "tests": []
+        },
+        {
+          "statement": "Two profiles can pin two versions of one template and serve sessions at the same time.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 2.A.3",
+      "chapter": 2,
+      "title": "Workspace lifecycle",
+      "level": 2,
+      "statement": "1. A workspace is one running instance of a template version.\n2. Its state is always one of a fixed, documented set, such as queued, provisioning, ready, paused, stopping and ended.\n3. Callers can stop a workspace. Every workspace has a deadline and ends when it passes.\n4. Purging a workspace deletes everything it stored, including files, outputs and credentials.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 2.A.4",
+      "chapter": 2,
+      "title": "Network rules",
+      "level": 2,
+      "statement": "1. A template chooses unrestricted public access or a list of allowed domains and ports.\n2. Agent sandboxes never reach private, loopback or link-local addresses. Services an agent calls must have a public address.\n3. Workloads follow their template's rules inside their own VM.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": ["RB 3.A.5", "RB 6.A.3"],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 3.A.1",
+      "chapter": 3,
+      "title": "Start and continue a session",
+      "level": 2,
+      "statement": "1. A session belongs to an owner and a profile. The profile names the template version.\n2. Each request carries a caller-chosen ID. Sending the same request again returns the same turn.\n3. When capacity is full, PocketCoder accepts the request and queues it. The session shows that it is queued.\n4. Callers can cancel the running turn and close the session.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 3.A.2",
+      "chapter": 3,
+      "title": "Stream the conversation out",
+      "level": 2,
+      "statement": "1. A session streams typed events while a turn runs: text, tool calls, tool results, errors, files and UI messages.\n2. A client can reconnect from a cursor and receive every event it missed.\n3. The same events stay in the session's history after the turn ends.\n4. Every client, including the CLI and SDK, reads the same events.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A client that disconnects during a turn reconnects with its last cursor and receives the remaining events in order.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 3.A.3",
+      "chapter": 3,
+      "title": "Agent UI messages (A2UI)",
+      "level": 2,
+      "statement": "1. An agent can send A2UI messages to describe user interface for the client to render.\n2. PocketCoder carries each A2UI message as a typed event in the stream and in history, unchanged.\n3. A user's response to that UI reaches the agent as a new request in the same session.\n4. PocketCoder does not render A2UI. Clients do.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "An agent turn that emits an A2UI message produces one UI event in the live stream and the same event in history.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 3.A.4",
+      "chapter": 3,
+      "title": "Resume conversations",
+      "level": 2,
+      "statement": "1. A session continues with the same conversation after it was idle, after a worker or Engine restart, and after the controller restarts.\n2. The agent's files are restored as they were after the last completed turn.\n3. A turn that was running when compute was lost ends as lost. It is never run twice.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": ["RB 7.A.3"],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 3.A.5",
+      "chapter": 3,
+      "title": "Run tools and CLIs",
+      "level": 2,
+      "statement": "1. An agent template declares the command-line tools the agent may run, pinned by version and digest.\n2. Each tool can receive an expiring credential through a credential slot, renewed while the session runs.\n3. Tools reach only the public addresses the template allows.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": ["RB 2.A.4", "RB 6.A.2"],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 3.A.6",
+      "chapter": 3,
+      "title": "Configure the agent",
+      "level": 2,
+      "statement": "1. An agent template sets the agent harness, its instructions and its skills.\n2. The agent calls models only through the deployment's model gateway, with an expiring, session-scoped credential.\n3. A consumer can add instructions, skills and tools without building its own runtime image.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A template that adds a skill and an instruction file starts a session whose agent can use both.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 4.A.1",
+      "chapter": 4,
+      "title": "Run a job",
+      "level": 2,
+      "statement": "1. A workload template names an image and a command.\n2. A caller starts a workload, optionally at a Git revision, and reads its state and exit code.\n3. Its outputs and full log stay readable after its VM is gone.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 4.A.2",
+      "chapter": 4,
+      "title": "Limits and timeouts",
+      "level": 2,
+      "statement": "1. A template sets the run time limit, the maximum age, CPU, memory, disk and output size.\n2. A caller can cancel a workload at any time.\n3. A workload that passes its time limit is stopped and reports that it timed out.\n4. A workload whose outputs exceed the limit reports that clearly instead of failing silently.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A job past its time limit ends as `timed_out` and its partial log is readable.",
+          "tests": []
+        },
+        {
+          "statement": "A canceled job ends as `canceled` within the template's stop grace period.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 4.A.3",
+      "chapter": 4,
+      "title": "Private source",
+      "level": 2,
+      "statement": "1. A workload can check out a private Git repository at an exact revision before its command starts.\n2. The Git credential is revoked before the command starts, so the job's own code never sees it.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 4.A.4",
+      "chapter": 4,
+      "title": "Containers inside a job",
+      "level": 2,
+      "statement": "1. A workload template can ask for its own container engine, so test suites can start containers.\n2. The engine and its privileges stay inside the workload's VM. No host, worker or orchestrator socket is used.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 4.A.5",
+      "chapter": 4,
+      "title": "Long-running workloads",
+      "level": 2,
+      "statement": "1. A workload can run a service instead of a finite command, such as a development machine.\n2. An agent session can attach to such a machine to use its tools and checkout.",
+      "rationale": "",
+      "status": "proposed",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 5.A.1",
+      "chapter": 5,
+      "title": "Upload files",
+      "level": 2,
+      "statement": "1. A client uploads files to a session before or with a request.\n2. Each file is stored once, with its name, media type, size and checksum. Uploading the same bytes again is safe; different bytes under the same ID are refused.\n3. Uploaded files stay available to later turns and after the session resumes on new compute.\n4. Limits apply per file, per session, per owner and per deployment.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "An agent session reads an uploaded PDF in its first turn and again after resuming on a new worker.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 5.A.2",
+      "chapter": 5,
+      "title": "Download files the agent creates",
+      "level": 2,
+      "statement": "1. An agent can mark files it created as results of a turn.\n2. A client lists each turn's results and downloads them.\n3. Results stay readable after the session closes or its compute is gone, until their retention ends.\n4. Reading results never starts compute.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A file the agent publishes in a turn can be downloaded after the session is closed.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 5.A.3",
+      "chapter": 5,
+      "title": "Workload outputs",
+      "level": 2,
+      "statement": "1. A workload template names the folders whose files come back.\n2. A caller lists and downloads them after the workload ends, until their retention ends.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 6.A.1",
+      "chapter": 6,
+      "title": "No long-lived credentials in workspaces",
+      "level": 1,
+      "statement": "1. Anything a workspace can read must be scoped to that workspace and expire with it.\n2. This applies to product code, examples and documentation alike.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "",
+      "acceptance": [],
+      "related": [],
+      "governing": []
+    },
+    {
+      "ref": "RB 6.A.2",
+      "chapter": 6,
+      "title": "Credential slots",
+      "level": 2,
+      "statement": "1. A template declares credential slots. The deployment's issuers fill them.\n2. PocketCoder delivers each credential to the workspace as an expiring file and renews it while the workspace runs.\n3. Stopping or purging a workspace revokes its credentials.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 6.A.3",
+      "chapter": 6,
+      "title": "Isolation",
+      "level": 2,
+      "statement": "1. Each agent session runs in its own sandbox with private files. Sessions never read each other's files or credentials.\n2. Each workload runs in its own VM.\n3. Tenants on one deployment never see each other's sessions, workloads, files or templates.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 6.A.4",
+      "chapter": 6,
+      "title": "Access",
+      "level": 2,
+      "statement": "1. Every caller uses a scoped key that names what it may do and which templates it may use.\n2. Keys that machines use expire and renew automatically.\n3. People sign in through the deployment's identity provider instead of handling keys.",
+      "rationale": "",
+      "status": "proposed",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 7.A.1",
+      "chapter": 7,
+      "title": "Admission and capacity",
+      "level": 2,
+      "statement": "1. Limits cover owners, profiles and the whole deployment.\n2. Over a limit, new work waits in a queue or is refused with a clear reason. Running work is never disturbed.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 7.A.2",
+      "chapter": 7,
+      "title": "Idle sessions",
+      "level": 2,
+      "statement": "1. An idle agent session sleeps and frees its capacity.\n2. The next request wakes it with the same conversation and files.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 7.A.3",
+      "chapter": 7,
+      "title": "Recovery",
+      "level": 2,
+      "statement": "1. Losing a worker, VM or the Engine never loses a completed turn.\n2. PocketCoder notices lost compute, ends the running turn as lost and continues the session on new compute.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": ["RB 3.A.4"],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 7.A.4",
+      "chapter": 7,
+      "title": "Scale target",
+      "level": 2,
+      "statement": "1. One reference deployment holds at least 2,000 concurrent agent sessions.\n2. Each release proves this with a repeatable load test.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 8.A.1",
+      "chapter": 8,
+      "title": "One installation",
+      "level": 2,
+      "statement": "1. One install brings up the controller, the Rivet Engine and workers, and E2B.\n2. It runs on a Kubernetes cluster with ordinary nodes for the controller and Rivet, and x86_64 KVM nodes for E2B.\n3. KVM nodes can be cloud VMs with nested virtualization, such as on Google Cloud or on AWS Intel instance types.\n4. The same install works with one node of each kind for testing and many nodes for capacity.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A fresh cluster serves an agent session and a workload from one install command.",
+          "tests": []
+        }
+      ],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 8.A.2",
+      "chapter": 8,
+      "title": "Hosted service",
+      "level": 2,
+      "statement": "1. We run PocketCoder as a hosted, multi-tenant service from the same release.\n2. A new customer gets a tenant and keys without an operator editing configuration files.",
+      "rationale": "",
+      "status": "proposed",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 8.A.3",
+      "chapter": 8,
+      "title": "Upgrades",
+      "level": 2,
+      "statement": "1. Upgrades change the database only by adding to it, unless a release states otherwise.\n2. Keys, principals, issuers, profiles and templates survive an upgrade.\n3. A controller with invalid configuration or templates refuses to start and says why.\n4. Operators take a database snapshot before upgrading. Rolling back means restoring it.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 8.A.4",
+      "chapter": 8,
+      "title": "Database",
+      "level": 2,
+      "statement": "1. Deployments store controller state in PostgreSQL.\n2. PGlite is only for local development and tests.",
+      "rationale": "",
+      "status": "proposed",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 8.A.5",
+      "chapter": 8,
+      "title": "Local development",
+      "level": 2,
+      "statement": "1. A developer can run PocketCoder and agent sessions on a laptop, including macOS.\n2. Workloads need a Linux KVM host or a shared remote E2B, because E2B cannot run on macOS.",
+      "rationale": "",
+      "status": "proposed",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 9.A.1",
+      "chapter": 9,
+      "title": "One interface for people and agents",
+      "level": 1,
+      "statement": "1. The HTTP API is the product. The SDK and CLI are thin layers over it.\n2. Anything a person can do, an agent can do through the same interface with the same permissions.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "",
+      "acceptance": [],
+      "related": [],
+      "governing": []
+    },
+    {
+      "ref": "RB 9.A.2",
+      "chapter": 9,
+      "title": "Clear errors",
+      "level": 2,
+      "statement": "1. A request for something a template or runtime does not support fails before any state changes, with a stable error code.\n2. Errors say what to do next.",
+      "rationale": "",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 9.A.3",
+      "chapter": 9,
+      "title": "Operators can see what runs",
+      "level": 2,
+      "statement": "1. Operators can see running sessions and workloads per template, queue length, capacity use and failures.\n2. Metrics and structured logs are available without reading the database.",
+      "rationale": "",
+      "status": "proposed",
+      "section": "Requirements",
+      "acceptance": [],
+      "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    }
+  ],
+  "retired": []
+}
