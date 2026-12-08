@@ -41,7 +41,6 @@
     ".pstdio/extensions/harness-pocketcoder": { "entry": ["**/*.test.ts"] },
     ".pstdio/extensions/pocketcoder": { "entry": ["**/*.test.ts", "src/codex-template/*.ts"] },
     ".pstdio/extensions/pocketcoder-workspaces": { "entry": ["**/*.test.ts"] },
-    ".pstdio/extensions/remote-testing": { "entry": ["**/*.test.ts"] },
     "packages/db": {
       "entry": [
         "src/database/crash-fixture.ts",

@@ -94,11 +94,3 @@ export async function buildCiImage(directory: string, repository: string, base: 
   });
   return { ...context, image: pushed.stdout };
 }
-
-// Builds the image for a local Docker controller, pinned to its image ID.
-export async function buildLocalCiImage(directory: string, tag: string) {
-  const context = await ciImageContext(directory, "bun");
-  await command(["docker", "build", "-q", "-t", tag, directory], { quiet: true });
-  const id = await command(["docker", "image", "inspect", "--format", "{{.Id}}", tag], { quiet: true });
-  return { ...context, image: `${tag}@${id.stdout}` };
-}
