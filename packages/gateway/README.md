@@ -30,9 +30,9 @@ Use a unique controller principal ID for each developer and machine identity con
 
 The gateway keeps workspace log responses to at most 12 chunks per page and conversation history to at most three messages per page. Use the returned cursor to read the next page. If a conversation page still exceeds 5 MiB, request fewer messages.
 
-Finite jobs use the same workspace and execution routes as other clients. To
-use uploaded workspace inputs and retained output files, grant the identity
-`attachments:write` and `outputs:read` as needed. The gateway accepts up to
+Finite jobs use the standard workspace and execution routes. Grant the identity
+`services:relay` to run a declared operation, plus `attachments:write` for
+uploaded inputs and `outputs:read` for retained files. The gateway accepts up to
 16 MiB per attachment and streams retained files. The controller still applies
 the template's limits.
 
