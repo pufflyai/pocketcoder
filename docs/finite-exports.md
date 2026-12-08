@@ -6,7 +6,10 @@ filesystem storage. Admission requires installed `stop-before-export` capability
 unsupported storage fails admission. E2B uses the same filesystem storage: it
 copies each stopped VM's output folders there before it removes the VM. Output
 lost with its VM reports `outputs_lost`. See
-[CI jobs on E2B](e2b-rivet.md#ci-jobs). Kubernetes qualification is separate work.
+[CI jobs on E2B](e2b-rivet.md#ci-jobs). Kubernetes uses
+[qualified shared storage](kubernetes-shared-storage.md) to retain each job's
+output folders until the controller collects them after Job removal. All three
+use the same execution and collection API.
 
 The existing scheduler owns this order:
 

@@ -43,6 +43,13 @@ test("retains output after compute removal until trusted extraction is complete"
     await expect(storage.deleteStorage(allocation.ref)).rejects.toThrow("extraction");
     const restarted = new KubernetesSharedStorage(storage.options);
     expect(await readFile(output, "utf8")).toBe("retained");
+    const exported = await restarted.readExports(
+      allocation.ref,
+      ["output"],
+      { bytes: 64, files: 1 },
+      AbortSignal.timeout(1000),
+    );
+    expect(exported).toEqual({ files: [{ name: "output/result.txt", bytes: Buffer.from("retained") }], errors: [] });
     expect(await restarted.listStorage()).toHaveLength(1);
     await restarted.completeExtraction(allocation.ref);
     await restarted.deleteStorage(allocation.ref);

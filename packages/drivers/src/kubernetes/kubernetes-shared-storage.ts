@@ -215,6 +215,9 @@ export class KubernetesSharedStorage implements WorkspaceStorageDriver {
     await rm(join(this.path(ref), ".extraction-pending"), { force: true });
     await syncDirectory(this.path(ref));
   }
+  readExports(ref: StorageRef, mounts: string[], limits: { bytes: number; files: number }, signal: AbortSignal) {
+    return this.filesystem.readExports(this.local(ref), mounts, limits, signal);
+  }
   async inputMount(workspaceId: string): Promise<RuntimeMountRef> {
     await this.guarded(() => this.publisher.prepare(workspaceId));
     return {

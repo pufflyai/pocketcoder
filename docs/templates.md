@@ -18,9 +18,11 @@ Set `POCKETCODER_WORKLOAD_LIMITS` to a JSON object with the deployment's finite
 workload ceilings, and configure [immutable input storage](input-storage.md).
 Publication retains the complete canonical manifest. Startup checks the actual
 image, runtime, adapter, read-only input mount and incarnation before readiness.
-[E2B](e2b-rivet.md#ci-jobs) also runs `finite-process` workloads.
-Cloud-interactive publication remains closed. Kubernetes has
-no qualified canonical workload driver. Offline validation is not qualification.
+[E2B](e2b-rivet.md#ci-jobs) also runs `finite-process` workloads. Kubernetes
+runs authored service and finite-process workloads when configured with
+[qualified shared storage](kubernetes-shared-storage.md). Qualify the template
+and deployment together with `bun run example:e2e:kubernetes-service-inputs`.
+Cloud-interactive publication remains closed.
 
 Canonical waiting runtimes require workspace protocol 14. Older supervisors are
 rejected before registration, so rebuild pinned images with the current supervisor.

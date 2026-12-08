@@ -18,6 +18,7 @@
     "./release": "./src/administration/release.ts",
     "./monitoring": "./src/observability/controller-health.ts",
     "./principal-file": "./src/bootstrap/managed-principals/principal-file.ts",
+    "./testing/finite-image": "./src/testing/finite-image-fixture.ts",
     "./testing/git": "./src/testing/private-git-fixture.ts",
     "./testing/service-image": "./src/testing/service-image-fixture.ts"
   },
