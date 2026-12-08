@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { ConversationPageSchema, LogPageSchema, WorkspaceCreateRequestSchema } from "@pstdio/pocketcoder-contracts";
-import { forwardWorkspaceRequest, isWorkspaceRequest } from "./workspace-gateway";
+import { forwardWorkspaceRequest, isWorkspaceRequest, workspaceRequestLimit } from "./workspace-gateway";
 
 const workspace = "1557ee8f-2190-4b6f-9277-b3461c521966";
 const key = {
@@ -74,6 +74,124 @@ test("workspace conversations allow reading the list and an individual conversat
   expect(isWorkspaceRequest("GET", conversations)).toBe(true);
   expect(isWorkspaceRequest("GET", `${conversations}/${workspace}`)).toBe(true);
   expect(isWorkspaceRequest("DELETE", `${conversations}/${workspace}`)).toBe(false);
+});
+
+test("the gateway allows clients to inspect an approved template by name", () => {
+  expect(isWorkspaceRequest("GET", "/v1/templates/remote-tests")).toBe(true);
+  expect(isWorkspaceRequest("POST", "/v1/templates/remote-tests")).toBe(false);
+  expect(isWorkspaceRequest("GET", "/v1/templates/remote-tests/unexpected")).toBe(false);
+});
+
+test("the ordinary workspace routes upload an input and read a retained job report", async () => {
+  const root = `/v1/workspaces/${workspace}`;
+  const uploadPath = `${root}/attachments/${workspace}`;
+  const exportPath = `${root}/exports/${workspace}/content`;
+  expect(isWorkspaceRequest("PUT", uploadPath)).toBe(true);
+  expect(isWorkspaceRequest("GET", `${root}/executions/${workspace}/exports`)).toBe(true);
+  expect(isWorkspaceRequest("GET", exportPath)).toBe(true);
+  expect(isWorkspaceRequest("PUT", exportPath)).toBe(false);
+  const bytes = Uint8Array.of(0, 0xff, 0x80);
+  const metadata = {
+    "content-type": "application/octet-stream",
+    "content-disposition": 'attachment; filename="source.bin"',
+    "content-length": String(bytes.length),
+    "x-content-sha256": new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+  };
+  const uploaded = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com${uploadPath}`, { method: "PUT", headers: metadata, body: bytes }),
+    key,
+    async (url, init) => {
+      expect(url).toBe(`${key.endpoint}${uploadPath}`);
+      expect(init.method).toBe("PUT");
+      expect(Object.fromEntries(new Headers(init.headers))).toMatchObject({
+        ...metadata,
+        authorization: `Bearer ${key.token}`,
+      });
+      expect(new Uint8Array(init.body as ArrayBuffer)).toEqual(bytes);
+      return Response.json({ fileId: workspace }, { status: 201 });
+    },
+  );
+  expect(uploaded.status).toBe(201);
+  const exported = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com${exportPath}`),
+    key,
+    async (url, init) => {
+      expect(url).toBe(`${key.endpoint}${exportPath}`);
+      expect(init.signal?.aborted).toBe(false);
+      return new Response(bytes, { headers: { "content-type": "application/octet-stream" } });
+    },
+  );
+  expect(exported.status).toBe(200);
+  expect(exported.headers.get("content-type")).toBe("application/octet-stream");
+  expect(new Uint8Array(await exported.arrayBuffer())).toEqual(bytes);
+});
+
+test("the gateway stops reading an oversized workspace POST", async () => {
+  let chunks = 0;
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        controller.enqueue(new Uint8Array(workspaceRequestLimit / 2));
+        if (++chunks === 5) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const request = new Request("https://gateway.example.com/v1/workspaces", { method: "POST", body });
+  const response = await forwardWorkspaceRequest(request, key, async () => {
+    throw new Error("An oversized request must stay in the gateway");
+  });
+  expect(response.status).toBe(413);
+  expect(chunks).toBe(3);
+  expect(cancelled).toBe(true);
+});
+
+test("the gateway requires the caller to declare an attachment's exact size", async () => {
+  const url = `https://gateway.example.com/v1/workspaces/${workspace}/attachments/${workspace}`;
+  for (const headers of [new Headers(), new Headers({ "content-length": "2" })]) {
+    const response = await forwardWorkspaceRequest(new Request(url, { method: "PUT", headers, body: "abc" }), key, () =>
+      Promise.reject(new Error("invalid upload reached the controller")),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "attachment.invalid" } });
+  }
+});
+
+test("binary reports can exceed the gateway's JSON response limit", async () => {
+  const chunks = [new Uint8Array(3 * 1024 * 1024).fill(0x66), new Uint8Array(3 * 1024 * 1024).fill(0xff)];
+  const report = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  const response = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/exports/${workspace}/content`),
+    key,
+    async () => new Response(report, { headers: { "content-type": "application/octet-stream" } }),
+  );
+  expect(response.status).toBe(200);
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.concat(chunks));
+});
+
+test("the gateway never relays credential bytes split across download chunks", async () => {
+  const report = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("result pkt_"));
+      controller.enqueue(new TextEncoder().encode("fixture"));
+      controller.close();
+    },
+  });
+  const response = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com/v1/workspaces/${workspace}/exports/${workspace}/content`),
+    key,
+    async () => new Response(report, { headers: { "content-type": "application/octet-stream" } }),
+  );
+  await expect(response.arrayBuffer()).rejects.toThrow("protected credential");
 });
 
 test("large conversation history keeps its cursor while fitting the gateway response budget", async () => {

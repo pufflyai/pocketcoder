@@ -173,13 +173,16 @@ export function createEnrollment(
     const retry = request.clone();
     const response = await forwardWorkspaceRequest(request, current, requestController);
     if (response.status !== 401) {
-      void retry.body?.cancel();
+      void retry.body?.cancel().catch(() => undefined);
       return response;
     }
     await response.body?.cancel();
     if (cachedKeys.get(digest) === current) cachedKeys.delete(digest);
     const fresh = await authorise();
-    if ("error" in fresh) return workspaceAccessError(fresh.error);
+    if ("error" in fresh) {
+      void retry.body?.cancel().catch(() => undefined);
+      return workspaceAccessError(fresh.error);
+    }
     return forwardWorkspaceRequest(retry, fresh.key, requestController);
   }
 
