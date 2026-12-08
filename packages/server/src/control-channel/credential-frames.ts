@@ -31,7 +31,10 @@ export async function renewCredential(
       retry = issuerBackoff();
       renewals.set(connection, retry);
     }
-    const issued = await retry.run(previous.id, () => leases.renew(row.id, previous.id));
+    const retryBefore = previous.managedAuthority
+      ? (previous.issuerExpiresAt ?? previous.requestExpiresAt).getTime()
+      : undefined;
+    const issued = await retry.run(previous.id, () => leases.renew(row.id, previous.id), retryBefore);
     if (!(await activeConnectionWorkspace(deps, connection))) return;
     await deps.assertAccountAllowed?.();
     deps.hub.send(connection, "credential_renewed", {
