@@ -37,9 +37,14 @@ export function composeCheckpointRuntime(
         const at = new Date();
         await store.updateWorkspaceStorage(storage.id, { state: "deleted", deletedAt: at, retainedUntil: null }, at);
       }
-      // The expiry still lets a restarted scheduler prove there was no
-      // late Kubernetes submission. Clearing both digests fences registration.
-      await store.updateWorkspace(workspace.id, { registrationDigest: null, reconnectDigest: null }, new Date());
+      // When Kubernetes has no provider receipt, a restart can still use the
+      // expiry to prove there was no late submission.
+      const needsAbsenceProof = driver.kind === "kubernetes" && workspace.launchAttempts > 0 && !workspace.providerRef;
+      await store.updateWorkspace(
+        workspace.id,
+        { registrationDigest: null, reconnectDigest: null, ...(!needsAbsenceProof && { registrationExpiresAt: null }) },
+        new Date(),
+      );
       await driver.purgeInput(workspace.id);
     },
   };
