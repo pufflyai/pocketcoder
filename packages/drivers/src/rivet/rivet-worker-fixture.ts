@@ -63,7 +63,7 @@ function serviceTemplate(digest: string, t: ServiceTemplate) {
             additionalProperties: false,
           },
           requiredCapabilities: ["request-lookup", "deduplicated-accept", "targeted-cancel"],
-          outputRoots: [],
+          outputRoots: [] as string[],
         },
       },
       services: {
