@@ -89,9 +89,10 @@ This is a bounded **test fixture**, not a production default:
 `maxBytes` and `maxFiles` bound combined output allocation reservations and copied
 input payloads, including abandoned private copies. Published manifest count is
 also bounded by `maxFiles`. Provision physical storage and metadata headroom for
-the declared limits. Unknown incomplete allocation metadata fences admission until
-its owner retries or explicit cleanup removes it. A retry of an unpublished allocation
-reclaims its private staging; an acknowledged allocation preserves its identity.
+the declared limits. Incomplete metadata on a published allocation still fences
+admission. An incomplete private staging directory has never been mounted and does
+not reserve output capacity. Retrying or cleaning up its known allocation reclaims
+the directory. Acknowledged allocations preserve their identity.
 
 These are admission and extraction bounds, not per-directory writable filesystem
 quotas. A deployment that needs write quotas must enforce them in its storage
