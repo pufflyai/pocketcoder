@@ -14,6 +14,7 @@ import type {
   WorkspaceRow,
   WorkspaceStorageDriver,
 } from "@pstdio/pocketcoder-runtime-core";
+import { resolveDisposableStorageRef } from "./disposable-runtime-storage";
 
 // The scheduler invokes this only after stopping the exact provider incarnation.
 // A database commit publishes bytes, manifest and finalization together. A crash
@@ -142,10 +143,12 @@ async function extract(
 }
 
 async function completeExtraction(deps: { store: Store; storageDriver?: WorkspaceStorageDriver }, id: string) {
+  const driver = deps.storageDriver;
+  if (!driver?.completeExtraction) return;
   const storage = await deps.store.getWorkspaceStorage(id);
-  if (storage && storage.state !== "deleted" && storage.providerRef.kind === deps.storageDriver?.kind) {
-    await deps.storageDriver?.completeExtraction?.(storage.providerRef as StorageRef);
-  }
+  if (!storage) return;
+  const ref = await resolveDisposableStorageRef(deps.store, driver, storage);
+  if (ref) await driver.completeExtraction(ref);
 }
 
 export function finiteExportCleanup(store: Store) {

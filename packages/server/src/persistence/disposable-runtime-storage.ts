@@ -5,7 +5,24 @@ import type {
   StorageRef,
   WorkspaceRow,
   WorkspaceStorageDriver,
+  WorkspaceStorageRow,
 } from "@pstdio/pocketcoder-runtime-core";
+
+export async function resolveDisposableStorageRef(
+  store: PersistenceStore,
+  driver: WorkspaceStorageDriver,
+  allocation: WorkspaceStorageRow,
+) {
+  if (allocation.providerRef.kind === driver.kind) return allocation.providerRef as StorageRef;
+  if (driver.kind !== "kubernetes-shared" || Object.keys(allocation.providerRef).length > 0) return;
+  // The allocation owner is saved before the files are published. Recover the
+  // physical reference if publication succeeded and saving its reply failed.
+  const found = (await driver.listStorage()).find(({ storageId }) => storageId === allocation.id);
+  if (!found) return;
+  if (found.workspaceId !== allocation.workspaceId) throw new Error("Shared allocation belongs to another workspace");
+  await store.updateWorkspaceStorage(allocation.id, { providerRef: found.ref }, new Date());
+  return found.ref;
+}
 
 export async function prepareDisposableRuntimeStorage(
   store: PersistenceStore,

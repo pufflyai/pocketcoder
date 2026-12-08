@@ -11,58 +11,62 @@ import { FakeDriver } from "@pstdio/pocketcoder-testkit";
 import { prepareDisposableRuntimeStorage } from "./disposable-runtime-storage";
 import { finiteExportCleanup, finiteExports } from "./finite-exports";
 
-test("canceling a finite workspace before it accepts an execution releases its shared allocation", async () => {
-  const f = await executionFixture();
-  const root = await mkdtemp(join(tmpdir(), "pc-finite-unstarted-"));
-  try {
-    const now = new Date();
-    const row = await f.store.getWorkspace(f.id);
-    if (!row) throw new Error("Workspace missing");
-    const storage = new KubernetesSharedStorage({
-      root: join(root, "shared"),
-      checkpointRoot: join(root, "checkpoints"),
-      claimName: "shared",
-      volumeName: "shared-pv",
-      storageClassName: "qualified-nfs",
-      networkPolicyName: "storage-isolation",
-      storageCidrs: ["192.0.2.1/32"],
-      profile: "shared-writer-readonly/v1",
-      maxBytes: 16 * 1024 ** 2,
-      maxFiles: 512,
-    });
-    const mounts = finiteOutputMounts(f.runtime.template.manifest.spec);
-    const allocated = {
-      ...row,
-      templateSnapshot: {
-        ...row.templateSnapshot,
-        manifest: f.runtime.template.manifest,
-        spec: { ...row.templateSnapshot.spec, persistence: { ...row.templateSnapshot.spec.persistence, mounts } },
-      },
-    };
-    await prepareDisposableRuntimeStorage(f.store, "kubernetes", allocated, now, storage);
-    expect(await storage.listStorage()).toHaveLength(1);
-    const allocation = await f.store.getWorkspaceStorage(f.id);
-    if (!allocation) throw new Error("Shared allocation missing");
-    await new Scheduler({
-      store: f.store,
-      driver: new FakeDriver(),
-      storageDriver: storage,
-      now: () => now,
-      connections: { isConnected: () => false, shutdown: () => false, signal: () => false, close() {} },
-      secrets: { generate: () => randomUUID(), digest: (value: string) => new TextEncoder().encode(value) },
-      limits: DEFAULT_LIMITS,
-      workspaceServerUrl: "http://localhost",
-      finalizeOutputs: finiteExports({ store: f.store, storageDriver: storage }),
-      completeOutputCleanup: finiteExportCleanup(f.store),
-    }).finalize(row, "canceled", "canceled_by_caller", now);
-    expect((await f.store.getWorkspace(f.id))?.state).toBe("canceled");
-    expect((await f.store.getStorage(allocation.id))?.state).toBe("deleted");
-    expect(await storage.listStorage()).toEqual([]);
-  } finally {
-    await f.dispose();
-    await rm(root, { recursive: true, force: true });
-  }
-});
+test.each(["stored", "interrupted"])(
+  "canceling an unstarted finite workspace releases its %s shared allocation",
+  async (mode) => {
+    const f = await executionFixture();
+    const root = await mkdtemp(join(tmpdir(), "pc-finite-unstarted-"));
+    try {
+      const now = new Date();
+      const row = await f.store.getWorkspace(f.id);
+      if (!row) throw new Error("Workspace missing");
+      const storage = new KubernetesSharedStorage({
+        root: join(root, "shared"),
+        checkpointRoot: join(root, "checkpoints"),
+        claimName: "shared",
+        volumeName: "shared-pv",
+        storageClassName: "qualified-nfs",
+        networkPolicyName: "storage-isolation",
+        storageCidrs: ["192.0.2.1/32"],
+        profile: "shared-writer-readonly/v1",
+        maxBytes: 16 * 1024 ** 2,
+        maxFiles: 512,
+      });
+      const mounts = finiteOutputMounts(f.runtime.template.manifest.spec);
+      const allocated = {
+        ...row,
+        templateSnapshot: {
+          ...row.templateSnapshot,
+          manifest: f.runtime.template.manifest,
+          spec: { ...row.templateSnapshot.spec, persistence: { ...row.templateSnapshot.spec.persistence, mounts } },
+        },
+      };
+      await prepareDisposableRuntimeStorage(f.store, "kubernetes", allocated, now, storage);
+      expect(await storage.listStorage()).toHaveLength(1);
+      const allocation = await f.store.getWorkspaceStorage(f.id);
+      if (!allocation) throw new Error("Shared allocation missing");
+      if (mode === "interrupted") await f.store.updateWorkspaceStorage(allocation.id, { providerRef: {} }, now);
+      await new Scheduler({
+        store: f.store,
+        driver: new FakeDriver(),
+        storageDriver: storage,
+        now: () => now,
+        connections: { isConnected: () => false, shutdown: () => false, signal: () => false, close() {} },
+        secrets: { generate: () => randomUUID(), digest: (value: string) => new TextEncoder().encode(value) },
+        limits: DEFAULT_LIMITS,
+        workspaceServerUrl: "http://localhost",
+        finalizeOutputs: finiteExports({ store: f.store, storageDriver: storage }),
+        completeOutputCleanup: finiteExportCleanup(f.store),
+      }).finalize(row, "canceled", "canceled_by_caller", now);
+      expect((await f.store.getWorkspace(f.id))?.state).toBe("canceled");
+      expect((await f.store.getStorage(allocation.id))?.state).toBe("deleted");
+      expect(await storage.listStorage()).toEqual([]);
+    } finally {
+      await f.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test.each(["deletion", "missing-driver"])(
   "failed staging cleanup (%s) remains pending and retries after a scheduler restart",

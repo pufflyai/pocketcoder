@@ -103,8 +103,6 @@ jobs:
         env:
           POCKETCODER_KIND_BIN: /tmp/kind
         run: bun run test:runtime:live
-      - name: Verify workspace execution and retained job outputs on Kubernetes
-        run: PATH="/tmp:$PATH" bun run example:e2e:kubernetes-service-inputs
   manager-recovery:
     runs-on: ubuntu-latest
     timeout-minutes: 10

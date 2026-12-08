@@ -1,5 +1,4 @@
 import type {
-  StorageRef,
   Store,
   WorkspaceDriver,
   WorkspaceStorageDriver,
@@ -7,7 +6,7 @@ import type {
 } from "@pstdio/pocketcoder-runtime-core";
 import type { Hub } from "../control-channel/hub";
 import { createCheckpointTransferService } from "./checkpoint-transfer";
-import { prepareDisposableRuntimeStorage } from "./disposable-runtime-storage";
+import { prepareDisposableRuntimeStorage, resolveDisposableStorageRef } from "./disposable-runtime-storage";
 
 export type CheckpointTransferOptions = Omit<Parameters<typeof createCheckpointTransferService>[0], "store" | "hub">;
 
@@ -33,16 +32,14 @@ export function composeCheckpointRuntime(
       await checkpointTransfers.cleanup(workspace.id);
       const storage = await store.getWorkspaceStorage(workspace.id);
       if (storage && storage.state !== "deleted") {
-        if (storageDriver && storage.providerRef.kind === storageDriver.kind)
-          await storageDriver.deleteStorage(storage.providerRef as StorageRef);
+        const ref = storageDriver && (await resolveDisposableStorageRef(store, storageDriver, storage));
+        if (ref) await storageDriver.deleteStorage(ref);
         const at = new Date();
         await store.updateWorkspaceStorage(storage.id, { state: "deleted", deletedAt: at, retainedUntil: null }, at);
       }
-      await store.updateWorkspace(
-        workspace.id,
-        { registrationDigest: null, registrationExpiresAt: null, reconnectDigest: null },
-        new Date(),
-      );
+      // The expiry still lets a restarted scheduler prove there was no
+      // late Kubernetes submission. Clearing both digests fences registration.
+      await store.updateWorkspace(workspace.id, { registrationDigest: null, reconnectDigest: null }, new Date());
       await driver.purgeInput(workspace.id);
     },
   };

@@ -89,7 +89,7 @@ export class PersistencePurgeService {
         reason = "purge_operation_in_progress";
         throw new Error(reason);
       }
-      if (driver.kind === "kubernetes" && (workspace.launchAttempts > 0 || workspace.providerRef)) {
+      if (driver.kind === "kubernetes" && needsKubernetesStopProof(workspace)) {
         // Job disappearance cannot prove a disconnected node stopped. Capture
         // proof before any removal, or require the proof saved by an earlier stop.
         await stopWorkspaceProvider(store, driver, workspace, 1, this.context.now(), false);
@@ -200,4 +200,13 @@ export class PersistencePurgeService {
     }
     return false;
   }
+}
+
+function needsKubernetesStopProof(workspace: WorkspaceRow) {
+  if (workspace.providerRef) return true;
+  // Requeued attempts and settled launch failures have already fenced the
+  // provider. In these states there may never have been a Job to reference.
+  const launchSettled =
+    workspace.state === "queued" || (workspace.state === "failed" && workspace.reasonCode === "launch_failed");
+  return workspace.launchAttempts > 0 && !launchSettled;
 }

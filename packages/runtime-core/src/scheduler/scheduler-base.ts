@@ -156,6 +156,12 @@ export class SchedulerContext {
     }
   }
 
+  async discardFiniteStorage(row: WorkspaceRow) {
+    if (row.templateSnapshot.manifest?.spec.profile !== "finite-process") return;
+    await this.deps.finalizeOutputs?.(row);
+    await this.cleanupWorkspaceStorage(row);
+  }
+
   async cleanupWorkspaceStorage(row: WorkspaceRow): Promise<void> {
     if (this.deps.transferRuntime) {
       await this.deps.transferRuntime.cleanupWorkspace(row);

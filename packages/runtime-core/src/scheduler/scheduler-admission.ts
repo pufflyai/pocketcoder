@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  ApiError,
   managed,
   type ProviderInput,
   parseWorkloadTemplate,
@@ -11,7 +10,12 @@ import { ProviderNotSubmittedError } from "@pstdio/pocketcoder-runtime-contracts
 import type { RuntimeMountRef, StorageRef } from "../driver";
 
 import type { ActiveCounts, WorkspaceRow } from "../types";
-import { capacityReason, recordAdmissionReason, recordCapacityReasons } from "./admission-feedback";
+import {
+  capacityReason,
+  isAdmissionBudgetDenied,
+  recordAdmissionReason,
+  recordCapacityReasons,
+} from "./admission-feedback";
 import { launchInput } from "./launch-input";
 import { cleanupUncommittedProvider } from "./provider-termination";
 import type { SchedulerContext } from "./scheduler-base";
@@ -167,33 +171,45 @@ export class SchedulerAdmission {
       await this.prepareRuntime({ ...claimed, providerKind: driver.kind, providerRef: ref });
       return true;
     } catch (err) {
-      if (capacityDenied(err, providerCreationStarted)) {
+      if (!providerCreationStarted && isAdmissionBudgetDenied(err)) {
         await store.managed.capacity.notSubmitted(claimed.id, claimed.launchAttempts, this.context.now());
-        await store.transition(row.id, {
-          from: ["provisioning"],
-          to: "queued",
-          at: this.context.now(),
-          reason: "admission_denied",
-          patch: { launchAttempts: claimed.launchAttempts - 1, registrationDigest: null, registrationExpiresAt: null },
-        });
+        await this.requeue(claimed, this.context.now(), true);
         return false;
       }
       this.context.report(`launch.${row.id}`, err);
       const at = this.context.now();
       if (!(await this.cleanupFailedLaunch(claimed, providerCreationStarted, err))) return false;
       if (claimed.launchAttempts < this.context.deps.limits.maxLaunchAttempts) {
-        // No provider object was created; the bounded requeue is legal.
-        await store.transition(row.id, {
-          from: ["provisioning"],
-          to: "queued",
-          at,
-          patch: { providerKind: null, providerRef: null, registrationDigest: null, registrationExpiresAt: null },
-        });
+        await this.requeue(claimed, at);
       } else {
         await this.failLaunch(claimed, err, at);
       }
       return false;
     }
+  }
+
+  private async requeue(row: WorkspaceRow, at: Date, capacityLimited = false) {
+    try {
+      await this.context.discardFiniteStorage(row);
+    } catch (error) {
+      await this.failLaunch(row, error, at);
+      return;
+    }
+    // Queued cancellation settles without storage cleanup, so release any
+    // disposable job allocation before making the workspace queued again.
+    await this.context.deps.store.transition(row.id, {
+      from: ["provisioning"],
+      to: "queued",
+      at,
+      ...(capacityLimited && { reason: "admission_denied" }),
+      patch: {
+        providerKind: null,
+        providerRef: null,
+        registrationDigest: null,
+        registrationExpiresAt: null,
+        ...(capacityLimited && { launchAttempts: row.launchAttempts - 1 }),
+      },
+    });
   }
 
   private async tryWarmLease(
@@ -357,12 +373,4 @@ export class SchedulerAdmission {
     }
     return await storageDriver.runtimeMounts(ref, mounts);
   }
-}
-
-function capacityDenied(error: unknown, submitted: boolean) {
-  return (
-    !submitted &&
-    error instanceof ApiError &&
-    ["budget.exhausted", "budget.conflict", "budget.not_found", "profile.not_found"].includes(error.code)
-  );
 }

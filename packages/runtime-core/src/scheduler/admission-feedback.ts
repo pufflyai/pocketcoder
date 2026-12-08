@@ -1,6 +1,13 @@
-import type { AdmissionReason } from "@pstdio/pocketcoder-contracts";
+import { type AdmissionReason, ApiError } from "@pstdio/pocketcoder-contracts";
 import type { ActiveCounts, WorkspaceRow } from "../types";
 import type { AdmissionLimits, SchedulerContext } from "./scheduler-base";
+
+export function isAdmissionBudgetDenied(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    ["budget.exhausted", "budget.conflict", "budget.not_found", "profile.not_found"].includes(error.code)
+  );
+}
 
 export function capacityReason(row: WorkspaceRow, counts: ActiveCounts, limits: AdmissionLimits) {
   if (counts.global >= limits.globalActiveWorkspaces) return "admission_global_capacity" as const;
