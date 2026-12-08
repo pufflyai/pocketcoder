@@ -108,6 +108,8 @@ export async function smokeCandidateImages(directory: string, commit: string, ar
     records.push(record);
     images[role] = record.tag;
   }
+  const worker = records.find(({ role }) => role === "rivet-worker");
+  if (!worker) throw new Error("Scanned Rivet worker image is missing");
   const fixture = await mkdtemp(join(tmpdir(), "pc-candidate-image-smoke-"));
   const outputs: Record<string, unknown> = {};
   const logs: { file: string; sha256: string }[] = [];
@@ -129,7 +131,7 @@ export async function smokeCandidateImages(directory: string, commit: string, ar
       POCKETCODER_SESSION_CONFORMANCE_IMAGE: images.workspace as string,
     });
     await run("rivet-worker", [process.execPath, "test", ...imageSmokeFlows.rivet], {
-      POCKETCODER_RIVET_CONFORMANCE_IMAGE: images["rivet-worker"] as string,
+      POCKETCODER_RIVET_CONFORMANCE_IMAGE: worker.imageId,
     });
     await run("desktop-readiness", await imageTestCommand(fixture, "desktop", images.desktop as string));
     await run("filesystem", await imageTestCommand(fixture, "filesystem", images.server as string));

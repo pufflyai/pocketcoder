@@ -200,20 +200,42 @@ Model access stays an expiring lease that the actor writes into the sandbox.
 
 Use the `rivet-worker` digest from the same tested candidate as the controller.
 Find both digests in `published.json` from the
-[candidate image workflow](candidate-images.md). For an isolated local build:
+[candidate image workflow](candidate-images.md). For a test deployment using a
+local build, push the image and use the repository and digest from the registry:
 
 ```sh
 git archive HEAD | docker build -f deploy/rivet/workspace-worker.Dockerfile \
-  -t pocketcoder-workspace-worker:dev -
+  -t <registry>/pocketcoder-workspace-worker:<tag> -
+docker push <registry>/pocketcoder-workspace-worker:<tag>
+docker buildx imagetools inspect <registry>/pocketcoder-workspace-worker:<tag>
 ```
 
 First update the operator's reference image and rerun its Job. The refreshed
 worker token needs pool read and update access before the worker can register.
-Then patch the `rivet-worker` Deployment's `worker` container. Point its image
-and its `POCKETCODER_WORKER_IMAGE` environment variable to the same published
-digest. Keep the existing worker token mount, namespace and pool. Run the
-ledger and guest checks before switching the worker or in a separate reference
-pool.
+Add this entry to `patches` in the deployment profile's `kustomization.yaml`
+and replace the example reference in both fields with the selected digest:
+
+```yaml
+- target: { kind: Deployment, name: rivet-worker }
+  patch: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: rivet-worker
+    spec:
+      template:
+        spec:
+          containers:
+            - name: worker
+              image: registry.example/pocketcoder-workspace-worker@sha256:<digest>
+              env:
+                - name: POCKETCODER_WORKER_IMAGE
+                  value: registry.example/pocketcoder-workspace-worker@sha256:<digest>
+```
+
+Apply the profile with `kubectl apply -k`. The existing image mapping supplies
+the reference image for the operator. Run the ledger and guest checks before
+switching the worker or in a separate reference pool.
 Check the workspace pool with a managed PocketCoder session.
 
 Read `/opt/pocketcoder/workload.json` from the worker image to pin the runtime
