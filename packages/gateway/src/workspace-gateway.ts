@@ -10,6 +10,7 @@ import {
 import type { Connection } from "./settings";
 
 const workspace = "/v1/workspaces";
+const template = /^\/v1\/templates\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const workspaceId = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const workspaceRead = new RegExp(`^${workspace}/${workspaceId}(?:/(?:changes|logs|conversation(?:/open)?))?$`, "i");
 const workspaceConversations = new RegExp(`^${workspace}/${workspaceId}/conversations(?:/${workspaceId})?$`, "i");
@@ -51,6 +52,7 @@ export function isWorkspaceRequest(method: string, pathname: string) {
   if (method === "GET") {
     return (
       pathname === "/v1/templates" ||
+      template.test(pathname) ||
       pathname === workspace ||
       pathname === `${workspace}/activity` ||
       workspaceRead.test(pathname) ||

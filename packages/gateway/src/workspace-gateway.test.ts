@@ -76,6 +76,12 @@ test("workspace conversations allow reading the list and an individual conversat
   expect(isWorkspaceRequest("DELETE", `${conversations}/${workspace}`)).toBe(false);
 });
 
+test("the gateway allows clients to inspect an approved template by name", () => {
+  expect(isWorkspaceRequest("GET", "/v1/templates/remote-tests")).toBe(true);
+  expect(isWorkspaceRequest("POST", "/v1/templates/remote-tests")).toBe(false);
+  expect(isWorkspaceRequest("GET", "/v1/templates/remote-tests/unexpected")).toBe(false);
+});
+
 test("the ordinary workspace routes upload an input and read a retained job report", async () => {
   const root = `/v1/workspaces/${workspace}`;
   const uploadPath = `${root}/attachments/${workspace}`;
@@ -122,7 +128,7 @@ test("the ordinary workspace routes upload an input and read a retained job repo
 
 test("the gateway requires the caller to declare an attachment's exact size", async () => {
   const url = `https://gateway.example.com/v1/workspaces/${workspace}/attachments/${workspace}`;
-  for (const headers of [{}, { "content-length": "2" }]) {
+  for (const headers of [new Headers(), new Headers({ "content-length": "2" })]) {
     const response = await forwardWorkspaceRequest(new Request(url, { method: "PUT", headers, body: "abc" }), key, () =>
       Promise.reject(new Error("invalid upload reached the controller")),
     );
