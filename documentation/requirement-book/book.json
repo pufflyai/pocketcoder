@@ -90,10 +90,10 @@
     {
       "ref": "RB 1.A.4",
       "chapter": 1,
-      "title": "Self-hosted or hosted, never both",
+      "title": "Self-hosted, one organization per installation",
       "level": 1,
-      "statement": "1. The same PocketCoder release runs self-hosted or as our hosted service.\n2. A self-hosted installation never connects to our hosted service.\n3. Customers of the hosted service use the same API, SDK and CLI as self-hosted users.",
-      "rationale": "",
+      "statement": "1. Each organization installs and runs its own PocketCoder.\n2. One installation serves one organization. There is no multi-tenant hosted service for now.\n3. Adding a hosted service later must not change the API, SDK or CLI.",
+      "rationale": "One tenant keeps access, data and capacity simple. A hosted service can come later without breaking clients.",
       "status": "accepted",
       "section": "",
       "acceptance": [],
@@ -357,13 +357,18 @@
     {
       "ref": "RB 4.A.5",
       "chapter": 4,
-      "title": "Long-running workloads",
+      "title": "Long-running workloads as development machines",
       "level": 2,
-      "statement": "1. A workload can run a service instead of a finite command, such as a development machine.\n2. An agent session can attach to such a machine to use its tools and checkout.",
-      "rationale": "",
-      "status": "proposed",
+      "statement": "1. A workload can run as a long-lived development machine instead of a command that ends.\n2. An agent session on Rivet can attach to such a machine to run commands and read and write files in its checkout.\n3. The machine follows the same limits, idle rules and credentials rules as other workloads.",
+      "rationale": "Rivet agents are light and cannot run heavy tools. A development machine on E2B gives them a full Linux machine when they need one.",
+      "status": "accepted",
       "section": "Requirements",
-      "acceptance": [],
+      "acceptance": [
+        {
+          "statement": "An agent session runs a command on an attached development machine and sees its output.",
+          "tests": []
+        }
+      ],
       "related": [],
       "governing": ["RB 1.A.1", "RB 1.A.2"]
     },
@@ -460,11 +465,20 @@
       "chapter": 6,
       "title": "Access",
       "level": 2,
-      "statement": "1. Every caller uses a scoped key that names what it may do and which templates it may use.\n2. Keys that machines use expire and renew automatically.\n3. People sign in through the deployment's identity provider instead of handling keys.",
-      "rationale": "",
-      "status": "proposed",
+      "statement": "1. Every caller uses a scoped key that names what it may do and which templates it may use.\n2. Keys that machines use expire and renew automatically.\n3. People sign in to the CLI through the installation's OpenID Connect provider, such as Google, and get a short-lived session. They never copy keys by hand.\n4. A signed-in person can start and use workspaces within the templates their role allows.",
+      "rationale": "Personal long-lived keys leak. Sign-in through the company's identity provider also gives one place to remove a person's access.",
+      "status": "accepted",
       "section": "Requirements",
-      "acceptance": [],
+      "acceptance": [
+        {
+          "statement": "`pcd login` opens a Google sign-in and then starts a workspace without any key in a file or environment variable.",
+          "tests": []
+        },
+        {
+          "statement": "A removed user can no longer renew their session.",
+          "tests": []
+        }
+      ],
       "related": [],
       "governing": ["RB 1.A.1", "RB 1.A.2"]
     },
@@ -541,11 +555,11 @@
     {
       "ref": "RB 8.A.2",
       "chapter": 8,
-      "title": "Hosted service",
+      "title": "Single tenant",
       "level": 2,
-      "statement": "1. We run PocketCoder as a hosted, multi-tenant service from the same release.\n2. A new customer gets a tenant and keys without an operator editing configuration files.",
-      "rationale": "",
-      "status": "proposed",
+      "statement": "1. An installation has one organization. Code does not separate tenants inside one installation.\n2. Code and deployment files that exist only for a multi-tenant hosted service are removed.",
+      "rationale": "Multi-tenancy is the largest source of complexity and no one needs it yet (decided 8 December 2026).",
+      "status": "accepted",
       "section": "Requirements",
       "acceptance": [],
       "related": [],
@@ -570,8 +584,8 @@
       "title": "Database",
       "level": 2,
       "statement": "1. Deployments store controller state in PostgreSQL.\n2. PGlite is only for local development and tests.",
-      "rationale": "",
-      "status": "proposed",
+      "rationale": "Deployments need backups, snapshots and many controllers on one database. PGlite cannot do that.",
+      "status": "accepted",
       "section": "Requirements",
       "acceptance": [],
       "related": [],
@@ -582,9 +596,9 @@
       "chapter": 8,
       "title": "Local development",
       "level": 2,
-      "statement": "1. A developer can run PocketCoder and agent sessions on a laptop, including macOS.\n2. Workloads need a Linux KVM host or a shared remote E2B, because E2B cannot run on macOS.",
-      "rationale": "",
-      "status": "proposed",
+      "statement": "1. Local development needs a Linux x86_64 machine with KVM.\n2. It runs the controller, Rivet and E2B on that machine.\n3. macOS and Windows are not supported for local development.",
+      "rationale": "E2B needs KVM. One supported setup is better than a partial one on every platform.",
+      "status": "accepted",
       "section": "Requirements",
       "acceptance": [],
       "related": [],
@@ -622,12 +636,30 @@
       "title": "Operators can see what runs",
       "level": 2,
       "statement": "1. Operators can see running sessions and workloads per template, queue length, capacity use and failures.\n2. Metrics and structured logs are available without reading the database.",
-      "rationale": "",
-      "status": "proposed",
+      "rationale": "Running 2,000 sessions needs people to see problems before users do.",
+      "status": "accepted",
       "section": "Requirements",
       "acceptance": [],
-      "related": [],
+      "related": ["RB 9.A.4"],
       "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 9.A.4",
+      "chapter": 9,
+      "title": "Monitoring with Grafana Alloy",
+      "level": 2,
+      "statement": "1. The installation includes Grafana Alloy, which collects metrics and logs from nodes, the controller, Rivet and E2B and sends them to a Grafana the operator chooses.\n2. PocketCoder ships Grafana dashboards and alerts.\n3. Dashboards show nodes (CPU, memory, disk, and whether KVM nodes are healthy), running sessions and workloads per template, queue length, admission refusals, start times and failures.\n4. Metrics and logs never contain conversation content or credentials.",
+      "rationale": "Operators need one standard way to see the whole installation, not one tool per component.",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A fresh install shows its nodes and one running workspace per template in Grafana with no extra setup besides the Grafana address and its credentials.",
+          "tests": []
+        }
+      ],
+      "related": ["RB 9.A.3", "RB 8.A.1"],
+      "governing": ["RB 1.A.1"]
     }
   ],
   "retired": []
