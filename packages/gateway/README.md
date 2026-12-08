@@ -36,7 +36,7 @@ uploaded inputs and `outputs:read` for retained files. The gateway accepts up to
 16 MiB per attachment and streams retained files. The controller still applies
 the template's limits.
 
-For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
+For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Keep the config file private and readable by container UID 1000. Before starting Compose with SQLite, create the state directory with owner UID 1000, group GID 1000, and mode `0700`. Preserve this directory across upgrades. Compose mounts the configuration read-only.
 
 For Kubernetes, use `deploy/kubernetes/gateway` as a base. Pin the gateway image digest in your overlay and create `pocketcoder-gateway-config` with a `config.json` entry. Point your ingress at the gateway Service on port 8080. Keep one replica for the SQLite session database.
 

@@ -7,7 +7,7 @@ import { ErrorEnvelopeSchema } from "@pstdio/pocketcoder-contracts";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { openDeviceSessions } from "./device-sessions";
 import { createEnrollment } from "./enrollment";
-import { parseSettings } from "./settings";
+import { findEnrollment, parseSettings } from "./settings";
 
 const issuer = "https://identity.example.com";
 const clientId = "pocketcoder-gateway-test";
@@ -40,6 +40,16 @@ function token(overrides: { sub?: string; aud?: string; iat?: number; email?: st
 
 const request = (credential: string, url = "https://gateway.example.com/v1/device-keys") =>
   new Request(url, { method: "POST", headers: { authorization: `Bearer ${credential}` } });
+
+test("subject bindings cannot be selected by the email fallback", () => {
+  const settings = parseSettings({
+    issuer,
+    clientId,
+    tenants: [{ ...tenant, subject: "email:undefined" }],
+  });
+  expect(findEnrollment(settings, { subject: "unlisted-account" })).toBeUndefined();
+  expect(findEnrollment(settings, { subject: "email:undefined" })?.binding.principalId).toBe(principalId);
+});
 
 test("an email enrollment requires verification and keeps controller authority behind the gateway", async () => {
   const email = "operator@example.com";
