@@ -30,6 +30,12 @@ Use a unique controller principal ID for each developer and machine identity con
 
 The gateway keeps workspace log responses to at most 12 chunks per page and conversation history to at most three messages per page. Use the returned cursor to read the next page. If a conversation page still exceeds 5 MiB, request fewer messages.
 
+Finite jobs use the same workspace and execution routes as other clients. To
+use uploaded workspace inputs and retained output files, grant the identity
+`attachments:write` and `outputs:read` as needed. The gateway accepts up to
+2 MiB per upload and returns up to 5 MiB per download. The controller still
+applies the template's limits.
+
 For Docker Compose, include `deploy/compose/gateway.yaml` and set `POCKETCODER_GATEWAY_CONFIG_FILE` and `POCKETCODER_GATEWAY_STATE_DIR` to private absolute paths. Mount the configuration read-only and preserve the session directory across upgrades. The container runs as UID 1000.
 
 For Kubernetes, use `deploy/kubernetes/gateway` as a base. Pin the gateway image digest in your overlay and create `pocketcoder-gateway-config` with a `config.json` entry. Point your ingress at the gateway Service on port 8080. Keep one replica for the SQLite session database.

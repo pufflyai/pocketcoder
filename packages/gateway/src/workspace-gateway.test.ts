@@ -76,6 +76,49 @@ test("workspace conversations allow reading the list and an individual conversat
   expect(isWorkspaceRequest("DELETE", `${conversations}/${workspace}`)).toBe(false);
 });
 
+test("the ordinary workspace routes upload an input and read a retained job report", async () => {
+  const root = `/v1/workspaces/${workspace}`;
+  const uploadPath = `${root}/attachments/${workspace}`;
+  const exportPath = `${root}/exports/${workspace}/content`;
+  expect(isWorkspaceRequest("PUT", uploadPath)).toBe(true);
+  expect(isWorkspaceRequest("GET", `${root}/executions/${workspace}/exports`)).toBe(true);
+  expect(isWorkspaceRequest("GET", exportPath)).toBe(true);
+  expect(isWorkspaceRequest("PUT", exportPath)).toBe(false);
+  const bytes = Uint8Array.of(0, 0xff, 0x80);
+  const metadata = {
+    "content-type": "application/octet-stream",
+    "content-disposition": 'attachment; filename="source.bin"',
+    "x-content-sha256": new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+  };
+  const uploaded = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com${uploadPath}`, { method: "PUT", headers: metadata, body: bytes }),
+    key,
+    async (url, init) => {
+      expect(url).toBe(`${key.endpoint}${uploadPath}`);
+      expect(init.method).toBe("PUT");
+      expect(Object.fromEntries(new Headers(init.headers))).toMatchObject({
+        ...metadata,
+        authorization: `Bearer ${key.token}`,
+      });
+      expect(new Uint8Array(init.body as ArrayBuffer)).toEqual(bytes);
+      return Response.json({ fileId: workspace }, { status: 201 });
+    },
+  );
+  expect(uploaded.status).toBe(201);
+  const exported = await forwardWorkspaceRequest(
+    new Request(`https://gateway.example.com${exportPath}`),
+    key,
+    async (url, init) => {
+      expect(url).toBe(`${key.endpoint}${exportPath}`);
+      expect(init.signal?.aborted).toBe(false);
+      return new Response(bytes, { headers: { "content-type": "application/octet-stream" } });
+    },
+  );
+  expect(exported.status).toBe(200);
+  expect(exported.headers.get("content-type")).toBe("application/octet-stream");
+  expect(new Uint8Array(await exported.arrayBuffer())).toEqual(bytes);
+});
+
 test("large conversation history keeps its cursor while fitting the gateway response budget", async () => {
   const result = await forwardWorkspaceRequest(
     new Request(`https://gateway.example.com/v1/workspaces/${workspace}/conversation?cursor=previous`),
