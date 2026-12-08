@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { ConversationPageSchema, LogPageSchema, WorkspaceCreateRequestSchema } from "@pstdio/pocketcoder-contracts";
-import { forwardWorkspaceRequest, isWorkspaceRequest } from "./workspace-gateway";
+import { forwardWorkspaceRequest, isWorkspaceRequest, workspaceRequestLimit } from "./workspace-gateway";
 
 const workspace = "1557ee8f-2190-4b6f-9277-b3461c521966";
 const key = {
@@ -124,6 +124,30 @@ test("the ordinary workspace routes upload an input and read a retained job repo
   expect(exported.status).toBe(200);
   expect(exported.headers.get("content-type")).toBe("application/octet-stream");
   expect(new Uint8Array(await exported.arrayBuffer())).toEqual(bytes);
+});
+
+test("the gateway stops reading an oversized workspace POST", async () => {
+  let chunks = 0;
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        controller.enqueue(new Uint8Array(workspaceRequestLimit / 2));
+        if (++chunks === 5) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const request = new Request("https://gateway.example.com/v1/workspaces", { method: "POST", body });
+  const response = await forwardWorkspaceRequest(request, key, async () => {
+    throw new Error("An oversized request must stay in the gateway");
+  });
+  expect(response.status).toBe(413);
+  expect(chunks).toBe(3);
+  expect(cancelled).toBe(true);
 });
 
 test("the gateway requires the caller to declare an attachment's exact size", async () => {

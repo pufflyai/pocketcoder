@@ -87,9 +87,8 @@ function controllerUnavailable() {
   return workspaceError("relay.upstream_error", "The gateway could not reach the workspace controller.");
 }
 
-async function responseBytes(response: Response) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Missing controller response body.");
+async function boundedBytes(stream: ReadableStream<Uint8Array>, limit: number) {
+  const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
@@ -97,12 +96,18 @@ async function responseBytes(response: Response) {
       const chunk = await reader.read();
       if (chunk.done) return Buffer.concat(chunks, length);
       length += chunk.value.byteLength;
-      if (length > responseLimit) throw new ControllerResponseTooLarge();
+      if (length > limit) {
+        // The retry request may still hold the other branch of this stream.
+        void reader.cancel().catch(() => undefined);
+        return undefined;
+      }
       chunks.push(chunk.value);
     }
   } catch (error) {
-    await reader.cancel().catch(() => undefined);
+    void reader.cancel().catch(() => undefined);
     throw error;
+  } finally {
+    reader.releaseLock();
   }
 }
 
@@ -121,9 +126,8 @@ function controllerRequestUrl(endpoint: string, requestUrl: URL) {
   return target;
 }
 
-type WorkspaceRequest = Pick<Request, "url" | "method" | "arrayBuffer" | "signal"> & {
+type WorkspaceRequest = Pick<Request, "url" | "method" | "body" | "signal"> & {
   headers: Pick<Headers, "get">;
-  body: unknown;
 };
 
 function attachmentSize(headers: WorkspaceRequest["headers"]) {
@@ -166,7 +170,9 @@ async function workspaceResponse(response: Response, path: string, token: string
     }
     return streamExport(response.body, token);
   }
-  const data = await responseBytes(response);
+  if (!response.body) throw new Error("Missing controller response body.");
+  const data = await boundedBytes(response.body, responseLimit);
+  if (!data) throw new ControllerResponseTooLarge();
   const result = JSON.parse(data.toString("utf8")) as unknown;
   if (JSON.stringify(result).includes(token)) return controllerUnavailable();
   if (response.status >= 400 && !ErrorEnvelopeSchema.safeParse(result).success) {
@@ -216,10 +222,12 @@ export async function forwardWorkspaceRequest(
   const declaredBytes = upload ? attachmentSize(request.headers) : undefined;
   if (declaredBytes === null) return workspaceError("attachment.invalid", "An exact Content-Length is required.");
   try {
-    let body: ArrayBuffer | undefined;
+    let body: Buffer | undefined;
     if (upload || (request.method === "POST" && request.body)) {
-      body = await request.arrayBuffer();
-      if (body.byteLength > (upload ? workspaceAttachmentLimit : workspaceRequestLimit)) {
+      body = request.body
+        ? await boundedBytes(request.body, upload ? workspaceAttachmentLimit : workspaceRequestLimit)
+        : Buffer.alloc(0);
+      if (!body) {
         return workspaceError("request.body_too_large", "The workspace request exceeds the gateway limit.");
       }
       if (declaredBytes !== undefined && body.byteLength !== declaredBytes) {
