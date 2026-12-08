@@ -211,6 +211,27 @@ restore, a private image pull or an `allowPrivate` network rule are refused
 before launch. The agentOS sandbox never reaches private, loopback or link-local
 addresses, so such a rule could not work.
 
+## Use an E2B workspace as a development machine
+
+Run the controller with `POCKETCODER_DRIVER=e2b` and publish a v1 template
+with a `service` profile. For a machine with a terminal or display, set
+`spec.lifecycle.timeouts.idle` to the time it can sit unused. A Rivet
+session can use a checkout through an attach lease. Keeping the lease open does
+not keep the machine running. Terminal input, display controls and running
+attached tools count as activity.
+
+Use `spec.terminal` to declare the shell command, working directory and session
+limit. Use `spec.display` to declare the desktop or browser viewer. The image
+provides the shell and the display server. For a desktop, start the image's
+desktop harness as a service process and keep its VNC listener on loopback.
+Open a terminal with `pocketcoder workspaces terminal --id <workspace>` and a
+viewer with `pocketcoder workspaces display --id <workspace> --open`.
+
+Run `bun run example:e2e:e2b-development --image <published-desktop-image@sha256:...>
+--runtime-digest <sha256:...>` with the E2B host settings to check the terminal,
+the desktop and VM teardown. Read the runtime digest from
+`/opt/pocketcoder/workload.json` in the desktop image.
+
 ## Add a CLI to a Rivet workspace
 
 A Rivet template can give the agent's shell a pinned command-line tool, such as

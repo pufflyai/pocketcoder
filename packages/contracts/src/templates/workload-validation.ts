@@ -80,6 +80,7 @@ function validateProcessEnvironment(spec: Spec, issue: Issue) {
     ...(spec.lifecycle?.checkpointHook
       ? [{ path: ["lifecycle", "checkpointHook"], process: spec.lifecycle.checkpointHook }]
       : []),
+    ...(spec.terminal ? [{ path: ["terminal"], process: spec.terminal }] : []),
     ...Object.entries(spec.adapters).map(([name, adapter]) => ({ path: ["adapters", name], process: adapter })),
     ...Object.entries(spec.services).flatMap(([name, service]) =>
       service.process ? [{ path: ["services", name, "process"], process: service.process }] : [],

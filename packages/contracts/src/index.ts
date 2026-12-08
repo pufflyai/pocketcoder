@@ -213,6 +213,7 @@ export {
   RestoreTransferSpecSchema,
 } from "./protocol/protocol-checkpoint";
 export * from "./protocol/protocol-credentials";
+export { terminalExecSpec } from "./protocol/protocol-exec";
 export {
   PROXY_STREAM_CANCEL_REASONS,
   PROXY_STREAM_CHUNK_BYTES,

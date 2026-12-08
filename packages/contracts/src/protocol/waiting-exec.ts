@@ -2,7 +2,7 @@ import type { LaunchMode } from "../persistence/persistence";
 import { materializeSlotEnv } from "../templates/runtime-credentials";
 import { workloadLifecycle } from "../templates/workload-policy";
 import { type WorkloadTemplateSnapshot, WorkloadTemplateSnapshotSchema } from "../templates/workload-template";
-import { ExecSpecSchema } from "./protocol-exec";
+import { ExecSpecSchema, terminalExecSpec } from "./protocol-exec";
 
 // This renders trusted template commands only. It does not admit a profile or
 // claim that the installed storage/adapter supports the rest of that profile.
@@ -50,6 +50,8 @@ export function waitingExecSpec(
     env: launchInput ? { POCKETCODER_LAUNCH_INPUT: JSON.stringify(launchInput) } : {},
     services: spec.services,
     previews: spec.previews,
+    terminal: terminalExecSpec(spec.terminal, (env) => materializeSlotEnv(manifest, env)),
+    display: spec.display,
     timeouts: policy.timeouts,
     security: { writable_memory_paths: policy.security.writableMemoryPaths },
     network:
