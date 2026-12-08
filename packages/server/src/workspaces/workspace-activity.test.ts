@@ -23,7 +23,7 @@ async function createKey(fixture: TestServer, name: string, grants: Scope[], sco
   return key.token;
 }
 
-async function start(fixture: TestServer, token: string, template: string, id: string, at: Date) {
+async function start(fixture: TestServer, token: string, template: string, id: string, at: Date, ready = true) {
   const response = await fixture.app.request(
     "/v1/workspaces",
     authed(token, {
@@ -35,11 +35,16 @@ async function start(fixture: TestServer, token: string, template: string, id: s
   expect(response.status).toBe(201);
   const workspace = (await response.json()) as { id: string };
   await change(fixture, workspace.id, "queued", "provisioning", at);
+  if (ready) {
+    await change(fixture, workspace.id, "provisioning", "connected", at);
+    await change(fixture, workspace.id, "connected", "ready", at);
+  }
   return workspace.id;
 }
 
 async function change(fixture: TestServer, id: string, from: WorkspaceState, to: WorkspaceState, at: Date) {
-  expect(await fixture.store.transition(id, { from: [from], to, at })).toMatchObject({ state: to });
+  const patch = to === "ready" ? { readyAt: at } : undefined;
+  expect(await fixture.store.transition(id, { from: [from], to, at, patch })).toMatchObject({ state: to });
 }
 
 test("workspace activity includes only the signed-in owner unless the effective key has admin access", async () => {
@@ -52,7 +57,9 @@ test("workspace activity includes only the signed-in owner unless the effective 
 
   await start(fixture, fixture.token, "fixture-echo", "own", since(80));
   const short = await start(fixture, fixture.token, "fixture-echo", "short", since(15));
-  await change(fixture, short, "provisioning", "failed", since(10));
+  await change(fixture, short, "ready", "failed", since(10));
+  const failed = await start(fixture, fixture.token, "fixture-echo", "never-ready", since(13), false);
+  await change(fixture, failed, "provisioning", "failed", since(8));
   await start(fixture, other, "fixture-terminal", "other", since(5));
 
   async function activity(token: string) {

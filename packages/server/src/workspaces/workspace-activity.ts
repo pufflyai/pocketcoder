@@ -1,8 +1,14 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { hasScope, WorkspaceActivityRangeSchema, WorkspaceActivitySchema } from "@pstdio/pocketcoder-contracts";
+import {
+  hasScope,
+  type WorkspaceActivity,
+  WorkspaceActivityRangeSchema,
+  WorkspaceActivitySchema,
+} from "@pstdio/pocketcoder-contracts";
 import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import { type AppEnv, requireScope } from "../http/middleware";
 import { COMMON_ERROR_RESPONSES } from "../http/shared-routes";
+import { boundActivityHistory } from "./workspace-activity-history";
 
 const rangeHours = { hour: 1, day: 24, week: 168 };
 type ActivityRows = Awaited<ReturnType<Store["readWorkspaceActivity"]>>;
@@ -11,13 +17,12 @@ function addDelta(deltas: Map<number, number>, time: number, delta: number) {
   deltas.set(time, (deltas.get(time) ?? 0) + delta);
 }
 
-function timeline(current: number, deltas: ReadonlyMap<number, number>, from: number, to: number) {
-  let count = current;
-  for (const delta of deltas.values()) count -= delta;
+function timeline(deltas: ReadonlyMap<number, number>, from: number, to: number) {
+  let count = deltas.get(from) ?? 0;
   const points = [{ time: from, count }];
   let peak = count;
   for (const [time, delta] of [...deltas].sort(([left], [right]) => left - right)) {
-    if (time > to) break;
+    if (time === from) continue;
     count += delta;
     peak = Math.max(peak, count);
     if (time < to && delta !== 0) points.push({ time, count });
@@ -26,28 +31,27 @@ function timeline(current: number, deltas: ReadonlyMap<number, number>, from: nu
   return { running: count, peak, points };
 }
 
-function activityFor(rows: ActivityRows, from: number, to: number) {
+function activityFor(rows: ActivityRows, from: number, to: number): WorkspaceActivity {
   const totals = new Map<number, number>();
-  const templates = new Map<string, { current: number; deltas: Map<number, number> }>();
-  let current = 0;
+  const templates = new Map<string, Map<number, number>>();
   for (const row of rows) {
-    const activity = templates.get(row.template) ?? { current: 0, deltas: new Map<number, number>() };
-    templates.set(row.template, activity);
-    if (row.time === null) {
-      current += row.count;
-      activity.current += row.count;
-    } else {
-      const time = row.time.getTime();
-      addDelta(totals, time, row.count);
-      addDelta(activity.deltas, time, row.count);
+    const deltas = templates.get(row.template) ?? new Map<number, number>();
+    templates.set(row.template, deltas);
+    const start = Math.max(row.readyAt.getTime(), from);
+    addDelta(totals, start, 1);
+    addDelta(deltas, start, 1);
+    const stop = row.terminalAt?.getTime();
+    if (stop !== undefined && stop <= to) {
+      addDelta(totals, stop, -1);
+      addDelta(deltas, stop, -1);
     }
   }
-  return {
-    ...timeline(current, totals, from, to),
+  return boundActivityHistory({
+    ...timeline(totals, from, to),
     byTemplate: [...templates.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([template, value]) => ({ template, points: timeline(value.current, value.deltas, from, to).points })),
-  };
+      .map(([template, deltas]) => ({ template, points: timeline(deltas, from, to).points })),
+  });
 }
 
 export function registerWorkspaceActivityRoute(app: OpenAPIHono<AppEnv>, store: Store) {
@@ -71,7 +75,8 @@ export function registerWorkspaceActivityRoute(app: OpenAPIHono<AppEnv>, store: 
       const to = Date.now();
       const from = to - rangeHours[c.req.valid("query").range] * 60 * 60 * 1000;
       const principalId = hasScope(c.get("scopes"), "workspaces:activity:all") ? null : c.get("principal").id;
-      return c.json(activityFor(await store.readWorkspaceActivity(principalId, new Date(from)), from, to), 200);
+      const rows = await store.readWorkspaceActivity(principalId, new Date(from), new Date(to));
+      return c.json(activityFor(rows, from, to), 200);
     },
   );
 }

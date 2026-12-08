@@ -213,8 +213,9 @@ export interface WorkspaceStore {
   listWorkspaces(principalId: string, filter: WorkspaceListFilter): Promise<WorkspaceRow[]>;
   readWorkspaceActivity(
     principalId: string | null,
-    since: Date,
-  ): Promise<{ template: string; time: Date | null; count: number }[]>;
+    from: Date,
+    to: Date,
+  ): Promise<{ template: string; readyAt: Date; terminalAt: Date | null }[]>;
   readAdmissionSnapshot(): Promise<{ counts: ActiveCounts; queued: WorkspaceRow[]; queuedCount: number }>;
   listNonterminal(): Promise<WorkspaceRow[]>;
   countActive(): Promise<ActiveCounts>;

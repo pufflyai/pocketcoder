@@ -344,9 +344,13 @@ GET  /v1/workspaces/{id}/terminal-sessions scope terminal:read  query: cursor (o
 
 Activity defaults to the last 24 hours. It returns the current active count as
 `running`, the maximum count in the range as `peak`, and the overall and
-per-template count histories. Each point gives a Unix timestamp in milliseconds
-and the count from that timestamp until the next point. Active time includes
-provisioning and shutdown. It excludes queued, paused, and ended workspaces.
+per-template count histories. Ready time runs from a workspace's recorded
+readiness to its terminal time. A workspace that never becomes ready adds no
+usage. Each point gives a Unix timestamp in milliseconds and the count until
+the next point. For large histories, the series uses average counts within time
+buckets to preserve total ready time. If the breakdown still exceeds the
+response limit, the controller returns the aggregate series alone. The current
+count and peak remain exact.
 
 The controller reads only the caller's workspace history. An effective `admin`
 grant or the explicit `workspaces:activity:all` grant enables the aggregate
