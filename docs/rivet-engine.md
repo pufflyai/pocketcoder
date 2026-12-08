@@ -207,11 +207,13 @@ git archive HEAD | docker build -f deploy/rivet/workspace-worker.Dockerfile \
   -t pocketcoder-workspace-worker:dev -
 ```
 
-In the deployed profile, patch the `rivet-worker` Deployment's `worker`
-container. Point its image and its `POCKETCODER_WORKER_IMAGE` environment
-variable to the same published digest. Keep the existing worker token mount,
-namespace and pool. The operator keeps its reference image. Run the ledger and
-guest checks before switching the worker or in a separate reference pool.
+First update the operator's reference image and rerun its Job. The refreshed
+worker token needs pool read and update access before the worker can register.
+Then patch the `rivet-worker` Deployment's `worker` container. Point its image
+and its `POCKETCODER_WORKER_IMAGE` environment variable to the same published
+digest. Keep the existing worker token mount, namespace and pool. Run the
+ledger and guest checks before switching the worker or in a separate reference
+pool.
 Check the workspace pool with a managed PocketCoder session.
 
 Read `/opt/pocketcoder/workload.json` from the worker image to pin the runtime

@@ -285,6 +285,15 @@ export async function startRivetWorker(
       throw error;
     });
   }
+  async function setPaused(paused: boolean) {
+    if (!packaged) {
+      child.kill(paused ? "SIGSTOP" : "SIGCONT");
+      return;
+    }
+    const action = paused ? "pause" : "unpause";
+    const result = Bun.spawn(["docker", action, container], { stdout: "ignore", stderr: "inherit" });
+    if ((await result.exited) !== 0) throw new Error(`Could not ${action} the packaged Rivet worker`);
+  }
   return {
     template: serviceTemplate(imageRef, digest, {
       name: "rivet-echo",
@@ -304,8 +313,8 @@ export async function startRivetWorker(
     },
     // A worker cut off from the network: its connections go quiet but its actors keep their state.
     // Resuming it brings back a stale writer from an older workspace generation.
-    pause: () => child.kill("SIGSTOP"),
-    resume: () => child.kill("SIGCONT"),
+    pause: () => setPaused(true),
+    resume: () => setPaused(false),
     async close() {
       // The Engine goes away with the test, so the worker need not drain its actors.
       await stop();

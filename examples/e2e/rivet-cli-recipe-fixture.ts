@@ -112,20 +112,28 @@ function principals(root: string, delegator: Awaited<ReturnType<typeof startCliD
 }
 
 export async function cliRecipeFixture({ pinnedGit = false } = {}) {
+  await using startup = new AsyncDisposableStack();
   const root = await realpath(await mkdtemp(join(tmpdir(), "pc-cli-recipe-")));
+  startup.defer(() => rm(root, { recursive: true, force: true }));
   const upstreamBearer = randomUUID();
   const modelRequests: ChatRequest[] = [];
   const model = startFakePiGateway(upstreamBearer, (body) => modelRequests.push(body));
+  startup.defer(() => model.stop(true));
   const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer });
+  startup.defer(() => lease.close());
   const delegator = await startCliDelegator(lease, { ttlSeconds: CLI_TOKEN_SECONDS });
+  startup.defer(() => delegator.close());
   const packages = [await buildStandInPackage("1.0.0"), await buildStandInPackage("2.0.0")] as const;
   const mirror = serveMirror(packages);
+  startup.defer(() => mirror.close());
   const engine = await startRivetEngine();
+  startup.defer(() => engine.close());
   // The worker lets agents reach the stand-in API on its loopback; a real API is a public host.
   const worker = await startRivetWorker(engine, {
     loopbackPorts: [delegator.apiPort],
     image: process.env.POCKETCODER_RIVET_CONFORMANCE_IMAGE,
   });
+  startup.defer(() => worker.close());
   await mkdir(join(root, "templates"));
   const [older, newer] = packages.map((pkg) =>
     recipe(worker, `${lease.url}/v1`, pkg, mirror.url(pkg), delegator.apiUrl),
@@ -169,41 +177,29 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
     });
     server = await startPocketCoderServer(config, { log: (line) => logs.push(line) });
   };
-  async function close() {
+  if (pinnedGit) {
+    git = await privateGitFixture("127.0.0.1", gitFile(older));
+    startup.defer(() => git?.close());
+    git.authorize(() => true);
+  }
+  startup.defer(() => server?.stop());
+  if (git) {
+    const owner = await bootstrapExampleOwner(
+      env.POCKETCODER_DIR,
+      env.POCKETCODER_AUTH_PEPPER,
+      new Date(Date.now() + 600_000),
+    );
+    await startController(false);
+    const client = new PocketCoderClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: owner });
+    for (const revision of [git.commit, await git.revise(gitFile(newer))])
+      await client.templates.publishGit({ url: git.url, revision, path: recipePath });
+    // Managed profiles resolve their template versions as the controller starts.
     await server?.stop();
-    await worker.close();
-    await engine.close();
-    await mirror.close();
-    await delegator.close();
-    await lease.close();
-    await model.stop(true);
-    await git?.close();
-    await rm(root, { recursive: true, force: true });
+  } else {
+    for (const template of [older, newer])
+      await writeFile(join(root, "templates", `${TEMPLATE}-${template.spec.version}.json`), JSON.stringify(template));
   }
-  try {
-    if (pinnedGit) {
-      git = await privateGitFixture("127.0.0.1", gitFile(older));
-      git.authorize(() => true);
-      const owner = await bootstrapExampleOwner(
-        env.POCKETCODER_DIR,
-        env.POCKETCODER_AUTH_PEPPER,
-        new Date(Date.now() + 600_000),
-      );
-      await startController(false);
-      const client = new PocketCoderClient({ baseUrl: `http://127.0.0.1:${port}`, apiKey: owner });
-      for (const revision of [git.commit, await git.revise(gitFile(newer))])
-        await client.templates.publishGit({ url: git.url, revision, path: recipePath });
-      // Managed profiles resolve their template versions as the controller starts.
-      await server?.stop();
-    } else {
-      for (const template of [older, newer])
-        await writeFile(join(root, "templates", `${TEMPLATE}-${template.spec.version}.json`), JSON.stringify(template));
-    }
-    await startController();
-  } catch (error) {
-    await close();
-    throw error;
-  }
+  await startController();
   // The provider's own inventory, read with the controller's client token.
   const inventory = new RivetDriver({ ...engine, token: () => token });
 
@@ -215,6 +211,7 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
     );
   }
 
+  const cleanup = startup.move();
   return {
     check: {
       url: `http://127.0.0.1:${port}`,
@@ -233,7 +230,7 @@ export async function cliRecipeFixture({ pinnedGit = false } = {}) {
     actors: async () => (await inventory.list()).map((actor) => ({ id: actor.ref.id, workspaceId: actor.workspaceId })),
     controllerFiles,
     logs: () => logs.filter((line) => !line.includes("request.completed")).slice(-80),
-    close,
+    close: () => cleanup.disposeAsync(),
   };
 }
 export type CliRecipeFixture = Awaited<ReturnType<typeof cliRecipeFixture>>;
