@@ -208,26 +208,6 @@ function parseFrame(
   return frame;
 }
 
-async function processMessage(
-  deps: WsDeps,
-  auth: WsAuth,
-  connection: LiveConnection | null,
-  data: string | ArrayBuffer | Uint8Array,
-  ws: WSContext,
-  closeProtocol: CloseProtocol,
-): Promise<LiveConnection | null> {
-  await deps.assertAccountAllowed?.();
-  const frame = parseFrame(data, auth, connection, ws, closeProtocol);
-  if (!frame) return connection;
-  if (!connection) {
-    return await registerConnection(deps, auth, ws, frame as RegisteredFrame, closeProtocol);
-  }
-  connection.lastSeqIn = frame.seq;
-  connection.lastSeenAt = new Date();
-  await handleConnectedFrame(deps, connection, ws, frame, closeProtocol);
-  return connection;
-}
-
 async function detachConnection(deps: WsDeps, auth: WsAuth, connection: LiveConnection | null): Promise<void> {
   if (!connection) return;
   const wasLive = deps.hub.detach(connection);
@@ -245,43 +225,81 @@ async function detachConnection(deps: WsDeps, auth: WsAuth, connection: LiveConn
   }
 }
 
-// Frames are processed strictly in arrival order to preserve log and state sequencing.
+// Admit frames in arrival order. State changes stay ordered, while buffered replies can
+// release their pending caller even when a credential operation is waiting on the database.
 export function agentWsEvents(deps: WsDeps) {
   return (c: { get: (key: string) => unknown }): WSEvents => {
     const auth = c.get("wsAuth") as WsAuth;
     let conn: LiveConnection | null = null;
     let closed = false;
-    let pipeline: Promise<void> = Promise.resolve();
+    let admitted = Promise.resolve();
+    let handled = Promise.resolve();
+    const pendingCredentials = new Set<string>();
 
     const closeProtocol = (ws: WSContext, message: string) => {
       deps.log?.(`ws ${auth.workspaceId}: protocol error: ${message}`);
       ws.close(1008, message);
     };
 
+    async function handle(connection: LiveConnection, ws: WSContext, frame: AgentFrame) {
+      await handleConnectedFrame(deps, connection, ws, frame, closeProtocol);
+      if (closed) await detachConnection(deps, auth, connection);
+    }
+
+    function schedule(connection: LiveConnection, ws: WSContext, frame: AgentFrame) {
+      if (frame.type === "proxy_response") return handle(connection, ws, frame);
+      const key = credentialRetry(frame);
+      if (key && pendingCredentials.has(key)) return;
+      if (key) pendingCredentials.add(key);
+      handled = handled
+        .then(() => handle(connection, ws, frame))
+        .catch((error) => fail(ws, error))
+        .finally(() => {
+          if (key) pendingCredentials.delete(key);
+        });
+      return handled;
+    }
+
+    function fail(ws: WSContext, error: unknown) {
+      deps.log?.(`ws ${auth.workspaceId}: ${String(error)}`);
+      closeProtocol(ws, "internal error");
+    }
+
+    async function admit(data: string | ArrayBuffer | Uint8Array, ws: WSContext) {
+      await deps.assertAccountAllowed?.();
+      const frame = parseFrame(data, auth, conn, ws, closeProtocol);
+      if (!frame) return {};
+      if (!conn) {
+        conn = await registerConnection(deps, auth, ws, frame as RegisteredFrame, closeProtocol);
+        if (closed) await detachConnection(deps, auth, conn);
+        return {};
+      }
+      conn.lastSeqIn = frame.seq;
+      conn.lastSeenAt = new Date();
+      return { handling: schedule(conn, ws, frame) };
+    }
+
     return {
       onMessage: (event, ws) => {
         if (closed) return;
-        const previous = pipeline;
-        const process = () =>
-          previous.then(async () => {
-            try {
-              conn = await processMessage(
-                deps,
-                auth,
-                conn,
-                event.data as string | ArrayBuffer | Uint8Array,
-                ws,
-                closeProtocol,
-              );
-              if (closed) await detachConnection(deps, auth, conn);
-            } catch (error) {
-              deps.log?.(`ws ${auth.workspaceId}: ${String(error)}`);
-              closeProtocol(ws, "internal error");
-            }
-          });
-        pipeline = (deps.activity ? deps.activity.run(process) : process()).catch(() =>
-          closeProtocol(ws, "account fenced"),
-        );
+        const previous = admitted;
+        const admission = Promise.withResolvers<void>();
+        admitted = admission.promise;
+        const process = async () => {
+          await previous;
+          try {
+            const { handling } = await admit(event.data as string | ArrayBuffer | Uint8Array, ws);
+            admission.resolve();
+            await handling;
+          } catch (error) {
+            fail(ws, error);
+          } finally {
+            admission.resolve();
+          }
+        };
+        void (deps.activity ? deps.activity.run(process) : process())
+          .catch(() => closeProtocol(ws, "account fenced"))
+          .finally(admission.resolve);
       },
       onClose: () => {
         closed = true;
@@ -290,4 +308,13 @@ export function agentWsEvents(deps: WsDeps) {
       },
     };
   };
+}
+
+// Retries with the same identity need one queued delivery. A later retry is still accepted
+// if the first handler failed or its reply was lost.
+function credentialRetry(frame: AgentFrame) {
+  if (frame.type === "credential_renew") return `renew:${frame.payload.lease_id}:${frame.payload.request_id}`;
+  if (frame.type === "credential_installed")
+    return `installed:${frame.payload.previous_lease_id}:${frame.payload.lease_id}`;
+  return undefined;
 }

@@ -98,7 +98,7 @@ export function createWorkspaceLeases(context: DatabaseContext) {
           row.state === "revoking" ||
           (await fenced(tx, owner.id)) ||
           !leaseWorkspaceActive(owner, row.purpose, at) ||
-          !(await managedLeaseActive(tx, tables, owner, row.managedAuthority, row.secretName, row.secretVersionId, at));
+          !(await managedLeaseActive(tx, tables, owner, row.managedAuthority));
         let state = row.state;
         if (stopped) state = "revoking";
         else if (state !== "delivered") state = "issued";
@@ -114,7 +114,7 @@ export function createWorkspaceLeases(context: DatabaseContext) {
           row.issuerExpiresAt <= at ||
           (await fenced(tx, owner.id)) ||
           !leaseWorkspaceActive(owner, row.purpose, at) ||
-          !(await managedLeaseActive(tx, tables, owner, row.managedAuthority, row.secretName, row.secretVersionId, at))
+          !(await managedLeaseActive(tx, tables, owner, row.managedAuthority))
         )
           return null;
         return update(tx, id, { state: "delivered", deliveredAt: row.deliveredAt ?? at, updatedAt: at });
