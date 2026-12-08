@@ -28,14 +28,20 @@ const descriptor = {
     artifact,
     command,
     entrypoint: [],
-    capabilities: ["software-packages"],
+    capabilities: ["software-packages", "agent-template-content"],
   },
   adapters: {
     session: { ...service, command: [...command, "session", "echo"], environment: [] },
     pi: {
       ...service,
       command: [...command, "session", "pi"],
-      capabilities: [...service.capabilities, "history-seed", "recovery-points"],
+      capabilities: [
+        ...service.capabilities,
+        "history-seed",
+        "recovery-points",
+        "explicit-publication",
+        "immutable-inputs",
+      ],
       environment: ["PI_GATEWAY_URL", "PI_GATEWAY_MODEL", "PI_GATEWAY_BEARER_FILE", "PI_AGENT_INSTRUCTIONS"],
     },
   },

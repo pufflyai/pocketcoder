@@ -14,6 +14,9 @@ export function requireRivetTemplate(manifest: WorkloadTemplate | undefined, spe
     );
   if (Object.keys(manifest.spec.services).length !== 1)
     throw new ApiError("template.provider_unsupported", "Rivet requires one session service.");
+  const service = Object.values(manifest.spec.services)[0];
+  if (manifest.spec.agentContent && service?.process?.command.at(-1) !== "pi")
+    throw new ApiError("template.provider_unsupported", "Rivet template instructions and skills require Pi.");
   if (spec.network.mode === "restricted" && spec.network.allow.some((rule) => rule.allowPrivate))
     throw new ApiError("template.provider_unsupported", "Rivet workspaces cannot allow private network addresses.");
   return manifest;

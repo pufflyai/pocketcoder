@@ -2,13 +2,17 @@ import { z } from "zod";
 import { JsonValueSchema } from "../common/json-value";
 
 const text = z.string().max(256 * 1024);
-const payload = JsonValueSchema.refine(
-  (value) => new TextEncoder().encode(JSON.stringify(value)).length <= 256 * 1024,
-  "Session part payload exceeds 256 KiB",
-);
+const withinPayloadLimit = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length <= 256 * 1024;
+const payloadLimitMessage = "Session part payload exceeds 256 KiB";
+const payload = JsonValueSchema.refine(withinPayloadLimit, payloadLimitMessage);
+
+export const A2UIMessageSchema = z.record(z.string(), JsonValueSchema).refine(withinPayloadLimit, payloadLimitMessage);
+
+export const A2UIPartSchema = z.strictObject({ type: z.literal("a2ui"), message: A2UIMessageSchema });
 
 export const ConversationPartSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text"), text }),
+  A2UIPartSchema,
   z.strictObject({
     type: z.literal("tool"),
     call_id: z.string().min(1).max(256),

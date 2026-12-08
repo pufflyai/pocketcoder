@@ -30,6 +30,7 @@ export const WORKLOAD_CAPABILITIES = [
   "source-checkout",
   // The runtime installs a template's pinned packages into the agent's sandbox (a Rivet worker).
   "software-packages",
+  "agent-template-content",
 ] as const;
 export const WorkloadCapabilitySchema = z.enum(WORKLOAD_CAPABILITIES);
 export type WorkloadCapability = z.infer<typeof WorkloadCapabilitySchema>;

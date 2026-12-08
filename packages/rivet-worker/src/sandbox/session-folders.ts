@@ -2,7 +2,7 @@
 // The VM keeps its files in memory, so they would die with the worker. The archive tools work on
 // real folders, so the files pass through a private temporary folder on the worker that is deleted
 // right after. Only files and folders are kept: the VM offers no way to read a symlink or a mode.
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import {
@@ -20,7 +20,7 @@ const BATCH = 64;
 async function withCopy<T>(work: (copy: string) => Promise<T>) {
   const scratch = await mkdtemp(join(tmpdir(), "pocketcoder-session-"));
   try {
-    return await work(join(scratch, "session"));
+    return await work(join(await realpath(scratch), "session"));
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

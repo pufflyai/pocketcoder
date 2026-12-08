@@ -2,8 +2,8 @@
   "app": "pocketcoder",
   "pgliteVersion": "0.5.8",
   "postgresVersion": "18.3",
-  "checksum": "1216c5b16f0b063b566f817bf7bdbf3d6f4af36d3285e3274335ace29c574619",
-  "sourceChecksum": "16ca075512131c779679c0a953f438b54aab9745f38d914bad41bacd53c62adf",
+  "checksum": "417e5500e7551bad8f9a30db5fea4b7ba0ea961b35c184bae32060fbc48dae26",
+  "sourceChecksum": "79fe39a0a9f20f0cf1be67dd69cd6f185004b678f4a9045f8ef024f88afe6ccf",
   "engine": {
     "wasm": {
       "checksum": "ce6af6ff027cbf1f22da3f5bbc8b0b30082123e2826f38a27fb91847cd16046f",
@@ -138,6 +138,10 @@
     {
       "name": "20261207131914_wealthy_gamma_corps",
       "hash": "ebe61ad9e51a81abef23ec6bb39a54aab85735cef6b495251247f3b011712444"
+    },
+    {
+      "name": "20261208101614_keen_thunderbird",
+      "hash": "4d4b49c15c0abf6be91a8e39325a3b137e7918129e1b4313b1a5240b18c57b5b"
     }
   ]
 }

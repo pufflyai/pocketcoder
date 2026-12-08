@@ -16,17 +16,21 @@ export async function acceptedSessionInputIds(
     .select()
     .from(requests)
     .where(and(eq(requests.principalId, id.principalId), eq(requests.conversationId, id.sessionId)));
-  return [
-    ...new Set(
-      rows.flatMap((row) =>
-        row.managed &&
-        row.managed.sequence <= sequence &&
-        (row.managed.sequence === sequence || !row.managed.contentRemoved)
-          ? (row.managed.input?.attachments ?? [])
-          : [],
-      ),
-    ),
-  ].sort();
+  const accepted = rows.flatMap((row) =>
+    row.managed &&
+    row.managed.sequence <= sequence &&
+    (row.managed.sequence === sequence || !row.managed.contentRemoved)
+      ? (row.managed.input?.attachments ?? [])
+      : [],
+  );
+  const points = context.tables.managedRecoveryPoints;
+  const retained = await tx
+    .select({ inputIds: points.inputIds })
+    .from(points)
+    .where(
+      and(eq(points.principalId, id.principalId), eq(points.sessionId, id.sessionId), eq(points.state, "committed")),
+    );
+  return [...new Set([...accepted, ...retained.flatMap((point) => point.inputIds)])].sort();
 }
 
 export async function pinSessionInputs(

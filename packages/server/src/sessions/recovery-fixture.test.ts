@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -21,8 +21,8 @@ export async function upload(
   files: Record<string, string>,
   mountName = "session",
 ) {
-  const root = await mkdtemp(join(tmpdir(), "pc-recovery-root-"));
-  const scratch = await mkdtemp(join(tmpdir(), "pc-recovery-scratch-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pc-recovery-root-")));
+  const scratch = await realpath(await mkdtemp(join(tmpdir(), "pc-recovery-scratch-")));
   for (const [name, content] of Object.entries(files)) await writeFile(join(root, name), content);
   const policy = { name: mountName, target: root, maxBytes: MiB, maxFiles: 100 };
   const capture = await createCheckpointCapture([{ root, policy }], {

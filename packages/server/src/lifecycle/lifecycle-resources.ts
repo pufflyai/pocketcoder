@@ -110,7 +110,7 @@ export function createWorkspaceDriver(
   }
   if (config.driverKind === "rivet") {
     if (!config.rivet) throw new Error("Rivet workspace driver is missing its deployment settings.");
-    return new RivetDriver(config.rivet);
+    return new RivetDriver({ ...config.rivet, inputTransfer: Boolean(config.inputStorage) });
   }
   if (config.driverKind === "kubernetes") {
     if (config.inputStorage?.projection) throw new Error("Daemon-host input projection is supported by Docker only.");

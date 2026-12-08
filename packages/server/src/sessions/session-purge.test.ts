@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FilesystemStorageDriver } from "@pstdio/pocketcoder-drivers";
@@ -11,7 +11,7 @@ import { sdkClient } from "./sdk-fixture.test";
 
 test("purge removes every generation's compute, saved files and history; a retry returns the same receipt", async () => {
   const producer = fakeProducer();
-  const directory = await mkdtemp(join(tmpdir(), "pc-purge-"));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "pc-purge-")));
   let archives: RecoveryArchives | undefined;
   const m = await managedFixture(producer.server.port, {
     recovery: (store) => {
@@ -58,6 +58,15 @@ test("purge removes every generation's compute, saved files and history; a retry
       checkpointRoot: join(directory, "checkpoints"),
     });
     const { client, server } = await sdkClient(m, { storageDriver });
+    const inputId = crypto.randomUUID();
+    await client.sessions.upload(sessionId, {
+      inputId,
+      name: "private.txt",
+      mediaType: "text/plain",
+      bytes: new TextEncoder().encode("purge this attachment before its retention ends"),
+    });
+    const input = await m.f.store.managed.files.upload(m.keyId, sessionId, inputId);
+    expect((await m.f.store.inputs.get(input.reference.workspaceId, inputId))?.state).toBe("ready");
     const accepted = await client.sessions.purge(sessionId);
     expect(accepted).toMatchObject({ sessionId, state: "pending", completedAt: null });
     expect(accepted.workspaces.map((workspace) => workspace.workspaceId).sort()).toEqual(
@@ -95,6 +104,7 @@ test("purge removes every generation's compute, saved files and history; a retry
 
     // The history is gone, and the session cannot be resumed or used again.
     expect((await client.sessions.history(sessionId)).records).toEqual([]);
+    expect((await m.f.store.inputs.get(input.reference.workspaceId, inputId))?.state).toBe("expired");
     await expect(client.sessions.resume(sessionId)).rejects.toMatchObject({ code: "session.closed" });
     expect(await client.sessions.purge(sessionId)).toEqual(done);
   } finally {

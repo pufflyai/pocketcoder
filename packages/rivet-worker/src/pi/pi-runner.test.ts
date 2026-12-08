@@ -3,6 +3,7 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
+import { digestOf } from "@pstdio/pocketcoder-contracts";
 import { SessionProducer } from "@pstdio/pocketcoder-supervisor/embedded";
 import { RECALL_PROMPT, readBackPrompt, runPrompt, startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { openSandbox } from "../sandbox/agentos-sandbox";
@@ -106,12 +107,26 @@ test("an attached turn works in the target workspace and the session keeps its h
   const model = startModelFixture();
   const workspace = await openSandbox();
   const session = crypto.randomUUID();
-  const turn = (message: string) => acceptRequest(crypto.randomUUID(), "actor@1", message, session);
+  const workspaceId = crypto.randomUUID();
+  const priorFile = {
+    workspaceId,
+    fileId: crypto.randomUUID(),
+    objectVersion: digestOf("attachment"),
+    name: "history.txt",
+    mediaType: "text/plain",
+    sizeBytes: 9,
+    digest: digestOf("bytes"),
+    visibility: "ready" as const,
+  };
   const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
   const runner = await openPiRunner(db, workspace, { url: model.url, model: "fixture", bearerFile: BEARER_FILE });
   const producer = new SessionProducer(await sqliteJournal(db), runner.run);
-  const answer = async (message: string, attached = true) => {
-    const request = { ...turn(message), ...(attached ? { target: target.grant } : {}) };
+  const answer = async (message: string, attached = true, earlierInput = false) => {
+    const request = {
+      ...acceptRequest(workspaceId, "actor@1", message, session, earlierInput ? [priorFile] : []),
+      requestInputIds: [],
+      ...(attached ? { target: target.grant } : {}),
+    };
     await producer.accept(request);
     return (await settled(producer, request)).outcome;
   };
@@ -123,7 +138,9 @@ test("an attached turn works in the target workspace and the session keeps its h
     );
     expect(await readFile(join(root, "note.txt"), "utf8")).toBe("orbit-77");
     expect(await workspace.sandbox.exists(`/workspace/${session}/note.txt`)).toBe(false);
-    expect((await answer(runPrompt("cat note.txt; echo; pwd"))).finalResponse).toBe(`Ran: orbit-77\n${root}\n`);
+    expect((await answer(runPrompt("cat note.txt; echo; pwd"), true, true)).finalResponse).toBe(
+      `Ran: orbit-77\n${root}\n`,
+    );
 
     // A turn without a target works in the worker again and keeps the attached turns' history.
     expect((await answer(readBackPrompt("note.txt"), false)).finalResponse).toContain("Read back:");
@@ -224,3 +241,109 @@ test("a canceled first turn leaves a replacement conversation eligible for histo
     await rm(directory, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("Pi streams one A2UI message and retains the same message in the turn", async () => {
+  const ui = { version: "1.0", createSurface: { surfaceId: "review", dataModel: { nested: [true, null, 2] } } };
+  const model = startModelFixture((messages) =>
+    messages.at(-1)?.role === "tool" ? { content: "Review form sent." } : { tool: "send_a2ui", args: { message: ui } },
+  );
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-ui-"));
+  const workspace = await openSandbox();
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
+  const runner = await openPiRunner(db, workspace, { url: model.url, model: "fixture", bearerFile: BEARER_FILE });
+  const emitted: unknown[] = [];
+  const producer = new SessionProducer(await sqliteJournal(db), runner.run, (message) => {
+    if (message.parts?.some((part) => part.type === "a2ui")) emitted.push(message);
+  });
+  const session = crypto.randomUUID();
+  const turn = acceptRequest(crypto.randomUUID(), "actor@1", "Show the review form.", session);
+  try {
+    await workspace.leaseFiles.write(leaseOf(session), "lease");
+    await producer.accept(turn);
+    const result = await settled(producer, turn);
+    await producer.quiesce();
+    const history = result.messages?.filter((message) => message.parts?.some((part) => part.type === "a2ui"));
+    expect(history).toHaveLength(1);
+    expect(history?.[0]?.parts).toEqual([{ type: "a2ui", message: ui }]);
+    expect(emitted).toEqual(history ?? []);
+    expect(result.outcome.finalResponse).toBe("Review form sent.");
+  } finally {
+    await runner.close();
+    await db.close();
+    await workspace.dispose();
+    await model.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("Pi publishes an immutable copy of a file from its own session folder", async () => {
+  const model = startModelFixture((messages) => {
+    const count = messages.filter((message) => message.role === "tool").length;
+    if (count === 0) return { tool: "write", args: { path: "report.csv", content: "company,total\nÅngström,42\n" } };
+    if (count === 1) return { tool: "publish_file", args: { path: "report.csv", mediaType: "text/csv" } };
+    return { content: "Report published." };
+  });
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-export-"));
+  const workspace = await openSandbox();
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
+  const runner = await openPiRunner(db, workspace, { url: model.url, model: "fixture", bearerFile: BEARER_FILE });
+  const producer = new SessionProducer(await sqliteJournal(db), runner.run);
+  const session = crypto.randomUUID();
+  const turn = acceptRequest(crypto.randomUUID(), "actor@1", "Make a report.", session);
+  try {
+    await workspace.leaseFiles.write(leaseOf(session), "lease");
+    await producer.accept({ ...turn, publicationPolicy: { roots: ["/workspace"], bytes: 2048, files: 1 } });
+    const result = await settled(producer, turn);
+    await workspace.sandbox.writeFile(`/workspace/${session}/report.csv`, "later edits");
+    expect(result.publication?.complete).toBe(true);
+    const [file] = result.publication?.objects ?? [];
+    expect(file, JSON.stringify(result.messages)).toMatchObject({ name: "report.csv", mediaType: "text/csv" });
+    expect(Buffer.from(file?.contentBase64 ?? "", "base64").toString()).toBe("company,total\nÅngström,42\n");
+    expect(JSON.stringify(result.messages)).not.toContain("contentBase64");
+  } finally {
+    await runner.close();
+    await db.close();
+    await workspace.dispose();
+    await model.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("Pi receives pinned instructions and reads a skill from the template", async () => {
+  const skill = "# Review invoices\nUse the configured ledger.";
+  const instructions = "Review all invoices before approval.";
+  const model = startModelFixture();
+  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-content-"));
+  const file = (text: string) => ({
+    text,
+    digest: `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`,
+  });
+  const workspace = await openSandbox({
+    network: { mode: "restricted", allow: [] },
+    packages: [],
+    agentContent: { instructions: file(instructions), skills: { "review-invoices": file(skill) } },
+  });
+  const db = await openNodeSqliteDatabase(join(directory, "actor.sqlite"));
+  const runner = await openPiRunner(db, workspace, { url: model.url, model: "fixture", bearerFile: BEARER_FILE });
+  const producer = new SessionProducer(await sqliteJournal(db), runner.run);
+  const session = crypto.randomUUID();
+  const path = ".pocketcoder/skills/review-invoices/SKILL.md";
+  const request = acceptRequest(crypto.randomUUID(), "actor@1", readBackPrompt(path), session);
+  try {
+    await workspace.leaseFiles.write(leaseOf(session), "lease");
+    await producer.accept(request);
+    expect((await settled(producer, request)).outcome.finalResponse).toBe(`Read back: ${skill}`);
+    const system = model.requests[0]?.messages.filter((message) => message.role === "system");
+    expect(JSON.stringify(system)).toContain(instructions);
+    expect(JSON.stringify(system)).toContain(path);
+    expect(await workspace.sandbox.readFile(`/workspace/${session}/.pocketcoder/AGENTS.md`)).toEqual(
+      new TextEncoder().encode(instructions),
+    );
+  } finally {
+    await runner.close();
+    await db.close();
+    await workspace.dispose();
+    await model.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 30_000);

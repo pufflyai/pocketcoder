@@ -56,7 +56,11 @@ function toolCall(name: string, args: Record<string, unknown>) {
   return { tool_calls: [{ ...call, function: { name, arguments: JSON.stringify(args) } }] };
 }
 
-export function startModelFixture() {
+export function startModelFixture(
+  scriptedReply?: (
+    messages: Message[],
+  ) => { content: string } | { tool: string; args: Record<string, unknown> } | undefined,
+) {
   const requests: Request[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -66,7 +70,10 @@ export function startModelFixture() {
         return new Response("Not found", { status: 404 });
       const body = (await request.json()) as { messages: Message[] };
       requests.push({ authorization: request.headers.get("authorization"), messages: body.messages });
-      const delta = { role: "assistant", ...reply(body.messages) };
+      const scripted = scriptedReply?.(body.messages);
+      const response =
+        scripted && "tool" in scripted ? toolCall(scripted.tool, scripted.args) : (scripted ?? reply(body.messages));
+      const delta = { role: "assistant", ...response };
       const chunk = (choice: unknown, finish: string | null) =>
         `data: ${JSON.stringify({
           id: "chatcmpl-fixture",

@@ -17,6 +17,7 @@ import {
   RecoveryRestoreGrantSchema,
   type RecoveryUploadGrant,
   RecoveryUploadGrantSchema,
+  type SessionInputGrant,
   type SessionTargetGrant,
   SessionTargetGrantSchema,
   type WorkloadAcceptance,
@@ -25,7 +26,7 @@ import {
 } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
 import type { ProducerJournal } from "./journal";
-import { type PublicationSelection, selectPublication } from "./publication";
+import { type PublicationSelection, publicationCallbacks, type selectPublication } from "./publication";
 import { SessionRunError } from "./run-error";
 import { parseSessionRequest } from "./session-request";
 import { finalizedBytes } from "./transcript-size";
@@ -34,11 +35,17 @@ export interface SessionRun {
   acceptance: WorkloadAcceptance;
   identity: ConversationRequestIdentity;
   inputDirectory?: string;
+  requestInputIds?: string[];
+  inputGrant?: SessionInputGrant;
   priorMessages?: PriorMessage[];
   restorePriorMessages?: PriorMessage[];
   signal: AbortSignal;
   publicationPolicy?: NativePublicationPolicy;
   publishFile?: (selection: PublicationSelection) => ReturnType<typeof selectPublication>;
+  publishFileFrom?: (
+    selection: PublicationSelection,
+    read: (maxBytes: number) => Promise<Buffer>,
+  ) => Promise<ReturnType<typeof selectPublication>>;
   // Held in memory only: these one-use capabilities never reach the journal.
   recovery?: RecoveryUploadGrant;
   restore?: RecoveryRestoreGrant;
@@ -74,6 +81,7 @@ export class SessionProducer {
     acceptance: unknown;
     conversationIdentity: unknown;
     inputDirectory?: string;
+    inputGrant?: SessionInputGrant;
     priorMessages?: PriorMessage[];
     restorePriorMessages?: PriorMessage[];
     requestInputIds?: string[];
@@ -110,6 +118,8 @@ export class SessionProducer {
       acceptance,
       identity,
       inputDirectory: raw.inputDirectory,
+      requestInputIds: requestInputs,
+      inputGrant: raw.inputGrant,
       priorMessages: raw.priorMessages ? z.array(PriorMessageSchema).parse(raw.priorMessages) : undefined,
       restorePriorMessages: raw.restorePriorMessages
         ? z.array(PriorMessageSchema).parse(raw.restorePriorMessages)
@@ -120,15 +130,15 @@ export class SessionProducer {
       ...(raw.restore ? { restore: RecoveryRestoreGrantSchema.parse(raw.restore) } : {}),
       ...(raw.target ? { target: SessionTargetGrantSchema.parse(raw.target) } : {}),
       ...(policy && publication
-        ? {
-            publishFile: (selection: PublicationSelection) => {
+        ? publicationCallbacks(
+            policy,
+            publication,
+            () => {
               abort.signal.throwIfAborted();
               if (entry.snapshot.phase !== "running") throw new Error("Publication request is no longer running");
-              const receipt = selectPublication(selection, policy, publication);
-              this.save(entry);
-              return receipt;
             },
-          }
+            () => this.save(entry),
+          )
         : {}),
       emit: (id, role, parts, fact) => this.emit(entry, id, role, parts, fact),
     };

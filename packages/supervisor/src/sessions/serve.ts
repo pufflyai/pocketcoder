@@ -1,6 +1,7 @@
 import {
   type ConversationMessageInput,
   PriorMessageSchema,
+  SessionInputGrantSchema,
   WorkloadExecutionReferenceSchema,
 } from "@pstdio/pocketcoder-contracts";
 import { z } from "zod";
@@ -68,6 +69,7 @@ export async function sessionResponse(producer: SessionProducer, request: Reques
             acceptance: z.unknown(),
             conversationIdentity: z.unknown(),
             inputDirectory: z.string().optional(),
+            inputGrant: SessionInputGrantSchema.optional(),
             priorMessages: z.array(PriorMessageSchema).optional(),
             restorePriorMessages: z.array(PriorMessageSchema).optional(),
             requestInputIds: z.array(z.uuid()).optional(),

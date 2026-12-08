@@ -47,6 +47,13 @@ export async function clearConversations(
   for (const document of locked)
     if (document.conversationId) {
       await removeRequestContent(context, tx, document.principalId, document.conversationId);
+      if (status === "deleted") {
+        const points = context.tables.managedRecoveryPoints;
+        await tx
+          .update(points)
+          .set({ inputIds: [] })
+          .where(and(eq(points.principalId, document.principalId), eq(points.sessionId, document.conversationId)));
+      }
       // Session events carry final text too; replay from before the deletion reports cursor_expired.
       await tx
         .delete(context.tables.managedObservations)

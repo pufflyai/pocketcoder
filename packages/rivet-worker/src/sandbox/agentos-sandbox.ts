@@ -50,6 +50,8 @@ export async function openSandbox(spec = NO_SOFTWARE, { loopbackPorts = [] as nu
   return {
     sandbox,
     filesystem: vm.filesystem,
+    evaluate: vm.javascript.evaluate,
+    agentContent: spec.agentContent,
     leaseFiles: leaseFiles(vm),
     // Installs the template's packages; their commands land in /opt/agentos/bin on the agent's PATH.
     async install() {

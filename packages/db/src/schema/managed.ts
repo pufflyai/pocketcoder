@@ -122,6 +122,7 @@ export function createManagedTables(
       archiveName: text("archive_name"),
       archiveDigest: text("archive_digest"),
       archiveBytes: bigint("archive_bytes", { mode: "number" }),
+      inputIds: jsonb("input_ids").$type<string[]>().notNull().default([]),
       createdAt: timestamptz("created_at").notNull(),
       committedAt: timestamptz("committed_at"),
     },

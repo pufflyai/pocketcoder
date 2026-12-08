@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -18,7 +18,7 @@ const policy = (target: string) => ({ name: "session", target, ...RECOVERY_POINT
 async function withScratch<T>(work: (scratch: string) => Promise<T>) {
   const scratch = await mkdtemp(join(tmpdir(), "pocketcoder-recovery-"));
   try {
-    return await work(scratch);
+    return await work(await realpath(scratch));
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

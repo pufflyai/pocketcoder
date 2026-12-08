@@ -38,3 +38,25 @@ test("the session contract rejects a tool result without its call identity", () 
     }).success,
   ).toBe(false);
 });
+
+test("an A2UI part preserves the complete message object", () => {
+  const part = {
+    type: "a2ui" as const,
+    message: {
+      version: "1.0",
+      createSurface: { surfaceId: "review", dataModel: { selected: [null, 3, true] } },
+    },
+  };
+  const message = {
+    message_id: "surface-1",
+    role: "assistant",
+    content: "",
+    parts: [part],
+    occurred_at: new Date().toISOString(),
+    metadata: {},
+  };
+  expect(ConversationMessageInputSchema.parse(message).parts).toEqual([part]);
+  expect(
+    ConversationMessageInputSchema.safeParse({ ...message, parts: [{ type: "a2ui", message: "serialized" }] }).success,
+  ).toBe(false);
+});

@@ -1,7 +1,8 @@
 import { ExecutionDispatcher } from "@pstdio/pocketcoder-runtime-core";
 import type { BuildDeps } from "./app";
 import type { SessionTargets } from "./attach/session-targets";
-import type { InputStorage } from "./attachments/input-storage";
+import { createInputStorage, type InputStorage } from "./attachments/input-storage";
+import { type RivetInputs, rivetInputs } from "./attachments/rivet-inputs";
 import type { Hub } from "./control-channel/hub";
 import { processTransport } from "./control-channel/process-dispatch";
 import { conversationTransport, executionTransport } from "./conversations/execution-transport";
@@ -15,14 +16,33 @@ export function composeRecoveryArchives(deps: BuildDeps) {
   return recoveryArchives({ store: deps.store, directory: deps.recoveryDir, agentUrl: deps.workspaceServerUrl });
 }
 
+export function composeInputs(deps: BuildDeps) {
+  const { store, inputStorageOptions } = deps;
+  const inputs = createInputStorage(store.inputs, inputStorageOptions);
+  const inputTransfer =
+    inputs && inputStorageOptions
+      ? rivetInputs({
+          store,
+          inputs,
+          agentUrl: deps.workspaceServerUrl,
+          key: deps.pepper,
+          transferMs: inputStorageOptions.limits.transferMs,
+        })
+      : undefined;
+  return { inputs, inputTransfer };
+}
+
 export function composeExecutionDispatcher(
   deps: BuildDeps & { readiness: Readiness },
   hub: Hub,
-  inputs: InputStorage | undefined,
   log: (message: string) => void,
-  liveTurns: LiveTurns,
-  recovery?: RecoveryArchives,
-  targets?: SessionTargets,
+  services: {
+    inputs?: InputStorage;
+    liveTurns: LiveTurns;
+    recovery?: RecoveryArchives;
+    targets?: SessionTargets;
+    rivetInputs?: RivetInputs;
+  },
 ) {
   const { store, driver, limits, readiness } = deps;
   return new ExecutionDispatcher({
@@ -33,17 +53,14 @@ export function composeExecutionDispatcher(
     onError: (error) => log(`execution dispatch failed: ${String(error)}`),
     onHealth: (failed) => readiness.set("execution-dispatch", failed ? "failed" : "ok"),
     transport: executionTransport(
-      processTransport({ store, hub, driver, inputs }),
+      processTransport({ store, hub, driver, inputs: services.inputs }),
       conversationTransport({
         store,
         hub,
         driver,
-        inputs,
-        liveTurns,
+        ...services,
         readCapacity: deps.inputStorageOptions?.capacity,
         sessionSeedBytes: deps.sessionSeedBytes,
-        recovery,
-        targets,
       }),
     ),
     inspect: (workspace) => {

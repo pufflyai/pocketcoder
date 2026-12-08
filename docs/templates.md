@@ -174,7 +174,8 @@ the operations below.
 | --- | --- | --- |
 | Managed requests, history, cancel, close | yes | yes |
 | Expiring credential slots (model leases) | yes | yes |
-| Attachments (immutable input files) | no | yes |
+| Attachments (immutable input files) | yes, in managed Pi sessions | yes |
+| Turn results (downloadable files) | yes, with declared output roots | adapter-dependent |
 | Previews | no | yes |
 | Terminals and displays | no | not qualified |
 | Restricted outbound networking | yes, without `allowPrivate` | yes |
@@ -195,6 +196,36 @@ agentOS sandbox. Templates with mounts, mounted secrets, a source checkout, a
 restore, a private image pull or an `allowPrivate` network rule are refused
 before launch. The agentOS sandbox never reaches private, loopback or link-local
 addresses, so such a rule could not work.
+
+## Add instructions and skills to a Rivet template
+
+For a Rivet Pi service, add `spec.agentContent.instructions` and
+`spec.agentContent.skills`. Instructions are one file. Skills are keyed by
+name. Each entry has `text` and a `digest` of the exact UTF-8 bytes, including
+any final newline. The controller checks each SHA-256 digest when it validates
+the template. The worker installs the files when it opens or recovers the
+session and tells Pi where to find the skills.
+
+```ts
+const pinned = (text: string) => ({
+  text,
+  digest: `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`,
+});
+
+const agentContent = {
+  instructions: pinned("Follow the invoice review skill before approving an invoice."),
+  skills: { "invoice-review": pinned("# Invoice review\nCheck each total against the ledger.\n") },
+};
+```
+
+The example object is the value of `spec.agentContent`. The workspace places
+the instruction file at `.pocketcoder/AGENTS.md` and each skill at
+`.pocketcoder/skills/<name>/SKILL.md`, relative to the session folder.
+
+Pi has file tools and an agentOS shell. Commands from `spec.packages` are on
+its path. Templates that need tools such as Python or spreadsheet libraries
+must provide them in a compatible package. Use an E2B workload for software
+that requires a Linux distribution or native system packages.
 
 ## Add a CLI to a Rivet workspace
 

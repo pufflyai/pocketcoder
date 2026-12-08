@@ -408,6 +408,31 @@ It is evaluated inside the authenticated principal boundary; it is a query
 constraint, never an authorization substitute. `created_after` is inclusive
 and `created_before` is exclusive.
 
+## Agent UI messages
+
+Rivet Pi agents call `send_a2ui` with one [A2UI message object](https://a2ui.org/reference/messages/).
+PocketCoder carries it in a conversation message part. The event and the
+retained history use the same message ID and payload.
+
+```json
+{
+  "type": "a2ui",
+  "message": { "version": "1.0", "createSurface": { "surfaceId": "review" } }
+}
+```
+
+For a managed session, subscribe to `GET /v1/sessions/{sessionId}/a2ui` with
+`sessions:read`. Each SSE event named `a2ui` carries a batch of `messages`
+with A2UI parts and a `cursor`. Reconnect after that batch with its cursor
+in `Last-Event-ID` or `after`. The workspace conversation stream and the
+managed conversation snapshot also carry the parts.
+
+The SDK's `client.sessions.a2ui(sessionId, { after: cursor })` yields the
+same batches. Apply each message ID once across live updates and history.
+Render the payload in the client. To send a UI action back, submit a new
+request to the same session using `client.requests.submit` and pass the
+serialized action in the request's `message` field.
+
 ## Durable conversation history
 
 ```text
@@ -448,7 +473,7 @@ context when an agent starts fresh. See [managed sessions](managed-runtime.md#me
 
 Use `POST /v1/workspaces/{id}/requests` with `requestId`, `conversationId`, `message`, and `files`. Reuse the exact IDs and body after a lost response. Read or list requests at the same resource. Cancel a request through its execution's targeted cancel endpoint.
 
-Read canonical messages through `/conversations/{conversationId}`. Use `/conversation/open` for snapshots and `/conversations/{conversationId}/live` for live events. Render the returned text, tool, error, and file parts. See [native structured sessions](agent-transport-decision.md).
+Read canonical messages through `/conversations/{conversationId}`. Use `/conversation/open` for snapshots and `/conversations/{conversationId}/live` for live events. Render the returned text, tool, error, file, and A2UI parts. See [native structured sessions](agent-transport-decision.md).
 
 ## Service relay
 

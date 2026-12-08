@@ -149,6 +149,12 @@ export class InputStorage {
       objects,
     } satisfies InputProjectionRef;
   }
+  async readPinned(reference: InputObjectReference) {
+    const row = await this.store.get(reference.storageOwnerId ?? reference.workspaceId, reference.fileId);
+    if (row?.state !== "ready" || row.reference.objectVersion !== reference.objectVersion)
+      throw new ApiError("attachment.not_found", "Pinned input is unavailable.");
+    return this.options.driver.read(inputBacking(row), row.reference);
+  }
   finalize(id: string) {
     return this.store.finalize(id, new Date());
   }

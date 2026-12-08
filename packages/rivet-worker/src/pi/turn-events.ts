@@ -10,14 +10,16 @@ const Block = z.union([
   z.object({ type: z.literal("toolCall"), id: z.string(), name: z.string(), arguments: Json }),
   z.object({ type: z.string() }),
 ]);
+const ToolResult = z.object({
+  role: z.literal("toolResult"),
+  toolCallId: z.string(),
+  content: z.array(Block),
+  isError: z.boolean(),
+});
+type Call = { name: string; input: z.infer<typeof Json> };
 const Message = z.union([
   z.object({ role: z.literal("assistant"), content: z.array(Block) }),
-  z.object({
-    role: z.literal("toolResult"),
-    toolCallId: z.string(),
-    content: z.array(Block),
-    isError: z.boolean(),
-  }),
+  ToolResult,
   z.object({ role: z.string() }),
 ]);
 const Entry = z.object({ id: z.number(), model: z.array(Message).optional() });
@@ -44,7 +46,7 @@ export async function readTurnEntries(
 }
 
 export function emitTurn(entries: readonly unknown[], emit: SessionRun["emit"]) {
-  const calls = new Map<string, { name: string; input: z.infer<typeof Json> }>();
+  const calls = new Map<string, Call>();
   let answer = "";
   const ordered = entries.map((entry) => Entry.parse(entry)).sort((a, b) => a.id - b.id);
   for (const message of ordered.flatMap((entry) => entry.model ?? [])) {
@@ -53,20 +55,22 @@ export function emitTurn(entries: readonly unknown[], emit: SessionRun["emit"]) 
         if ("id" in block && "name" in block) calls.set(block.id, { name: block.name, input: block.arguments });
       answer = textOf(message.content);
     }
-    if (message.role === "toolResult" && "toolCallId" in message) {
-      const call = calls.get(message.toolCallId);
-      const output = textOf(message.content);
-      emit(`tool:${message.toolCallId}`, "tool", [
-        {
-          type: "tool",
-          call_id: message.toolCallId,
-          name: call?.name ?? "tool",
-          input: call?.input ?? {},
-          output_text: output,
-          status: message.isError ? "failed" : "completed",
-        },
-      ]);
-    }
+    if ("toolCallId" in message) emitToolResult(message, calls.get(message.toolCallId), emit);
   }
   emit("response", "assistant", [{ type: "text", text: answer }], { type: "final_response" });
+}
+
+function emitToolResult(message: z.infer<typeof ToolResult>, call: Call | undefined, emit: SessionRun["emit"]) {
+  // The tool itself has already sent the successful A2UI message.
+  if (call?.name === "send_a2ui" && !message.isError) return;
+  emit(`tool:${message.toolCallId}`, "tool", [
+    {
+      type: "tool",
+      call_id: message.toolCallId,
+      name: call?.name ?? "tool",
+      input: call?.input ?? {},
+      output_text: textOf(message.content),
+      status: message.isError ? "failed" : "completed",
+    },
+  ]);
 }
