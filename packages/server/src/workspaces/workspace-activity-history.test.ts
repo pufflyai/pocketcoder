@@ -15,9 +15,10 @@ test("activity stays within the gateway response budget without losing ready tim
   expect(compact).toMatchObject({ running: 0, peak: 1, byTemplate: [{ template: "example", points: compact.points }] });
   expect(compact.points[0]?.time).toBe(0);
   expect(compact.points[compact.points.length - 1]).toEqual(steps[steps.length - 1]);
-  const readyTime = compact.points
-    .slice(0, -1)
-    .reduce((sum, point, index) => sum + point.count * (compact.points[index + 1].time - point.time), 0);
+  const readyTime = compact.points.reduce((sum, point, index) => {
+    const next = compact.points[index + 1];
+    return sum + (next ? point.count * (next.time - point.time) : 0);
+  }, 0);
   expect(readyTime).toBeCloseTo(21_000_000);
 });
 
