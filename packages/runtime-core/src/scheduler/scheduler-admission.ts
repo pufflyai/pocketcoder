@@ -222,6 +222,7 @@ export class SchedulerAdmission {
     });
     if (!pending) return;
     try {
+      await this.context.deps.finalizeOutputs?.(pending);
       await this.context.cleanupWorkspaceStorage(pending);
       await this.context.finishRestoreOperation(row, "failed", "restore_failed");
     } catch (cleanupError) {

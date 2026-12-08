@@ -53,6 +53,7 @@ test("retains output after compute removal until trusted extraction is complete"
     expect(await restarted.listStorage()).toHaveLength(1);
     await restarted.completeExtraction(allocation.ref);
     await restarted.deleteStorage(allocation.ref);
+    await restarted.completeExtraction(allocation.ref);
     await restarted.deleteStorage(allocation.ref);
     expect(await restarted.listStorage()).toHaveLength(0);
     await rm(storage.options.checkpointRoot, { recursive: true, force: true });

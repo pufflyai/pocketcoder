@@ -20,8 +20,9 @@ Publication retains the complete canonical manifest. Startup checks the actual
 image, runtime, adapter, read-only input mount and incarnation before readiness.
 [E2B](e2b-rivet.md#ci-jobs) also runs `finite-process` workloads. Kubernetes
 runs authored service and finite-process workloads when configured with
-[qualified shared storage](kubernetes-shared-storage.md). Qualify the template
-and deployment together with `bun run example:e2e:kubernetes-service-inputs`.
+[qualified shared storage](kubernetes-shared-storage.md). The repository smoke
+test (`bun run example:e2e:kubernetes-service-inputs`) exercises both profiles in
+a disposable Kind cluster.
 Cloud-interactive publication remains closed.
 
 Canonical waiting runtimes require workspace protocol 14. Older supervisors are

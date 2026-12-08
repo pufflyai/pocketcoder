@@ -93,12 +93,11 @@ try {
     return response.status === 204 ? null : response.json();
   };
 
-  async function launch(template: typeof manifest | typeof finiteManifest) {
-    await request("/v1/templates", "POST", { manifest: template });
+  async function launch(templateName: string) {
     const workspace = WorkspaceResourceSchema.parse(
       await request("/v1/workspaces", "POST", {
         external_id: randomUUID(),
-        template: { name: template.metadata.name },
+        template: { name: templateName },
       }),
     );
     return waitFor(
@@ -108,7 +107,7 @@ try {
         return current.state === "ready" ? current : null;
       },
       240_000,
-      `Kubernetes workspace readiness for ${template.metadata.name}`,
+      `Kubernetes workspace readiness for ${templateName}`,
     );
   }
   const bytes = "readonly-kubernetes-input";
@@ -128,7 +127,8 @@ try {
     return upload.json();
   }
 
-  const workspace = await launch(manifest);
+  await request("/v1/templates", "POST", { manifest });
+  const workspace = await launch(manifest.metadata.name);
   const runtime = ExecutionRuntimeSchema.parse(await request(`/v1/workspaces/${workspace.id}/execution-runtime`));
   assert.equal(runtime.producer.storage.profile, "shared-writer-readonly/v1");
   assert.ok(runtime.producer.capabilities.includes("immutable-inputs"));
@@ -178,7 +178,8 @@ try {
   assert.equal(result.phase, "terminal");
   assert.deepEqual(result.outcome, { content: bytes, immutable: true });
 
-  const job = await launch(finiteManifest);
+  await request("/v1/templates", "POST", { manifest: finiteManifest });
+  const job = await launch(finiteManifest.metadata.name);
   const jobPath = `/v1/workspaces/${job.id}`;
   const jobRuntime = ExecutionRuntimeSchema.parse(await request(`${jobPath}/execution-runtime`));
   const execution = {
@@ -237,6 +238,18 @@ try {
   });
   assert.equal(content.status, 200);
   assert.equal(await content.text(), `${bytes}-result`);
+
+  const idle = await launch(finiteManifest.metadata.name);
+  const idlePath = `/v1/workspaces/${idle.id}`;
+  await request(`${idlePath}/cancel`, "POST");
+  await waitFor(
+    async () => {
+      const current = WorkspaceResourceSchema.parse(await request(idlePath));
+      return current.state === "canceled";
+    },
+    60_000,
+    "unused finite workspace cleanup",
+  );
   console.log(
     JSON.stringify({ ok: true, workspace: workspace.id, incarnation: runtime.incarnationId, finiteWorkspace: job.id }),
   );

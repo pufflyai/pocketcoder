@@ -4,6 +4,7 @@ import type {
   StorageRef,
   WorkspaceCheckpointRow,
   WorkspaceRow,
+  WorkspaceStorageDriver,
   WorkspaceStorageRow,
 } from "@pstdio/pocketcoder-runtime-core";
 import type { PersistenceContext } from "./persistence-base";
@@ -128,7 +129,7 @@ export async function purgeStorage(context: PersistenceContext, workspace: Works
     await store.updateCheckpoint(checkpoint.id, { state: "deleted", deletedAt: context.now() }, context.now());
   }
   for (const allocation of storage) {
-    if (allocation.ref) await storageDriver.deleteStorage(allocation.ref);
+    if (allocation.ref) await purgeAllocation(storageDriver, workspace, allocation.ref);
     await store.updateWorkspaceStorage(
       allocation.id,
       { state: "deleted", deletedAt: context.now(), retainedUntil: null, lastErrorCode: null },
@@ -143,4 +144,11 @@ export async function purgeStorage(context: PersistenceContext, workspace: Works
     checkpointIds.has(row.checkpointId),
   );
   if (remainingStorage || remainingCheckpoints) throw new Error("Storage deletion not verified");
+}
+
+async function purgeAllocation(storage: WorkspaceStorageDriver, workspace: WorkspaceRow, ref: StorageRef) {
+  if (ref.kind === storage.kind && workspace.templateSnapshot.manifest?.spec.profile === "finite-process") {
+    await storage.completeExtraction?.(ref);
+  }
+  await storage.deleteStorage(ref);
 }

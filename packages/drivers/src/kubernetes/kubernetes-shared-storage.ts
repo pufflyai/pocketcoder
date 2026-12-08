@@ -212,8 +212,11 @@ export class KubernetesSharedStorage implements WorkspaceStorageDriver {
     };
   }
   async completeExtraction(ref: StorageRef) {
-    await rm(join(this.path(ref), ".extraction-pending"), { force: true });
-    await syncDirectory(this.path(ref));
+    const root = this.path(ref);
+    await rm(join(root, ".extraction-pending"), { force: true });
+    await syncDirectory(root).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
   }
   readExports(ref: StorageRef, mounts: string[], limits: { bytes: number; files: number }, signal: AbortSignal) {
     return this.filesystem.readExports(this.local(ref), mounts, limits, signal);

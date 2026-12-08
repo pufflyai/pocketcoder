@@ -25,12 +25,18 @@ export function finiteExports(deps: {
   readCapacity?: ReadStorageCapacity;
 }) {
   return async (row: WorkspaceRow) => {
-    if (row.runtimeRegistration?.profile !== "finite-process") return;
+    const profile = row.runtimeRegistration?.profile ?? row.templateSnapshot.manifest?.spec.profile;
+    if (profile !== "finite-process") return;
     const current = await deps.store.getWorkspace(row.id);
-    if (current?.purgeRequestedAt) return;
     const record = current?.processExecution;
-    const spec = row.runtimeRegistration.template?.manifest.spec;
-    if (!record || !spec) return;
+    if (!record || current?.purgeRequestedAt) {
+      // The scheduler already fenced the provider. There is no result to
+      // publish, or purge explicitly requests its deletion.
+      await completeExtraction(deps, row.id);
+      return;
+    }
+    const spec = row.runtimeRegistration?.template?.manifest.spec ?? row.templateSnapshot.manifest?.spec;
+    if (!spec) return;
     if (record.collection) {
       await completeExtraction(deps, row.id);
       return;
@@ -137,7 +143,9 @@ async function extract(
 
 async function completeExtraction(deps: { store: Store; storageDriver?: WorkspaceStorageDriver }, id: string) {
   const storage = await deps.store.getWorkspaceStorage(id);
-  if (storage?.providerRef) await deps.storageDriver?.completeExtraction?.(storage.providerRef as StorageRef);
+  if (storage && storage.state !== "deleted" && storage.providerRef.kind === deps.storageDriver?.kind) {
+    await deps.storageDriver?.completeExtraction?.(storage.providerRef as StorageRef);
+  }
 }
 
 export function finiteExportCleanup(store: Store) {
