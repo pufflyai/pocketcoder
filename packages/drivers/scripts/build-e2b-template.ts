@@ -15,8 +15,12 @@ if (!templateFile || !apiUrl || !keyFile)
   );
 const file = JSON.parse(readFileSync(templateFile, "utf8"));
 const gitRecipe = file.provider === "e2b";
-const { policy } = runtimeTemplateDefinition(gitRecipe ? file.manifest : file);
-const { alias, images, resources } = e2bTemplate(policy, process.env.POCKETCODER_EGRESS_IMAGE, gitRecipe);
+const { policy, workload } = runtimeTemplateDefinition(gitRecipe ? file.manifest : file);
+const { alias, images, resources } = e2bTemplate(
+  { spec: policy, manifest: workload },
+  process.env.POCKETCODER_EGRESS_IMAGE,
+  gitRecipe,
+);
 const connection = { apiUrl, apiKey: readFileSync(keyFile, "utf8").trim() };
 if (!(await e2bTemplateBuild(alias, connection))) {
   const tag = gitRecipe ? `${e2bBuildTagPrefix(alias)}${randomBytes(12).toString("hex")}` : undefined;

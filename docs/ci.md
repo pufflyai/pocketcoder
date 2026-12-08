@@ -140,5 +140,18 @@ can start, and the Git credential is revoked first, so the job's own code never
 sees it. See [private source setup](private-source.md#versioned-v1-templates).
 Tested live with `bun run example:e2e:e2b-source`.
 
-For browser suites, use the `chromium` CI image base (`examples/e2e/e2b-ci-image.ts`).
-Playwright's own image (3.6 GB) stalls the E2B template build VM while it is pulled.
+A template can give its job a private container engine, so suites that start containers
+(Docker Compose, bind mounts, volumes) can run. See
+[a container engine for CI jobs](e2b-rivet.md#a-container-engine-for-ci-jobs).
+
+For browser suites, use the `chromium` CI image base (`examples/e2e/e2b-ci-image.ts`). It has
+the Docker client and Compose plugin for jobs with a container engine. Playwright's own image
+(3.6 GB) stalls the E2B template build VM while it is pulled.
+
+- Browser suites need a UTF-8 locale. The CI images set `LANG=C.UTF-8`; without it,
+  Chromium names a download `download` instead of `résumé.html`.
+- Size the controller's input storage (`POCKETCODER_INPUT_STORAGE`) for kept job outputs: one
+  job's outputs count against the workspace limit, and all of a client's kept outputs against
+  the principal and instance limits. A job whose outputs do not fit loses all of them
+  (`storage_capacity_exhausted`).
+- Not tested: arm64, macOS and Windows.

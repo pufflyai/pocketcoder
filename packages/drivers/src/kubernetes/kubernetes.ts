@@ -12,6 +12,7 @@ import type {
 import { ProviderNotSubmittedError } from "@pstdio/pocketcoder-runtime-core";
 import { type EgressDriverOptions, egressConfig, workspaceInput } from "../egress/egress";
 import type { RegistryResolver } from "../registry/registry";
+import { refuseContainerEngine } from "../workloads/container-engine";
 import { workloadReference } from "../workloads/workload-reference";
 import { isKubernetesName, kubectl, resourceName } from "./kubernetes-command";
 import { listWarmRuntimes, listWorkspaces } from "./kubernetes-discovery";
@@ -145,6 +146,7 @@ export class KubernetesDriver implements WorkspaceDriver {
   }
 
   async create(request: WorkspaceLaunch): Promise<ProviderRef> {
+    refuseContainerEngine(request, "Kubernetes");
     const prepared = prepareSharedLaunch(request, this.sharedStorage, this.namespace, this.kube);
     const { launch, storageIdentity, sharedMounts } = await prepared.catch((error) => {
       throw new ProviderNotSubmittedError(error);

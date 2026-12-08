@@ -115,6 +115,10 @@ export function qualifyAdapters(
 
 // Template features that only some runtimes provide.
 function requireRuntimeFeatures(spec: WorkloadTemplate["spec"], descriptor: Descriptor) {
+  if (spec.containerEngine && !descriptor.runtime.capabilities?.includes("docker-client"))
+    throw new Error(
+      "The installed image cannot use the template's container engine: it does not declare docker-client.",
+    );
   const capabilities = descriptor.runtime.capabilities ?? [];
   if (spec.source && !capabilities.includes("source-checkout"))
     throw new Error("The installed image cannot check out the template's source: it does not declare source-checkout.");
