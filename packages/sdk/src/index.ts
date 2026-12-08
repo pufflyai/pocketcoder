@@ -51,6 +51,8 @@ export type {
   WorkloadOperation,
   WorkloadTemplate,
   WorkloadTemplateSnapshot,
+  WorkspaceActivity,
+  WorkspaceActivityRange,
   WorkspaceRequest,
   WorkspaceResource,
   WorkspaceState,
