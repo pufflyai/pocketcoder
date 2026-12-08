@@ -37,7 +37,8 @@ try {
   await cluster.kube(["create", "namespace", namespace]);
   const kubeconfig = await controllerKubeconfig(cluster, namespace);
   const storage = await startSharedNfs(cluster, namespace);
-  cleanup.unshift(() => storage.close());
+  // Keep the NFS server reachable until Kubernetes has unmounted its volumes.
+  cleanup.push(() => storage.close());
   const fixture = await serviceImageFixture(join(cluster.directory, "service-image"));
   cleanup.unshift(() => fixture.remove());
   const loaded = await cluster.loadImage(fixture.tag);
