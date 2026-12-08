@@ -66,12 +66,12 @@
       "chapter": 1,
       "title": "One runtime per kind of work",
       "level": 1,
-      "statement": "1. Agent sessions run on Rivet. Workloads run on E2B.\n2. The template's kind decides the runtime. There is no setting to choose a runtime, and no other runtime.\n3. PocketCoder has no Docker or Kubernetes workspace driver. Kubernetes may host PocketCoder itself, but never runs workspaces directly.\n4. Being opinionated is the point. A new runtime, option or mode needs a human decision and an edit to this book.",
-      "rationale": "",
+      "statement": "1. Agent sessions run on Rivet. Linux workloads run on E2B.\n2. Workloads that need macOS or Windows, such as testing desktop apps, run on disposable macOS or Windows virtual machines.\n3. The template decides the runtime. There is no setting to choose a runtime, and no other runtime.\n4. PocketCoder has no Docker or Kubernetes workspace driver. Kubernetes may host PocketCoder itself, but never runs workspaces directly.\n5. Being opinionated is the point. A new runtime, option or mode needs a human decision and an edit to this book.",
+      "rationale": "Each runtime is chosen for one job. Fewer runtimes mean less code, fewer tests and clearer limits.",
       "status": "accepted",
       "section": "",
       "acceptance": [],
-      "related": ["RB 2.A.1"],
+      "related": ["RB 2.A.1", "RB 4.A.6"],
       "governing": []
     },
     {
@@ -90,10 +90,10 @@
     {
       "ref": "RB 1.A.4",
       "chapter": 1,
-      "title": "Self-hosted, one organization per installation",
+      "title": "One organization per installation",
       "level": 1,
-      "statement": "1. Each organization installs and runs its own PocketCoder.\n2. One installation serves one organization. There is no multi-tenant hosted service for now.\n3. Adding a hosted service later must not change the API, SDK or CLI.",
-      "rationale": "One tenant keeps access, data and capacity simple. A hosted service can come later without breaking clients.",
+      "statement": "1. One PocketCoder installation serves one organization.\n2. An organization can install PocketCoder itself, or we can run an installation for it with the hosted manager (RB 8.A.2).\n3. A self-hosted installation never connects to our hosted service.\n4. Hosted and self-hosted installations run the same release with the same API, SDK and CLI.",
+      "rationale": "Separate installations keep each organization's data, access and capacity apart without tenant logic inside the controller.",
       "status": "accepted",
       "section": "",
       "acceptance": [],
@@ -105,7 +105,7 @@
       "chapter": 1,
       "title": "Mission test",
       "level": 1,
-      "statement": "Before planning a feature or fix, check that:\n1. it serves agent sessions or workloads;\n2. it keeps the Rivet and E2B split from RB 1.A.2 and adds no new option;\n3. a person and an agent can drive it end to end through the same API, SDK or CLI;\n4. no long-lived credential becomes readable from a workspace;\n5. it would work the same self-hosted and hosted.\nIf the answer is no and you cannot fix that, raise it instead of building it.",
+      "statement": "Before planning a feature or fix, check that:\n1. it serves agent sessions or workloads;\n2. it keeps the runtime split from RB 1.A.2 and adds no new option;\n3. a person and an agent can drive it end to end through the same API, SDK or CLI;\n4. no long-lived credential becomes readable from a workspace;\n5. it would work the same self-hosted and hosted.\nIf the answer is no and you cannot fix that, raise it instead of building it.",
       "rationale": "",
       "status": "accepted",
       "section": "",
@@ -116,11 +116,11 @@
     {
       "ref": "RB 1.A.6",
       "chapter": 1,
-      "title": "Candidates to remove",
+      "title": "Features kept and removed",
       "level": 1,
-      "statement": "These features exist today but do not clearly serve RB 1.A.1. Each needs a keep or remove decision:\n1. workspace checkpoints, warm pools and Kubernetes shared storage, which only the Docker and Kubernetes drivers use;\n2. interactive terminals and desktop displays;\n3. website previews from E2B workspaces;\n4. native macOS and Windows workers;\n5. the Prompt Studio extensions in `.pstdio/extensions`, which are clients;\n6. the `v1alpha1` template format.",
-      "rationale": "",
-      "status": "proposed",
+      "statement": "Decided 8 December 2026.\nKept:\n1. website previews, interactive terminals and desktop displays on workloads, so people can use a development machine directly;\n2. macOS and Windows workers for testing desktop apps (RB 4.A.6);\n3. the Prompt Studio Workspaces extension as the main client (RB 9.A.5).\nRemoved:\n4. workspace checkpoints, warm pools and Kubernetes shared storage, which only the Docker and Kubernetes drivers use;\n5. the `v1alpha1` template format.",
+      "rationale": "Keep what people use on workloads; remove what only existed for the dropped drivers.",
+      "status": "accepted",
       "section": "",
       "acceptance": [],
       "related": [],
@@ -359,7 +359,7 @@
       "chapter": 4,
       "title": "Long-running workloads as development machines",
       "level": 2,
-      "statement": "1. A workload can run as a long-lived development machine instead of a command that ends.\n2. An agent session on Rivet can attach to such a machine to run commands and read and write files in its checkout.\n3. The machine follows the same limits, idle rules and credentials rules as other workloads.",
+      "statement": "1. A workload can run as a long-lived development machine instead of a command that ends.\n2. An agent session on Rivet can attach to such a machine to run commands and read and write files in its checkout.\n3. People can open a website preview, a terminal or a desktop display on the machine.\n4. The machine follows the same limits, idle rules and credentials rules as other workloads.",
       "rationale": "Rivet agents are light and cannot run heavy tools. A development machine on E2B gives them a full Linux machine when they need one.",
       "status": "accepted",
       "section": "Requirements",
@@ -370,6 +370,24 @@
         }
       ],
       "related": [],
+      "governing": ["RB 1.A.1", "RB 1.A.2"]
+    },
+    {
+      "ref": "RB 4.A.6",
+      "chapter": 4,
+      "title": "Desktop app workloads on macOS and Windows",
+      "level": 2,
+      "statement": "1. A workload template can target macOS or Windows.\n2. Each such workload runs in its own disposable virtual machine that is destroyed afterwards.\n3. These workloads use the same job API, limits, outputs and credential rules as Linux workloads.",
+      "rationale": "Desktop apps must be tested on the systems their users run.",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A macOS workload and a Windows workload each run a desktop app's tests and return their results.",
+          "tests": []
+        }
+      ],
+      "related": ["RB 1.A.2", "RB 4.A.1"],
       "governing": ["RB 1.A.1", "RB 1.A.2"]
     },
     {
@@ -555,10 +573,10 @@
     {
       "ref": "RB 8.A.2",
       "chapter": 8,
-      "title": "Single tenant",
+      "title": "Hosted manager",
       "level": 2,
-      "statement": "1. An installation has one organization. Code does not separate tenants inside one installation.\n2. Code and deployment files that exist only for a multi-tenant hosted service are removed.",
-      "rationale": "Multi-tenancy is the largest source of complexity and no one needs it yet (decided 8 December 2026).",
+      "statement": "1. The hosted manager runs one separate PocketCoder installation per customer organization.\n2. Each installation has its own controller and database. Customers never share a controller.\n3. A new customer gets an installation and keys without an operator editing configuration files.\n4. Hosted installations use the same release and the same runtimes as self-hosted ones (RB 1.A.2, RB 8.A.4).",
+      "rationale": "The manager already exists. Running one installation per customer gives strong separation without tenant logic in the controller.",
       "status": "accepted",
       "section": "Requirements",
       "acceptance": [],
@@ -583,7 +601,7 @@
       "chapter": 8,
       "title": "Database",
       "level": 2,
-      "statement": "1. Deployments store controller state in PostgreSQL.\n2. PGlite is only for local development and tests.",
+      "statement": "1. Every installation stores controller state in PostgreSQL, including installations the hosted manager runs.\n2. PGlite is only for tests.",
       "rationale": "Deployments need backups, snapshots and many controllers on one database. PGlite cannot do that.",
       "status": "accepted",
       "section": "Requirements",
@@ -659,6 +677,24 @@
         }
       ],
       "related": ["RB 9.A.3", "RB 8.A.1"],
+      "governing": ["RB 1.A.1"]
+    },
+    {
+      "ref": "RB 9.A.5",
+      "chapter": 9,
+      "title": "Prompt Studio Workspaces extension",
+      "level": 2,
+      "statement": "1. The Prompt Studio Workspaces extension is the main client for people and agents.\n2. People sign in with it (RB 6.A.4), list and open workspaces, and see the monitoring views from RB 9.A.3.\n3. It gives agents CLI commands and skills to start, use and stop workspaces.\n4. It uses only the public API and SDK.",
+      "rationale": "People and agents should manage workspaces from where they already work.",
+      "status": "accepted",
+      "section": "Requirements",
+      "acceptance": [
+        {
+          "statement": "A signed-in person lists their workspaces and an agent starts and stops one through the extension's commands.",
+          "tests": []
+        }
+      ],
+      "related": ["RB 9.A.1", "RB 6.A.4", "RB 9.A.3"],
       "governing": ["RB 1.A.1"]
     }
   ],
