@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "dotenv": "^17.4.2",
+    "openid-client": "^6.9.1",
     "yargs": "^17.7.2",
     "@pstdio/pocketcoder-drivers": "workspace:*",
     "@pstdio/pocketcoder-auth": "workspace:*",

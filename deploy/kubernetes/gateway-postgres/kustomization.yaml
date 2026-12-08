@@ -1,0 +1,46 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../gateway
+patches:
+  - target:
+      kind: PersistentVolumeClaim
+      name: pocketcoder-gateway
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: pocketcoder-gateway
+  - target:
+      kind: Deployment
+      name: pocketcoder-gateway
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: pocketcoder-gateway
+      spec:
+        replicas: 2
+        strategy:
+          type: RollingUpdate
+        template:
+          spec:
+            containers:
+              - name: gateway
+                env:
+                  - name: POCKETCODER_GATEWAY_DATABASE_URL
+                    valueFrom:
+                      secretKeyRef:
+                        name: pocketcoder-gateway-database
+                        key: database-url
+                envFrom:
+                  - secretRef:
+                      name: pocketcoder-gateway-account
+                      optional: true
+                volumeMounts:
+                  - mountPath: /var/lib/pocketcoder-gateway
+                    $patch: delete
+            volumes:
+              - name: sessions
+                $patch: delete

@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ inputs.release-tag }}
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:

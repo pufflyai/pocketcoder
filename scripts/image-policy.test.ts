@@ -27,7 +27,7 @@ test("the release gate rejects CRITICAL findings and missing scan results", () =
 
 test("publication requires every role on both architectures from the same commit", () => {
   const commit = "a".repeat(40);
-  const records = ["server", "workspace", "desktop", "browser", "egress", "manager"].flatMap((role) =>
+  const records = ["server", "workspace", "desktop", "browser", "egress", "manager", "gateway"].flatMap((role) =>
     ["amd64", "arm64"].map((arch) => ({ role, arch, commit, channel: "candidate", result: "passed" })),
   );
   expect(() => assertImageSet(records, commit)).not.toThrow();
