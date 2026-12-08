@@ -5,8 +5,11 @@ import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import { type RelayDeps, relayHandler } from "./relay";
 
 export function registerRelayRoutes(app: OpenAPIHono<AppEnv>, deps: RelayDeps & { provider: WorkspaceProvider }) {
-  app.put("/v1/workspaces/:id/attachments/:attachmentId", requireScope("attachments:write"), (c) => {
-    deps.provider.require("attachments");
+  app.put("/v1/workspaces/:id/attachments/:attachmentId", requireScope("attachments:write"), async (c) => {
+    const workspace = deps.provider.routesByTemplate
+      ? await deps.service.getOwned(c.get("principal"), c.req.param("id"))
+      : undefined;
+    deps.provider.require("attachments", workspace);
     return attachmentUploadHandler(deps)(c);
   });
   app.on(

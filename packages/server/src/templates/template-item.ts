@@ -27,9 +27,10 @@ export function safeTemplateItem(row: TemplateRow, provider: WorkspaceProvider) 
     name: row.name,
     version: row.version,
     digest: row.digest,
+    ...(row.manifest && row.manifest.kind !== "Template" ? { kind: row.manifest.kind } : {}),
     ...(row.description ? { description: row.description } : {}),
     ...(recipe ? { recipe } : {}),
     status: row.status,
-    provider: provider.summary(),
+    provider: provider.summary(row),
   };
 }

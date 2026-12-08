@@ -3,7 +3,7 @@ import { waitingExecSpec } from "../protocol/waiting-exec";
 import { templateCredentialReferences } from "./runtime-credentials";
 import { workloadFixture } from "./workload-fixtures.test";
 import { runtimeTemplateDefinition } from "./workload-policy";
-import { parseWorkloadTemplate, workloadSnapshotOf } from "./workload-template";
+import { parseWorkloadTemplate, WorkloadTemplateSchema, workloadSnapshotOf } from "./workload-template";
 
 test("one versioned contract accepts both minimum profiles and arbitrary credential-free commands", () => {
   for (const profile of ["finite-process", "cloud-interactive"] as const) {
@@ -130,4 +130,21 @@ test("fixed-scope workload slots publish as issuer-backed runtime credentials; d
   const pathRef = structuredClone(raw);
   pathRef.spec.credentialSlots["model-gateway"].policyRef = "model-gateway/bearer";
   expect(() => runtimeTemplateDefinition(pathRef)).toThrow("must name an issuer secret");
+});
+
+test("a v1 template can declare its kind", () => {
+  expect(WorkloadTemplateSchema.safeParse({ ...workloadFixture(), kind: "workload" }).success).toBe(true);
+});
+
+test("agent templates report fields Rivet cannot use", () => {
+  const template = workloadFixture();
+  const result = WorkloadTemplateSchema.safeParse({
+    ...template,
+    kind: "agent",
+    spec: { ...template.spec, previews: { web: { port: 3000 } } },
+  });
+  expect(result.success).toBe(false);
+  expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(
+    expect.arrayContaining(["spec.profile", "spec.previews"]),
+  );
 });

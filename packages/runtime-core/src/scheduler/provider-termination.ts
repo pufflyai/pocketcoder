@@ -1,4 +1,4 @@
-import type { WorkspaceDriver } from "../driver";
+import type { ProviderRef, WorkspaceDriver } from "../driver";
 import type { WorkspaceRow, WorkspaceStore } from "../types";
 
 type TerminationWorkspace = Pick<WorkspaceRow, "id" | "providerKind" | "providerRef">;
@@ -83,7 +83,10 @@ export async function cleanupUncommittedProvider(
   const current = await store.getWorkspace(workspace.id);
   if (current?.providerRef) {
     await stopWorkspaceProvider(store, driver, current, graceSeconds, new Date());
-  } else if (driver.uncommittedProvider) {
+    await driver.purgeInput(workspace.id);
+    return;
+  }
+  if (driver.uncommittedProvider) {
     const ref = await driver.uncommittedProvider(workspace, at);
     if (ref) await stopUncommitted(store, driver, workspace, ref, graceSeconds);
   } else {
@@ -91,11 +94,11 @@ export async function cleanupUncommittedProvider(
     for (const found of await driver.list()) {
       if (found.workspaceId !== workspace.id) continue;
       if (found.templateDigest !== workspace.templateDigest) throw new Error("Uncommitted provider template mismatch");
-      await store.updateWorkspace(workspace.id, { providerKind: driver.kind, providerRef: found.ref }, new Date());
+      await store.updateWorkspace(workspace.id, { providerKind: found.ref.kind, providerRef: found.ref }, new Date());
       await stopWorkspaceProvider(
         store,
         driver,
-        { id: workspace.id, providerKind: driver.kind, providerRef: found.ref },
+        { id: workspace.id, providerKind: found.ref.kind, providerRef: found.ref },
         graceSeconds,
         new Date(),
       );
@@ -108,14 +111,14 @@ async function stopUncommitted(
   store: Pick<WorkspaceStore, "updateWorkspace" | "getWorkspace">,
   driver: WorkspaceDriver,
   workspace: WorkspaceRow,
-  ref: NonNullable<WorkspaceRow["providerRef"]>,
+  ref: ProviderRef,
   graceSeconds: number,
 ) {
-  await store.updateWorkspace(workspace.id, { providerKind: driver.kind, providerRef: ref }, new Date());
+  await store.updateWorkspace(workspace.id, { providerKind: ref.kind, providerRef: ref }, new Date());
   await stopWorkspaceProvider(
     store,
     driver,
-    { id: workspace.id, providerKind: driver.kind, providerRef: ref },
+    { id: workspace.id, providerKind: ref.kind, providerRef: ref },
     graceSeconds,
     new Date(),
   );

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { WorkspaceResourceSchema } from "@pstdio/pocketcoder-contracts";
+import { isTerminal, parseWorkloadTemplate, WorkspaceResourceSchema } from "@pstdio/pocketcoder-contracts";
 import { dockerAvailable, startRivetEngine, startRivetWorker } from "@pstdio/pocketcoder-drivers/testing";
 import { PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { loadConfig } from "../config/config";
@@ -46,7 +46,7 @@ async function ownerToken(directory: string) {
 }
 
 // A controller on a real Engine and worker, with an owner key that publishes templates and creates workspaces.
-async function rivetController() {
+async function rivetController(workloadEnvironment?: (root: string, agentPort: number) => Record<string, string>) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pc-rivet-workspace-")));
   const engine = await startRivetEngine();
   const logs: string[] = [];
@@ -60,14 +60,14 @@ async function rivetController() {
     loadConfig({
       POCKETCODER_DIR: directory,
       POCKETCODER_HTTP: `127.0.0.1:${port}`,
-      POCKETCODER_AGENT_HTTP: `127.0.0.1:${agentPort}`,
+      POCKETCODER_AGENT_HTTP: `${workloadEnvironment ? "0.0.0.0" : "127.0.0.1"}:${agentPort}`,
       POCKETCODER_WORKSPACE_SERVER_URL: `http://127.0.0.1:${agentPort}`,
       POCKETCODER_WORKLOAD_LIMITS: JSON.stringify(worker.template.spec.limits),
-      POCKETCODER_DRIVER: "rivet",
       POCKETCODER_RIVET_ENDPOINT: engine.endpoint,
       POCKETCODER_RIVET_NAMESPACE: engine.namespace,
       POCKETCODER_RIVET_POOL: engine.pool,
       POCKETCODER_RIVET_TOKEN_FILE: tokenFile,
+      ...workloadEnvironment?.(root, agentPort),
     }),
     { log: (line) => logs.push(line) },
   );
@@ -79,7 +79,7 @@ async function rivetController() {
     sdk,
     worker,
     // Publishes the template and creates one workspace from it.
-    async launch(template: { metadata: { name: string } }) {
+    async launch(template: { kind: string; metadata: { name: string } }) {
       const published = await fetch(`${baseUrl}/v1/templates`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -106,11 +106,19 @@ async function rivetController() {
         .slice(-40)
         .join("\n"),
     async close() {
-      for (const id of workspaces) await sdk.workspaces.cancel(id).catch(() => {});
-      await server.stop();
-      await worker.close();
-      await engine.close();
-      await rm(root, { recursive: true, force: true });
+      try {
+        await Promise.all(
+          workspaces.map(async (id) => {
+            await sdk.workspaces.cancel(id);
+            await waitFor(async () => isTerminal((await sdk.workspaces.get(id)).state), 60_000, `stop ${id}`);
+          }),
+        );
+      } finally {
+        await server.stop();
+        await worker.close();
+        await engine.close();
+        await rm(root, { recursive: true, force: true });
+      }
     },
   };
 }
@@ -121,7 +129,7 @@ test.skipIf(!dockerAvailable)(
     const rivet = await rivetController();
     try {
       const { sdk } = rivet;
-      const id = await rivet.launch(rivet.worker.template);
+      const id = await rivet.launch({ ...rivet.worker.template, kind: "agent" });
       await waitFor(
         async () => {
           const current = await sdk.workspaces.get(id);
@@ -168,7 +176,7 @@ test.skipIf(!dockerAvailable)(
   async () => {
     const rivet = await rivetController();
     try {
-      const template = structuredClone(rivet.worker.template);
+      const template = { ...structuredClone(rivet.worker.template), kind: "agent" };
       template.metadata.name = "rivet-echo-package";
       Object.assign(template.spec, {
         packages: {
@@ -200,4 +208,82 @@ test.skipIf(!dockerAvailable)(
     }
   },
   180_000,
+);
+
+// Use the same prebuilt v1 workload that a self-hosted E2B client would publish.
+const workloadPath = process.env.POCKETCODER_TEST_E2B_WORKLOAD;
+test.skipIf(!dockerAvailable || !workloadPath)(
+  "one controller keeps a Rivet agent and an E2B workload ready at the same time",
+  async () => {
+    const workload = parseWorkloadTemplate(await Bun.file(workloadPath ?? "").json()).manifest;
+    expect(workload.kind).toBe("workload");
+    const host = Bun.env.POCKETCODER_E2B_HOST_IP;
+    if (!host) throw new Error("Set POCKETCODER_E2B_HOST_IP to a host address the sandbox can reach.");
+    const rivet = await rivetController((root, agentPort) => {
+      const capacity = { bytes: 64 * 1024 ** 2, files: 100 };
+      return {
+        POCKETCODER_E2B_API_URL: Bun.env.POCKETCODER_E2B_API_URL ?? "",
+        POCKETCODER_E2B_SANDBOX_URL: Bun.env.POCKETCODER_E2B_SANDBOX_URL ?? "",
+        POCKETCODER_E2B_API_KEY_FILE: Bun.env.POCKETCODER_E2B_API_KEY_FILE ?? "",
+        POCKETCODER_E2B_NAMESPACE: `test-${randomUUID()}`,
+        POCKETCODER_WORKSPACE_SERVER_URL: `http://${host}:${agentPort}`,
+        ...(Bun.env.POCKETCODER_EGRESS_IMAGE ? { POCKETCODER_EGRESS_IMAGE: Bun.env.POCKETCODER_EGRESS_IMAGE } : {}),
+        POCKETCODER_STORAGE_BACKEND: "filesystem",
+        POCKETCODER_WORKSPACE_DATA_DIR: join(root, "workspaces"),
+        POCKETCODER_CHECKPOINT_DIR: join(root, "checkpoints"),
+        POCKETCODER_INPUT_STORAGE: JSON.stringify({
+          root: join(root, "inputs"),
+          projection: {
+            root: join(root, "projection"),
+            probeImage: "oven/bun@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895",
+            capacity,
+          },
+          limits: {
+            fileBytes: capacity.bytes,
+            stagedBytes: capacity.bytes,
+            files: capacity.files,
+            transfers: 2,
+            transferMs: 30_000,
+            retentionMs: 60_000,
+          },
+          principal: capacity,
+          instance: capacity,
+          headroom: capacity,
+        }),
+      };
+    });
+    try {
+      const ready = async (id: string) =>
+        waitFor(
+          async () => {
+            const workspace = await rivet.sdk.workspaces.get(id);
+            if (workspace.state === "failed") throw new Error(JSON.stringify(workspace.failure));
+            return workspace.state === "ready" ? workspace : undefined;
+          },
+          120_000,
+          id,
+        );
+      const [agent, vm] = await Promise.all([
+        rivet.launch({ ...rivet.worker.template, kind: "agent" }).then(ready),
+        rivet.launch(workload).then(ready),
+      ]);
+      expect(agent.provider_kind).toBe("rivet");
+      expect(vm.provider_kind).toBe("e2b");
+      const request = { requestId: randomUUID(), conversationId: randomUUID(), message: "hello rivet", files: [] };
+      await rivet.sdk.workspaceRequests.submit(agent.id, request);
+      const receipt = await waitFor(
+        async () => {
+          const current = await rivet.sdk.workspaceRequests.get(agent.id, request.requestId, request.conversationId);
+          return current.finalizedAt ? current : null;
+        },
+        30_000,
+        "Rivet turn while the E2B workload is ready",
+      );
+      expect(receipt.phase).toBe("terminal");
+      expect((await rivet.sdk.workspaces.get(vm.id)).state).toBe("ready");
+    } finally {
+      await rivet.close();
+    }
+  },
+  240_000,
 );

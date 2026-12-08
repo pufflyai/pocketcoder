@@ -11,7 +11,7 @@ import { createStorageDriver, createWorkspaceDriver } from "./lifecycle-resource
 
 function kubernetesConfig(root: string) {
   return loadConfig({
-    POCKETCODER_DRIVER: "kubernetes",
+    POCKETCODER_KUBERNETES_NAMESPACE: "default",
     POCKETCODER_STORAGE_BACKEND: "kubernetes-shared",
     POCKETCODER_CHECKPOINT_DIR: join(root, "checkpoints"),
     POCKETCODER_KUBERNETES_SHARED_STORAGE: JSON.stringify({

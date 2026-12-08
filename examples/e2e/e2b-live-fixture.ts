@@ -144,7 +144,6 @@ export async function e2bLiveFixture({ issuerOnHost = false } = {}) {
       POCKETCODER_AGENT_HTTP: `0.0.0.0:${agentPort}`,
       POCKETCODER_TEMPLATE_DIR: templateDir,
       POCKETCODER_WORKSPACE_SERVER_URL: `http://${hostIp}:${agentPort}`,
-      POCKETCODER_DRIVER: "e2b",
       POCKETCODER_E2B_NAMESPACE: namespace,
       ...env,
     };

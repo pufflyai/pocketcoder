@@ -150,8 +150,15 @@ export async function managedFixture(
   };
   const f = await processDispatchFixture(configure, undefined, { capabilities, readCapacity, recovery, targets });
   // Another launched workspace of the same template, sharing the store and connection hub.
-  const launch = (workspaceId?: string) =>
-    processDispatchFixture(configure, f, { capabilities, readCapacity, workspaceId, recovery, targets });
+  const launch = (workspaceId?: string, version?: string) =>
+    processDispatchFixture(
+      (source) => {
+        configure(source);
+        if (version) source.spec.version = version;
+      },
+      f,
+      { capabilities, readCapacity, workspaceId, recovery, targets },
+    );
   const keyId = randomUUID();
   const profileId = randomUUID();
   await f.store.insertMachineKey({

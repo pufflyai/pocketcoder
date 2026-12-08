@@ -79,7 +79,6 @@ export function accountController(account: Account, nodeName?: string) {
                   POCKETCODER_DIR: "/private/pc_data",
                   POCKETCODER_HTTP: "0.0.0.0:8090",
                   POCKETCODER_AGENT_HTTP: "0.0.0.0:8091",
-                  POCKETCODER_DRIVER: "kubernetes",
                   POCKETCODER_KUBERNETES_NAMESPACE: account.namespace,
                   POCKETCODER_KUBERNETES_RUNTIME_CLASS: account.plan.runtimeClassName,
                   POCKETCODER_KUBERNETES_SERVICE_ACCOUNT: "workspace",

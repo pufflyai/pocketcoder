@@ -210,7 +210,6 @@ test.skipIf(process.env.RUN_S3_INTEGRATION !== "1" || process.env.POCKETCODER_KU
       const config = loadConfig({
         POCKETCODER_DIR: input.dataDir,
         POCKETCODER_OFF_NODE_CONFIG: configPath,
-        POCKETCODER_DRIVER: "kubernetes",
         POCKETCODER_KUBERNETES_NAMESPACE: namespace,
         POCKETCODER_CHECKPOINT_DIR: input.checkpointDir,
       });

@@ -92,11 +92,11 @@ describe("pcd commands", () => {
   });
 
   test("validates a template through the yargs command tree", async () => {
-    const template = resolve(import.meta.dir, "../../../../examples/templates/fixture-echo.json");
+    const template = resolve(import.meta.dir, "../../../../examples/workloads/finite-process.json");
     const result = await runCli(["templates", "validate", template]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.output).toContain("fixture-echo@1.0.0");
+    expect(result.output).toContain("workload-fixture@1.0.0");
     expect(result.output).toContain(": ok (");
   });
 

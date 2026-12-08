@@ -1,6 +1,6 @@
 {
   "apiVersion": "pocketcoder.dev/v1",
-  "kind": "Template",
+  "kind": "workload",
   "metadata": {
     "name": "workload-fixture"
   },

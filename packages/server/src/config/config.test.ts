@@ -30,7 +30,6 @@ describe("portable persistence configuration", () => {
   test("configures host-local filesystem storage explicitly", () => {
     const config = loadConfig({
       POCKETCODER_AUTH_PEPPER: "test-pepper",
-      POCKETCODER_DRIVER: "docker",
       POCKETCODER_STORAGE_BACKEND: "filesystem",
       POCKETCODER_WORKSPACE_DATA_DIR: "/var/lib/pocketcoder/workspaces",
       POCKETCODER_CHECKPOINT_DIR: "/var/lib/pocketcoder/checkpoints",
@@ -47,7 +46,6 @@ describe("portable persistence configuration", () => {
   test("configures Kubernetes Jobs, private controller archives, and Secret projection", () => {
     const config = loadConfig({
       POCKETCODER_AUTH_PEPPER: "test-pepper",
-      POCKETCODER_DRIVER: "kubernetes",
       POCKETCODER_KUBERNETES_NAMESPACE: "agents",
       POCKETCODER_KUBERNETES_SERVICE_ACCOUNT: "workspace",
       POCKETCODER_KUBERNETES_NODE_SELECTOR: '{"dedicated":"workspace"}',
@@ -77,13 +75,10 @@ describe("portable persistence configuration", () => {
         POCKETCODER_STORAGE_BACKEND: "controller-archive",
         POCKETCODER_CHECKPOINT_DIR: "/data/checkpoints",
       }),
-    ).toThrow("POCKETCODER_DRIVER");
+    ).toThrow("POCKETCODER_STORAGE_BACKEND");
   });
 
   test("rejects unknown explicit backend values instead of selecting fallbacks", () => {
-    expect(() => loadConfig({ POCKETCODER_AUTH_PEPPER: "test-pepper", POCKETCODER_DRIVER: "dokcer" })).toThrow(
-      "POCKETCODER_DRIVER",
-    );
     expect(() =>
       loadConfig({ POCKETCODER_AUTH_PEPPER: "test-pepper", POCKETCODER_STORAGE_BACKEND: "filesytem" }),
     ).toThrow("POCKETCODER_STORAGE_BACKEND");
@@ -102,15 +97,14 @@ describe("portable persistence configuration", () => {
     expect(() =>
       loadConfig({
         POCKETCODER_AUTH_PEPPER: "test-pepper",
-        POCKETCODER_DRIVER: "docker",
         POCKETCODER_STORAGE_BACKEND: "controller-archive",
         POCKETCODER_CHECKPOINT_DIR: "/data/checkpoints",
       }),
-    ).toThrow("POCKETCODER_DRIVER");
+    ).toThrow("POCKETCODER_STORAGE_BACKEND");
     expect(() =>
       loadConfig({
         POCKETCODER_AUTH_PEPPER: "test-pepper",
-        POCKETCODER_DRIVER: "kubernetes",
+        POCKETCODER_KUBERNETES_NAMESPACE: "agents",
         POCKETCODER_STORAGE_BACKEND: "filesystem",
         POCKETCODER_WORKSPACE_DATA_DIR: "/data/workspaces",
         POCKETCODER_CHECKPOINT_DIR: "/data/checkpoints",

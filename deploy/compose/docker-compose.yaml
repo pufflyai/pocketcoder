@@ -35,7 +35,6 @@ services:
       POCKETCODER_DIR: /var/lib/pocketcoder-controller/pc_data
       POCKETCODER_AUTH_PEPPER: ${POCKETCODER_AUTH_PEPPER:-}
       POCKETCODER_TEMPLATE_DIR: /etc/pocketcoder/templates
-      POCKETCODER_DRIVER: docker
       POCKETCODER_STORAGE_BACKEND: filesystem
       POCKETCODER_INPUT_DIR: ${POCKETCODER_HOST_DATA_ROOT:-/tmp/pocketcoder-data}/input
       POCKETCODER_WORKSPACE_DATA_DIR: ${POCKETCODER_HOST_DATA_ROOT:-/tmp/pocketcoder-data}/workspaces

@@ -1,7 +1,6 @@
 # Self-hosted E2B workspaces with Rivet Sandbox Agent
 
-Use `POCKETCODER_DRIVER=e2b` to run PocketCoder service templates and finite
-process templates, such as CI jobs, on a private,
+Use E2B to run v1 `workload` templates for services and finite jobs on a private,
 self-hosted E2B installation. PocketCoder keeps the template catalog, HTTP API,
 CLI, SDK, and conversation history. Rivet Sandbox Agent runs the coding agent
 and sends structured events to the PocketCoder session producer. The example
@@ -95,7 +94,6 @@ Both live in its `tiers`, `default_limits` and `project_limits` tables:
 
 | Setting | Value |
 | --- | --- |
-| `POCKETCODER_DRIVER` | `e2b` |
 | `POCKETCODER_E2B_API_URL` | Origin of the private E2B control API |
 | `POCKETCODER_E2B_SANDBOX_URL` | Origin of the private E2B sandbox proxy |
 | `POCKETCODER_E2B_API_KEY_FILE` | File containing the E2B team key, readable only by the controller |

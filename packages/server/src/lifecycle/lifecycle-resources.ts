@@ -29,6 +29,7 @@ import {
   reconcilePersistence,
   reconcileProviders,
   type Store,
+  type WorkspaceDriver,
   type WorkspaceOperationRow,
 } from "@pstdio/pocketcoder-runtime-core";
 import { openControllerStore } from "../bootstrap/controller-store";
@@ -38,6 +39,7 @@ import { loadPurgeState } from "../maintenance/purge-state";
 import type { CheckpointTransferService } from "../persistence/checkpoint-transfer";
 import { createIssuerClient } from "../secrets/issuer-client";
 import type { GitRecipeOptions } from "../templates/git-recipe";
+import { hostedWorkspaceDriver, templateProviderKind } from "./hosted-workspace-driver";
 import { dockerInputProjectionOptions, kubernetesInputSource } from "./input-storage-config";
 import type { ServerLog } from "./lifecycle";
 
@@ -67,9 +69,17 @@ async function initializeStore(
   return store;
 }
 
-export async function loadConfiguredTemplates(store: Store, templateDir: string | null, log: ServerLog): Promise<void> {
-  if (!templateDir) return;
-  const result = await loadTemplateDir(store, templateDir);
+export async function loadConfiguredTemplates(store: Store, config: ServerConfig, log: ServerLog): Promise<void> {
+  if (!config.templateDir) return;
+  const result = await loadTemplateDir(store, config.templateDir, ({ workload, policy }) => {
+    if ((config.e2b || config.rivet) && !workload)
+      throw new Error("apiVersion must be pocketcoder.dev/v1 for hosted templates.");
+    const kind = templateProviderKind({ manifest: workload, spec: policy });
+    if (config.e2b && config.rivet && !kind)
+      throw new Error("kind must be agent or workload on a controller serving both runtimes.");
+    if ((kind === "rivet" && !config.rivet) || (kind === "e2b" && !config.e2b))
+      throw new Error(`This template requires the ${kind} runtime.`);
+  });
   for (const row of result.loaded) {
     log(`template loaded: ${row.name}@${row.version} (${row.digest.slice(0, 19)}...)`);
   }
@@ -84,7 +94,9 @@ export async function loadConfiguredTemplates(store: Store, templateDir: string 
 export async function requireEgressImageForRestrictedTemplates(store: Store, config: ServerConfig) {
   const restricted = (await store.listTemplates(null)).some((template) => {
     const provider = template.spec.recipe?.provider;
-    if (provider && (provider.kind === "rivet" || provider.kind !== config.driverKind)) return false;
+    const kind = templateProviderKind(template);
+    if (kind === "rivet" || config.driverKind === "rivet" || (config.driverKind === "hosted" && !kind)) return false;
+    if (kind === "e2b" && !config.e2b) return false;
     const pinnedEgress = provider?.kind === "e2b" && provider.egress_image;
     return template.status === "active" && template.spec.network.mode === "restricted" && !pinnedEgress;
   });
@@ -103,15 +115,13 @@ export function createWorkspaceDriver(
     ...(config.egressImage ? { egressImage: config.egressImage } : {}),
     egressSigningKey: config.eventSigningKey,
   };
-  if (config.driverKind === "e2b") {
+  if (config.e2b) {
     const inputs = dockerInputProjectionOptions(config);
-    if (!config.e2b || !inputs) throw new Error("E2B workspace driver is missing its deployment settings.");
-    return new E2bDriver({ ...config.e2b, ...egress, inputs });
+    if (!inputs) throw new Error("E2B workspace driver is missing its input projection settings.");
+    const e2b = new E2bDriver({ ...config.e2b, ...egress, inputs });
+    return config.rivet ? hostedWorkspaceDriver(e2b, new RivetDriver(config.rivet)) : e2b;
   }
-  if (config.driverKind === "rivet") {
-    if (!config.rivet) throw new Error("Rivet workspace driver is missing its deployment settings.");
-    return new RivetDriver(config.rivet);
-  }
+  if (config.rivet) return new RivetDriver(config.rivet);
   if (config.driverKind === "kubernetes") {
     if (config.inputStorage?.projection) throw new Error("Daemon-host input projection is supported by Docker only.");
     return new KubernetesDriver({
@@ -160,7 +170,7 @@ export function createSecretResolver(config: ServerConfig) {
 
 export async function reconcileStartup(
   store: Store,
-  driver: ReturnType<typeof createWorkspaceDriver>,
+  driver: WorkspaceDriver,
   storageDriver: ReturnType<typeof createStorageDriver>,
   log: ServerLog,
   metrics: RuntimeMetrics,

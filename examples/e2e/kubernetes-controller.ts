@@ -37,7 +37,6 @@ export async function startKubernetesController(
       "-e",
       "POCKETCODER_DIR=/private/pc_data",
       "-e",
-      "POCKETCODER_DRIVER=kubernetes",
       "-e",
       `POCKETCODER_KUBERNETES_NAMESPACE=${namespace}`,
       "-e",

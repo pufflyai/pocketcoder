@@ -17,6 +17,6 @@ export function workAuthority(context: DatabaseContext) {
       throw unavailable();
     if (scope === "sessions:write" && !allowClosed && row.session.state === "closed")
       throw new ApiError("session.closed", "Session is closed.");
-    return { id, row, profile: profile.profile };
+    return { id, row, profile: profile.profile, template: profile.template };
   };
 }

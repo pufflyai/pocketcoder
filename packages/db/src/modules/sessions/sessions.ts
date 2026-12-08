@@ -142,6 +142,20 @@ export function createManagedSessions(context: DatabaseContext): ManagedSessionS
     },
     close: (keyId, sessionId, at) => stops.close(keyId, sessionId, at),
     cancel: (keyId, sessionId, at) => stops.cancelSession(keyId, sessionId, at),
+    async runtimeTemplate(keyId, sessionId, scope) {
+      return db.transaction(async (tx) => {
+        const { id, row, template } = await workAuthority(context)(tx, keyId, sessionId, scope);
+        if (row.binding) {
+          const workspace = tables.workspaces;
+          const [current] = await tx
+            .select({ providerKind: workspace.providerKind, templateSnapshot: workspace.templateSnapshot })
+            .from(workspace)
+            .where(and(eq(workspace.principalId, id.principalId), eq(workspace.id, row.binding.workspaceId)));
+          if (current) return current;
+        }
+        return template ? { providerKind: null, templateSnapshot: template } : null;
+      });
+    },
     async binding(keyId, sessionId) {
       return db.transaction(async (tx) => {
         const { row } = await workAuthority(context)(tx, keyId, sessionId, "sessions:read");

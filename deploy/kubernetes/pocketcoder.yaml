@@ -125,8 +125,6 @@ spec:
               value: "7080"
             - name: POCKETCODER_AGENT_HTTP
               value: "0.0.0.0:7081"
-            - name: POCKETCODER_DRIVER
-              value: kubernetes
             - name: POCKETCODER_KUBERNETES_NAMESPACE
               valueFrom:
                 fieldRef:

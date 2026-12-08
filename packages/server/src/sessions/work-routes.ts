@@ -42,7 +42,8 @@ export function registerSessionWorkRoutes(
       responses: response(managed.RequestSchema, "Accepted or identically replayed request"),
     }),
     async (c) => {
-      if (c.req.valid("json").attachments.length) options.provider.require("attachments");
+      if (c.req.valid("json").attachments.length)
+        await requireAttachments(store, options.provider, c.get("keyId"), c.req.valid("param").sessionId);
       const result = await store.managed.requests.accept(
         c.get("keyId"),
         c.req.valid("param").sessionId,
@@ -93,10 +94,10 @@ export function registerSessionWorkRoutes(
       responses: response(managed.InputObjectSchema, "Verified immutable input, or identical replay"),
     }),
     async (c) => {
-      options.provider.require("attachments");
+      const { sessionId, inputId } = c.req.valid("param");
+      await requireAttachments(store, options.provider, c.get("keyId"), sessionId);
       if (!options.inputs || !options.storage)
         throw new ApiError("attachment.unsupported", "Immutable input storage is not configured.");
-      const { sessionId, inputId } = c.req.valid("param");
       const chunks: Uint8Array[] = [];
       let size = 0;
       for await (const chunk of c.req.raw.body ?? []) {
@@ -195,4 +196,11 @@ export function registerSessionWorkRoutes(
       });
     },
   );
+}
+
+async function requireAttachments(store: Store, provider: WorkspaceProvider, keyId: string, sessionId: string) {
+  const template = provider.routesByTemplate
+    ? await store.managed.sessions.runtimeTemplate(keyId, sessionId, "sessions:write")
+    : null;
+  provider.require("attachments", template ?? undefined);
 }

@@ -23,6 +23,7 @@ import type {
 } from "@pstdio/pocketcoder-runtime-core";
 
 import { recipeItem } from "../templates/template-item";
+import type { WorkspaceProvider } from "./provider-operations";
 
 // Application service behind the workspace routes. Handlers stay focused on
 // request flow; scheduling, SQL, and driver logic live below this layer.
@@ -32,6 +33,7 @@ export interface WorkspaceServiceDeps {
   scheduler: Scheduler;
   limits: AdmissionLimits;
   deploymentDeadlineSeconds?: number;
+  provider?: WorkspaceProvider;
   now?: () => Date;
 }
 
@@ -181,6 +183,7 @@ export class WorkspaceService {
       return { workspace: replay, created: false };
     }
     const template = await this.activeTemplate(principal, body);
+    this.deps.provider?.validate(template);
     const snapshot = templateSnapshotOf(template);
     this.validateCreateInput(template, body);
     const now = this.now();

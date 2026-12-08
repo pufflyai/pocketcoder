@@ -45,9 +45,12 @@ export const WorkloadOperationSchema = z.strictObject({
 });
 export type WorkloadOperation = z.infer<typeof WorkloadOperationSchema>;
 
+export const TemplateKindSchema = z.enum(["agent", "workload"]);
+
 export const WorkloadTemplateBaseSchema = z.strictObject({
   apiVersion: z.literal("pocketcoder.dev/v1"),
-  kind: z.literal("Template"),
+  // Stored v1 manifests include the original discriminator in their digest.
+  kind: z.union([TemplateKindSchema, z.literal("Template")]),
   metadata: z.strictObject({ name: WorkloadNameSchema, description: z.string().max(512).optional() }),
   spec: z.strictObject({
     version: z.string().regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
@@ -82,6 +85,11 @@ export const WorkloadTemplateBaseSchema = z.strictObject({
 });
 export type WorkloadTemplate = z.infer<typeof WorkloadTemplateBaseSchema>;
 export const WorkloadTemplateSchema = WorkloadTemplateBaseSchema.superRefine(validateWorkloadTemplate);
+
+// New authors choose a kind. The storage reader also accepts original v1 snapshots.
+export const AuthoredTemplateSchema = WorkloadTemplateBaseSchema.extend({ kind: TemplateKindSchema }).superRefine(
+  validateWorkloadTemplate,
+);
 
 export function parseWorkloadTemplate(input: unknown) {
   const manifest = WorkloadTemplateSchema.parse(input);

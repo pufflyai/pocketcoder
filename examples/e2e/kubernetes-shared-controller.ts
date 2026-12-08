@@ -36,7 +36,7 @@ export async function startSharedController(
     POCKETCODER_DIR: "/data/private/core",
     POCKETCODER_HTTP: "0.0.0.0:7080",
     POCKETCODER_AGENT_HTTP: "0.0.0.0:7081",
-    POCKETCODER_DRIVER: "kubernetes",
+    POCKETCODER_KUBERNETES_NAMESPACE: "default",
     ...options.env,
   };
   await cluster.run([

@@ -613,7 +613,6 @@ replay it so a restore cannot revive deleted data.
 | `POCKETCODER_AGENT_HTTP` | `0.0.0.0:8091` | Separate agent listener |
 | `POCKETCODER_WORKSPACE_SERVER_URL` | `http://host.docker.internal:8091` | Agent origin reachable from workspaces; Kubernetes uses the private `pocketcoder-agent` Service |
 | `POCKETCODER_INPUT_DIR` | OS tempdir | Provider input files (must be host-shared when the server is containerized) |
-| `POCKETCODER_DRIVER` | `docker` | `docker`, `kubernetes`, or `e2b` runtime |
 | `POCKETCODER_E2B_API_URL` / `POCKETCODER_E2B_SANDBOX_URL` | required for `e2b` | Private self-hosted E2B control API and sandbox proxy origins |
 | `POCKETCODER_E2B_API_KEY_FILE` | required for `e2b` | Controller-only file with the E2B team key |
 | `POCKETCODER_E2B_NAMESPACE` | required for `e2b` | Unique installation name stored on each VM |
@@ -757,3 +756,11 @@ for the PVC, network boundary, publisher and cleanup contract. The default
   auto-deleted.
 
 The controller needs namespaced Pod patch permission to retain termination evidence, plus read-only Node identity access. Bind `pocketcoder-node-identity` to the controller ServiceAccount in the deployed namespace. Workspace ServiceAccounts have no API token. Missing evidence keeps cleanup and capacity release pending.
+
+
+### Use both hosted runtimes
+
+Configure [Rivet](rivet-engine.md#connect-pocketcoder) and [E2B](e2b-rivet.md)
+on the same controller. Set `POCKETCODER_WORKSPACE_SERVER_URL` to an origin
+both runtimes can reach. The controller detects each provider from its
+connection settings, and each template kind determines where its work runs.

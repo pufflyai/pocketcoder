@@ -213,7 +213,7 @@ namespace and pool. The operator keeps its reference image. Run the ledger and
 guest checks before switching the worker or in a separate reference pool.
 Check the workspace pool with a managed PocketCoder session.
 
-Read `/opt/pocketcoder/workload.json` from the worker image to pin the runtime
+Set the v1 template kind to `agent`. Read `/opt/pocketcoder/workload.json` from the worker image to pin the runtime
 and adapter digest in your single-service template. Use the same image digest
 in the template. The Pi service command, adapter interface and credential
 environment are in the descriptor. Verify the worker registers with the Engine
@@ -223,7 +223,6 @@ Set these on the controller:
 
 | Setting | Value |
 | --- | --- |
-| `POCKETCODER_DRIVER` | `rivet` |
 | `POCKETCODER_RIVET_ENDPOINT` | The Engine's HTTP origin, for example `http://rivet-engine.rivet:6420` |
 | `POCKETCODER_RIVET_NAMESPACE` | The Rivet namespace of the worker pool |
 | `POCKETCODER_RIVET_POOL` | The worker pool name |

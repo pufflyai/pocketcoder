@@ -73,7 +73,6 @@ describe.skipIf(!helm)("Helm chart", () => {
       POCKETCODER_DATABASE_URL: { secretKeyRef: { name: "pocketcoder-database", key: "database-url" } },
       POCKETCODER_AUTH_PEPPER: { secretKeyRef: { name: "pocketcoder-keys", key: "auth-pepper" } },
       POCKETCODER_JOURNAL_DIR: "/var/lib/pocketcoder-journal/journal",
-      POCKETCODER_DRIVER: "kubernetes",
       POCKETCODER_WORKSPACE_SERVER_URL: "http://pocketcoder-agent.runtime.svc:7081",
     });
     expect(env(spec.initContainers?.[0])).toMatchObject({ POCKETCODER_DATABASE_SCHEMA: "pocketcoder" });
@@ -123,7 +122,6 @@ describe.skipIf(!helm)("Helm chart", () => {
     };
     const server = env(spec.containers[0]);
     expect(server).toMatchObject({
-      POCKETCODER_DRIVER: "e2b",
       POCKETCODER_E2B_API_URL: "http://10.0.0.2:3000",
       POCKETCODER_E2B_SANDBOX_URL: "http://10.0.0.2:3002",
       POCKETCODER_E2B_NAMESPACE: "pocketcoder-prod",

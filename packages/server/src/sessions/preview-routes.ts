@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ApiError, PreviewNameSchema, ViewSessionSchema } from "@pstdio/pocketcoder-contracts";
-import type { Store } from "@pstdio/pocketcoder-runtime-core";
+import type { Store, WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 import { z } from "zod";
 import { managedBodyLimit } from "../http/managed-routes";
 import { type AppEnv, requireScope } from "../http/middleware";
@@ -39,10 +39,11 @@ export function registerSessionPreviewRoutes(
     const name = PreviewNameSchema.safeParse(c.req.param("name"));
     const parsed = SessionPreviewOpenSchema.safeParse(await c.req.json().catch(() => ({})));
     if (!name.success || !parsed.success) throw new ApiError("validation.invalid", "Invalid session preview request.");
-    provider.require("previews");
+    if (!provider.routesByTemplate) provider.require("previews");
     const input = parsed.data;
     const before = await store.managed.sessions.binding(keyId, sessionId);
     const workspace = before && (await store.getWorkspace(before.workspaceId));
+    await requireSessionPreviews(provider, store, keyId, sessionId, workspace);
     if (
       !before ||
       !workspace ||
@@ -76,4 +77,16 @@ export function registerSessionPreviewRoutes(
     c.header("cache-control", "no-store");
     return c.json({ url: url.href, expires_at: new Date(minted.expires).toISOString(), grantId: grantId ?? null }, 201);
   });
+}
+
+async function requireSessionPreviews(
+  provider: WorkspaceProvider,
+  store: Store,
+  keyId: string,
+  sessionId: string,
+  workspace: WorkspaceRow | null,
+) {
+  if (!provider.routesByTemplate) return;
+  const template = workspace ?? (await store.managed.sessions.runtimeTemplate(keyId, sessionId, "sessions:read"));
+  provider.require("previews", template ?? undefined);
 }

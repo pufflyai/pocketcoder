@@ -206,7 +206,9 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     preserveByPolicy: async (row, trigger) => persistenceHolder.service?.preserveByPolicy(row, trigger) ?? false,
     onError: (context, err) => log(`scheduler ${context}: ${String(err)}`),
   });
+  const provider = workspaceProvider(driver);
   const service = new WorkspaceService({
+    provider,
     store,
     scheduler,
     limits,
@@ -242,7 +244,6 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   app.onError(errorHandler(logger));
   const views = new ViewAdmission();
   const viewPolicy = new ViewPolicy(deps.publicViews);
-  const provider = workspaceProvider(driver);
   const previews = composePreviews({ store, service, hub, views, policy: viewPolicy, provider });
   const displays = composeDisplays({ store, service, hub, views, policy: viewPolicy, provider });
   app.use("*", accountPurgeGate(deps.assertAccountAllowed));

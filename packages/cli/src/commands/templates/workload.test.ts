@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseWorkloadTemplate } from "@pstdio/pocketcoder-contracts";
@@ -20,4 +20,29 @@ test("CLI validates and renders canonical workloads without submitting work", as
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("offline template validation names each invalid field", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pc-template-validation-"));
+  try {
+    const path = join(directory, "bad.json");
+    const bare = await Bun.file(source).json();
+    bare.kind = "agent";
+    bare.spec.previews = { web: { port: 4000 } };
+    await writeFile(path, JSON.stringify(bare));
+    const result = await runCli(["templates", "validate", path]);
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("spec.profile: agent templates require a service profile");
+    expect(result.output).toContain("spec.previews: previews are only available on workloads");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("offline template validation requires the v1 template format", async () => {
+  const alpha = resolve(import.meta.dir, "../../../../../examples/templates/controller-probe.json");
+  const result = await runCli(["templates", "validate", alpha]);
+  expect(result.exitCode).toBe(1);
+  expect(result.output).toContain("apiVersion");
+  expect(result.output).toContain("pocketcoder.dev/v1");
 });

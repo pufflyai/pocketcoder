@@ -74,7 +74,10 @@ export function composeDisplays(deps: {
   };
   function register(app: OpenAPIHono<AppEnv>) {
     app.post("/v1/workspaces/:id/display", requireScope("display:view"), async (c) => {
-      deps.provider.require("displays");
+      const workspace = deps.provider.routesByTemplate
+        ? await deps.service.getOwned(c.get("principal"), c.req.param("id"))
+        : undefined;
+      deps.provider.require("displays", workspace);
       const input = await c.req.json().catch(() => {
         throw new ApiError("validation.invalid", "Invalid display request JSON.");
       });

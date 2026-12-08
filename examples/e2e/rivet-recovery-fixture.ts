@@ -123,7 +123,6 @@ export async function rivetRecoveryFixture() {
     POCKETCODER_TEMPLATE_DIR: join(root, "templates"),
     POCKETCODER_PRINCIPALS_FILE: join(root, "principals.json"),
     POCKETCODER_ISSUER_CA_FILE: join(root, "issuer-ca.pem"),
-    POCKETCODER_DRIVER: "rivet",
     POCKETCODER_RIVET_ENDPOINT: engine.endpoint,
     POCKETCODER_RIVET_NAMESPACE: engine.namespace,
     POCKETCODER_RIVET_POOL: engine.pool,

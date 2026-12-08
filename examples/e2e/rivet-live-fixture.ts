@@ -55,7 +55,6 @@ export async function rivetController(
       POCKETCODER_TEMPLATE_DIR: resolve(directory, "templates"),
       POCKETCODER_PRINCIPALS_FILE: principalsFile,
       POCKETCODER_ISSUER_CA_FILE: issuerCa,
-      POCKETCODER_DRIVER: "rivet",
       POCKETCODER_RIVET_ENDPOINT: engine.endpoint,
       POCKETCODER_RIVET_NAMESPACE: engine.namespace,
       POCKETCODER_RIVET_POOL: engine.pool,

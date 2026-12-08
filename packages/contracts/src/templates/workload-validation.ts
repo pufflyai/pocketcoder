@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { parseDurationMs } from "../common/duration";
 import { PersistenceSpecSchema } from "../persistence/persistence";
+import { SecretNameSchema } from "../secrets/secret";
 import { SECRET_ENV_PATTERN } from "./template-constants";
 import { isNormalizedPath, validateTemplatePersistence } from "./template-validation";
 import { workloadSourcePolicy } from "./workload-source";
@@ -178,6 +179,52 @@ function validateServiceRoutes(name: string, service: Spec["services"][string], 
   }
 }
 
+function validateHostedFields(spec: Spec, issue: Issue) {
+  if (spec.profile === "service") {
+    for (const [name, adapter] of Object.entries(spec.adapters)) {
+      if (adapter.kind !== "service" || adapter.protocol !== "pocketcoder.execution/v1")
+        issue(["adapters", name], "service templates require a request-aware service adapter");
+    }
+  }
+  for (const [name, slot] of Object.entries(spec.credentialSlots)) {
+    if (slot.binding !== "fixed-scope")
+      issue(["credentialSlots", name, "binding"], "requires a fixed-scope credential");
+    if (!SecretNameSchema.safeParse(slot.policyRef).success)
+      issue(["credentialSlots", name, "policyRef"], "must name a credential issuer");
+  }
+}
+
+function validateTemplateKind({ kind, spec }: WorkloadTemplate, issue: Issue) {
+  if (kind === "Template") return;
+  validateHostedFields(spec, issue);
+  if (spec.imagePullSecret) issue(["imagePullSecret"], "requires a public image");
+  if (spec.lifecycle?.checkpointHook)
+    issue(["lifecycle", "checkpointHook"], "checkpoints are unavailable on this runtime");
+  const mounts = spec.lifecycle?.persistence.mounts ?? [];
+  if (mounts.some((mount) => kind === "agent" || mount.name !== spec.source?.destinationMount))
+    issue(["lifecycle", "persistence", "mounts"], "only workloads may mount their source checkout");
+  if (kind === "workload") {
+    if (spec.profile === "cloud-interactive") issue(["profile"], "workloads use a service or finite-process profile");
+    if (spec.packages) issue(["packages"], "packages are only available on agent templates");
+    return;
+  }
+  validateAgentFields(spec, issue);
+}
+
+function validateAgentFields(spec: Spec, issue: Issue) {
+  if (spec.profile !== "service") issue(["profile"], "agent templates require a service profile");
+  if (Object.keys(spec.services).length !== 1) issue(["services"], "agent templates require one session service");
+  if (Object.keys(spec.previews).length) issue(["previews"], "previews are only available on workloads");
+  if (spec.source) issue(["source"], "source checkouts are only available on workloads");
+  if (spec.resources.ephemeralStorage) issue(["resources", "ephemeralStorage"], "agent storage is managed by Rivet");
+  if (spec.network.mode === "restricted" && spec.network.allow.some((rule) => rule.allowPrivate))
+    issue(["network", "allow"], "agents cannot access private network addresses");
+  for (const [name, operation] of Object.entries(spec.operations)) {
+    if (operation.outputRoots.length)
+      issue(["operations", name, "outputRoots"], "output roots are only available on workloads");
+  }
+}
+
 export function validateWorkloadTemplate(manifest: WorkloadTemplate, ctx: z.RefinementCtx) {
   const spec = manifest.spec;
   const issue: Issue = (path, message) => ctx.addIssue({ code: "custom", path: ["spec", ...path], message });
@@ -196,6 +243,7 @@ export function validateWorkloadTemplate(manifest: WorkloadTemplate, ctx: z.Refi
       parseDurationMs(timeouts.terminateGrace) > spec.limits.finalizationSeconds * 1000)
   )
     issue(["lifecycle", "timeouts"], "Lifecycle timeouts exceed the workload limits.");
+  validateTemplateKind(manifest, issue);
   validateProfile(spec, issue);
   validateSecurity(spec, issue);
   validateAdapters(spec, issue);

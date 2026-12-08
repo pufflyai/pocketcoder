@@ -59,8 +59,6 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* Where workspaces run: Kubernetes Jobs, or VMs on a private E2B installation. */}}
 {{- define "pocketcoder.driverEnv" -}}
 {{- if eq .Values.driver "e2b" }}
-- name: POCKETCODER_DRIVER
-  value: e2b
 - name: POCKETCODER_E2B_API_URL
   value: {{ .Values.e2b.apiUrl | quote }}
 - name: POCKETCODER_E2B_SANDBOX_URL
@@ -90,8 +88,6 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: POCKETCODER_SECRET_PROVIDER
   value: disabled
 {{- else }}
-- name: POCKETCODER_DRIVER
-  value: kubernetes
 - name: POCKETCODER_KUBERNETES_NAMESPACE
   value: {{ include "pocketcoder.workspaceNamespace" . | quote }}
 - name: POCKETCODER_KUBERNETES_SERVICE_ACCOUNT
