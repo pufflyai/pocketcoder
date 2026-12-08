@@ -68,7 +68,7 @@ export async function resolveE2bRecipeProvider(
   const egress = policy.network.mode === "restricted" ? (egressImage ?? undefined) : undefined;
   let buildRecipe: ReturnType<typeof e2bTemplate>;
   try {
-    buildRecipe = e2bTemplate(policy, egress, true);
+    buildRecipe = e2bTemplate({ spec: policy, manifest }, egress, true);
   } catch (error) {
     throw new ApiError("validation.invalid", error instanceof Error ? error.message : "Invalid E2B build settings.");
   }

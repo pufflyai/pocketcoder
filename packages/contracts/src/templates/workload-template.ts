@@ -22,6 +22,7 @@ import {
   WorkloadProfileSchema,
   WorkloadRuntimePinSchema,
 } from "./workload-capabilities";
+import { WorkloadContainerEngineSchema } from "./workload-container-engine";
 import { WorkloadInputSchema } from "./workload-input-schema";
 import { WorkloadPackageSchema } from "./workload-packages";
 import { WorkloadSourceSchema } from "./workload-source";
@@ -66,6 +67,7 @@ export const WorkloadTemplateBaseSchema = z.strictObject({
     // Optional, so templates without packages keep their digest.
     packages: z.record(WorkloadNameSchema, WorkloadPackageSchema).optional(),
     source: WorkloadSourceSchema.optional(),
+    containerEngine: WorkloadContainerEngineSchema.optional(),
     resources: ResourcesSchema.strict(),
     network: NetworkPolicySchema,
     security: SecuritySchema.strict(),
