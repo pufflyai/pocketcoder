@@ -69,18 +69,6 @@
         "typescript": "5.9.3",
       },
     },
-    ".pstdio/extensions/remote-testing": {
-      "name": "remote-testing",
-      "version": "0.1.0",
-      "dependencies": {
-        "@pstdio/sdk": "0.50.1",
-      },
-      "devDependencies": {
-        "@pstdio/pocketcoder-contracts": "workspace:*",
-        "@types/bun": "1.4.2",
-        "typescript": "5.9.3",
-      },
-    },
     "examples/harnesses/onefin": {
       "name": "@pstdio/pocketcoder-example-onefin-native",
       "version": "0.0.0",
@@ -1929,8 +1917,6 @@
     "real-require": ["real-require@0.2.0", "", {}, "sha512-57frrGM/OCTLqLOAh0mhVA9VBMHd+9U7Zb2THMGdBUoZVOtGbJzjxsYGDJ3A9AYYCP4hn6y1TVbaOfzWtm5GFg=="],
 
     "redent": ["redent@3.0.0", "", { "dependencies": { "indent-string": "^4.0.0", "strip-indent": "^3.0.0" } }, "sha512-6tDA8g98We0zd0GvVeMT9arEOnTw9qM03L9cJXaCjrip1OO764RDBLBfrB4cwzNGDj5OA5ioymC9GkizgWJDUg=="],
-
-    "remote-testing": ["remote-testing@workspace:.pstdio/extensions/remote-testing"],
 
     "require-directory": ["require-directory@2.1.1", "", {}, "sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q=="],
 
