@@ -88,6 +88,7 @@ test("the ordinary workspace routes upload an input and read a retained job repo
   const metadata = {
     "content-type": "application/octet-stream",
     "content-disposition": 'attachment; filename="source.bin"',
+    "content-length": String(bytes.length),
     "x-content-sha256": new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
   };
   const uploaded = await forwardWorkspaceRequest(
@@ -117,6 +118,17 @@ test("the ordinary workspace routes upload an input and read a retained job repo
   expect(exported.status).toBe(200);
   expect(exported.headers.get("content-type")).toBe("application/octet-stream");
   expect(new Uint8Array(await exported.arrayBuffer())).toEqual(bytes);
+});
+
+test("the gateway requires the caller to declare an attachment's exact size", async () => {
+  const url = `https://gateway.example.com/v1/workspaces/${workspace}/attachments/${workspace}`;
+  for (const headers of [{}, { "content-length": "2" }]) {
+    const response = await forwardWorkspaceRequest(new Request(url, { method: "PUT", headers, body: "abc" }), key, () =>
+      Promise.reject(new Error("invalid upload reached the controller")),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "attachment.invalid" } });
+  }
 });
 
 test("binary reports can exceed the gateway's JSON response limit", async () => {

@@ -17,7 +17,7 @@ const workspaceLogs = new RegExp(`^${workspace}/${workspaceId}/logs$`, "i");
 const workspaceAttachment = new RegExp(`^${workspace}/${workspaceId}/attachments/${workspaceId}$`, "i");
 const executionExports = new RegExp(`^${workspace}/${workspaceId}/executions/${workspaceId}/exports$`, "i");
 const workspaceExportContent = new RegExp(`^${workspace}/${workspaceId}/exports/${workspaceId}/content$`, "i");
-const uploadHeaders = ["content-type", "content-disposition", "x-content-sha256"] as const;
+const uploadHeaders = ["content-type", "content-disposition", "content-length", "x-content-sha256"] as const;
 const workspaceConversationPage = new RegExp(
   `^${workspace}/${workspaceId}/(?:conversation|conversations/${workspaceId})$`,
   "i",
@@ -124,6 +124,12 @@ type WorkspaceRequest = Pick<Request, "url" | "method" | "arrayBuffer" | "signal
   body: unknown;
 };
 
+function attachmentSize(headers: WorkspaceRequest["headers"]) {
+  const value = headers.get("content-length") ?? "";
+  const bytes = Number(value);
+  return /^\d+$/.test(value) && Number.isSafeInteger(bytes) ? bytes : null;
+}
+
 function controllerHeaders(request: WorkspaceRequest, token: string, upload: boolean) {
   const headers = new Headers({ Authorization: `Bearer ${token}` });
   if (upload) {
@@ -205,12 +211,17 @@ export async function forwardWorkspaceRequest(
   const target = controllerRequestUrl(key.endpoint, requestUrl);
   const upload = request.method === "PUT" && workspaceAttachment.test(requestUrl.pathname);
   const download = request.method === "GET" && workspaceExportContent.test(requestUrl.pathname);
+  const declaredBytes = upload ? attachmentSize(request.headers) : undefined;
+  if (declaredBytes === null) return workspaceError("attachment.invalid", "An exact Content-Length is required.");
   try {
     let body: ArrayBuffer | undefined;
-    if ((request.method === "POST" || upload) && request.body) {
+    if (upload || (request.method === "POST" && request.body)) {
       body = await request.arrayBuffer();
       if (body.byteLength > (upload ? workspaceAttachmentLimit : workspaceRequestLimit)) {
         return workspaceError("request.body_too_large", "The workspace request exceeds the gateway limit.");
+      }
+      if (declaredBytes !== undefined && body.byteLength !== declaredBytes) {
+        return workspaceError("attachment.invalid", "Content-Length does not match the attachment.");
       }
     }
 
