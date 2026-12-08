@@ -131,7 +131,7 @@
       "chapter": 2,
       "title": "Two template kinds",
       "level": 2,
-      "statement": "1. Every template has one kind: `agent` or `workload`.\n2. An `agent` template starts agent sessions on Rivet. A `workload` template starts workloads on E2B.\n3. One template format serves both kinds. A field that does not apply to a kind is refused when the template is validated, not at launch.",
+      "statement": "1. Every template has one kind: `agent` or `workload`.\n2. An `agent` template starts agent sessions on Rivet. A `workload` template starts Linux workloads on E2B and macOS or Windows workloads in disposable virtual machines.\n3. One template format serves both kinds. A field that does not apply to a kind is refused when the template is validated, not at launch.",
       "rationale": "",
       "status": "accepted",
       "section": "Requirements",

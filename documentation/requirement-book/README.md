@@ -2,7 +2,7 @@
 
 [book.json](book.json) describes the PocketCoder we are building: an opinionated workspace manager for agents and workloads. It is the target state, not a description of the current code. Read **RB1 — Mission and product boundaries** before making product decisions.
 
-In short: agent sessions run on Rivet, workloads run on E2B, and there is no third runtime and no setting to choose one.
+Agent sessions run on Rivet. Linux workloads run on E2B. macOS and Windows workloads run in disposable virtual machines. The template determines the runtime.
 
 Each rule has a stable reference (for example `RB 3.A.2`), a chapter, a detail level from L0 to L3, a statement, a status, related and governing references, and acceptance conditions.
 
