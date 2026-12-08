@@ -9,6 +9,7 @@ import { volumeUsageFile } from "../examples/e2e/image-volume-usage";
 import { nativeController } from "../examples/native/controller";
 import { controllerPorts } from "../examples/native/ports";
 import type { CandidateImageRecord } from "./candidate-images";
+import { probeGatewayImage } from "./image-gateway-smoke";
 import { imageRoles } from "./image-policy";
 import { imageCommand, imageFileHash, imageIdentity } from "./image-tools";
 
@@ -123,6 +124,7 @@ export async function smokeCandidateImages(directory: string, commit: string, ar
     if (code) throw new Error(`Candidate image smoke failed: ${name}; see ${file}`);
   }
   try {
+    outputs.gateway = await probeGatewayImage(fixture, images.gateway as string);
     await run("session-repeated-replies", [process.execPath, "test", ...imageSmokeFlows.session], {
       POCKETCODER_SESSION_CONFORMANCE_IMAGE: images.workspace as string,
     });

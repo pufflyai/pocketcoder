@@ -27,11 +27,17 @@ test("the release gate rejects CRITICAL findings and missing scan results", () =
 
 test("publication requires every role on both architectures from the same commit", () => {
   const commit = "a".repeat(40);
-  const records = ["server", "workspace", "desktop", "browser", "egress", "manager", "rivet-worker"].flatMap((role) =>
-    ["amd64", "arm64"].map((arch) => ({ role, arch, commit, channel: "candidate", result: "passed" })),
+  const records = ["server", "workspace", "desktop", "browser", "egress", "manager", "gateway", "rivet-worker"].flatMap(
+    (role) => ["amd64", "arm64"].map((arch) => ({ role, arch, commit, channel: "candidate", result: "passed" })),
   );
   expect(() => assertImageSet(records, commit)).not.toThrow();
   expect(() => assertImageSet(records.slice(1), commit)).toThrow("server/amd64");
+  expect(() =>
+    assertImageSet(
+      records.filter(({ role }) => role !== "gateway"),
+      commit,
+    ),
+  ).toThrow("gateway/amd64");
   expect(() => assertImageSet(records.slice(0, -1), commit)).toThrow("rivet-worker/arm64");
   expect(() =>
     assertImageSet(

@@ -30,7 +30,7 @@ API drives the whole lifecycle.
 | [Deployment](deployment.md) | Container images, docker compose, Kubernetes, data folder, configuration reference |
 | [Standalone Rivet Engine](rivet-engine.md) | Rivet Engine and worker pools: pins, profiles, credentials, backup, limits, alarms |
 | [Kubernetes shared storage](kubernetes-shared-storage.md) | The `kubernetes-shared` backend, required filesystem and PV rules |
-| [Candidate images](candidate-images.md) | The six image roles, native scans and the candidate tag rules |
+| [Candidate images](candidate-images.md) | Image roles, native scans and candidate tag rules |
 | [Candidate installation](candidate-installation.md) | Native executable and package artifacts from one passing commit |
 | [Security model](security.md) | Trust zones, credential lifetime rules, what the deployment's model gateway must enforce |
 | [Durable conversation validation](durable-conversation-validation.md) | Automated and manual checks for history, retention, deletion, and resume behavior |

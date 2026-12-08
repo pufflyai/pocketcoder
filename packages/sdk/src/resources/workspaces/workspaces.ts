@@ -6,6 +6,8 @@ import {
   RestoreResponseSchema,
   ResumeResponseSchema,
   TERMINAL_STATES,
+  type WorkspaceActivityRange,
+  WorkspaceActivitySchema,
   WorkspaceChangeSchema,
   type WorkspaceCreateRequest,
   WorkspacePageSchema,
@@ -61,6 +63,14 @@ export class WorkspacesApi {
 
   get(id: string, options: RequestOptions = {}) {
     return this.transport.request(`/v1/workspaces/${encodeURIComponent(id)}`, WorkspaceResourceSchema, options);
+  }
+
+  activity(range: WorkspaceActivityRange = "day", options: RequestOptions = {}) {
+    return this.transport.request(
+      `/v1/workspaces/activity?${queryString({ range })}`,
+      WorkspaceActivitySchema,
+      options,
+    );
   }
 
   create(input: WorkspaceCreateInput, options: RequestOptions = {}) {

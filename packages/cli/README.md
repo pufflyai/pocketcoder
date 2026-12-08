@@ -23,7 +23,8 @@ For commit-pinned candidate tarballs and standalone downloads, see the
 
 Local administrative commands use `POCKETCODER_DIR` (default `./pc_data`)
 while the server is stopped. Startup applies migrations automatically. Workspace and diagnostics commands use
-`POCKETCODER_URL` and `POCKETCODER_KEY`.
+`POCKETCODER_URL` and `POCKETCODER_KEY` or a
+[saved device session](../../docs/cli.md#saved-device-sessions) from a hosted enrollment service.
 
 The CLI automatically loads the nearest `.env` file without overriding values
 already exported by the shell. Use `--workdir <directory>` to select another

@@ -1,0 +1,4 @@
+services:
+  gateway:
+    env_file:
+      - ${POCKETCODER_GATEWAY_ACCOUNT_ENV_FILE:?Set POCKETCODER_GATEWAY_ACCOUNT_ENV_FILE}
