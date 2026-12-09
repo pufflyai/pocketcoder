@@ -6,7 +6,7 @@ import { type RelayDeps, relayHandler } from "./relay";
 
 export function registerRelayRoutes(app: OpenAPIHono<AppEnv>, deps: RelayDeps & { provider: WorkspaceProvider }) {
   app.put("/v1/workspaces/:id/attachments/:attachmentId", requireScope("attachments:write"), async (c) => {
-    const workspace = deps.provider.routesByTemplate
+    const workspace = deps.provider.checksAttachmentTemplate
       ? await deps.service.getOwned(c.get("principal"), c.req.param("id"))
       : undefined;
     deps.provider.require("attachments", workspace);
