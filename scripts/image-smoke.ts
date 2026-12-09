@@ -9,6 +9,7 @@ import { volumeUsageFile } from "../examples/e2e/image-volume-usage";
 import { nativeController } from "../examples/native/controller";
 import { controllerPorts } from "../examples/native/ports";
 import type { CandidateImageRecord } from "./candidate-images";
+import { probeGatewayImage } from "./image-gateway-smoke";
 import { imageRoles } from "./image-policy";
 import { imageCommand, imageFileHash, imageIdentity } from "./image-tools";
 
@@ -40,6 +41,7 @@ export const imageSmokeTests = {
 export const imageSmokeFlows = {
   session: ["deploy/image/session.conformance.test.ts"],
   desktop: ["examples/e2e/desktop.ts"],
+  rivet: ["packages/server/src/testing/rivet-workspace.conformance.test.ts"],
   browser: ["examples/e2e/browser.ts"],
   egress: [
     "packages/egress/src/proxy/docker-conformance.test.ts",
@@ -106,6 +108,8 @@ export async function smokeCandidateImages(directory: string, commit: string, ar
     records.push(record);
     images[role] = record.tag;
   }
+  const worker = records.find(({ role }) => role === "rivet-worker");
+  if (!worker) throw new Error("Scanned Rivet worker image is missing");
   const fixture = await mkdtemp(join(tmpdir(), "pc-candidate-image-smoke-"));
   const outputs: Record<string, unknown> = {};
   const logs: { file: string; sha256: string }[] = [];
@@ -122,8 +126,12 @@ export async function smokeCandidateImages(directory: string, commit: string, ar
     if (code) throw new Error(`Candidate image smoke failed: ${name}; see ${file}`);
   }
   try {
+    outputs.gateway = await probeGatewayImage(fixture, images.gateway as string);
     await run("session-repeated-replies", [process.execPath, "test", ...imageSmokeFlows.session], {
       POCKETCODER_SESSION_CONFORMANCE_IMAGE: images.workspace as string,
+    });
+    await run("rivet-worker", [process.execPath, "test", ...imageSmokeFlows.rivet], {
+      POCKETCODER_RIVET_CONFORMANCE_IMAGE: worker.imageId,
     });
     await run("desktop-readiness", await imageTestCommand(fixture, "desktop", images.desktop as string));
     await run("filesystem", await imageTestCommand(fixture, "filesystem", images.server as string));

@@ -3,7 +3,7 @@ import {
   SESSION_CREDENTIAL_MIN_PROTOCOL_VERSION,
   templateCredentialReferences,
 } from "@pstdio/pocketcoder-contracts";
-import type { ManagedSessionIdentity, WorkspaceLeaseRow } from "@pstdio/pocketcoder-runtime-core";
+import type { ManagedSessionIdentity, WorkspaceLeaseRow, WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 import { issuerBackoff } from "../secrets/issuer-backoff";
 import { credentialDelivery, latestSessionLeases } from "./workspace-credentials";
 import type { WsDeps } from "./ws-types";
@@ -59,24 +59,29 @@ export function sessionCredentials(
   return {
     // True once the supervisor confirmed a live lease for every slot. Until then every slot is sent
     // again, so a lease issued before a later slot failed is never left out.
-    async deliver(identity: ManagedSessionIdentity, workspaceId: string, generation: number) {
-      const row = await deps.store.getWorkspace(workspaceId);
-      const slots = row ? templateCredentialReferences(row.templateSnapshot) : [];
+    async deliver(
+      identity: ManagedSessionIdentity,
+      workspace: Pick<WorkspaceRow, "id" | "templateSnapshot">,
+      generation: number,
+    ) {
+      const workspaceId = workspace.id;
+      const slots = templateCredentialReferences(workspace.templateSnapshot);
       if (!slots.length) return true;
       const leases = deps.workspaceLeases;
       const connection = connectionOf(workspaceId);
       if (!leases || !connection) throw unavailable();
       const pending = (await deps.store.listPendingWorkspaceLeases(workspaceId)).filter(live);
-      const own = latestSessionLeases(
-        pending.filter(
-          (lease) =>
-            lease.managedAuthority?.sessionId === identity.sessionId &&
-            lease.managedAuthority.generation === generation,
-        ),
+      const own = pending.filter(
+        (lease) =>
+          lease.managedAuthority?.principalId === identity.principalId &&
+          lease.managedAuthority.sessionId === identity.sessionId &&
+          lease.managedAuthority.generation === generation,
       );
-      const current = slots.map((slot) => own.find((lease) => lease.managedAuthority?.slot === slot));
-      if (current.every((lease) => lease?.state === "delivered" && connection.installedLeases?.has(lease.id)))
-        return true;
+      // The confirmed lease keeps the session ready until the supervisor installs its replacement.
+      const installed = own.filter((lease) => lease.state === "delivered" && connection.installedLeases?.has(lease.id));
+      if (slots.every((slot) => installed.some((lease) => lease.managedAuthority?.slot === slot))) return true;
+      const latest = latestSessionLeases(own);
+      const current = slots.map((slot) => latest.find((lease) => lease.managedAuthority?.slot === slot));
       // Everything a reconnect replays must fit, so the count is checked before anything is minted.
       const siblings = latestSessionLeases(
         pending.filter((lease) => lease.managedAuthority && lease.managedAuthority.sessionId !== identity.sessionId),

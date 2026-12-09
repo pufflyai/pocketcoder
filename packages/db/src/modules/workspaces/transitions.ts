@@ -14,13 +14,15 @@ import { workspaceFromRow } from "./mapping";
 import { CHANGE_PATCH_KEYS } from "./patch";
 
 function permitsTransition(
-  current: Pick<WorkspaceRow, "state" | "connectionEpoch" | "deadlineAt">,
+  current: Pick<WorkspaceRow, "state" | "connectionEpoch" | "deadlineAt" | "lastActivityAt">,
   req: TransitionRequest,
 ) {
   return (
     req.from.includes(current.state) &&
     canTransition(current.state, req.to) &&
     (req.expectedDeadlineAt === undefined || current.deadlineAt.getTime() === req.expectedDeadlineAt.getTime()) &&
+    (req.expectedLastActivityAt === undefined ||
+      current.lastActivityAt?.getTime() === req.expectedLastActivityAt.getTime()) &&
     (req.expectedConnectionEpoch === undefined || current.connectionEpoch === req.expectedConnectionEpoch)
   );
 }

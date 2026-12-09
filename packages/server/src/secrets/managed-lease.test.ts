@@ -89,6 +89,10 @@ test("renewal expiry preserves the new credential and close retries its generati
     });
     f.issuer.controls.leaseLifetimeMs = 10_000;
     const first = await f.service.issueManaged(id, f.workspace.id, 1, "runtime");
+    f.issuer.controls.leaseLifetimeMs = 1000;
+    await expect(f.service.renew(f.workspace.id, first.lease.id)).rejects.toThrow("unavailable");
+    expect((await f.store.getWorkspaceLease(first.lease.id))?.state).toBe("delivered");
+    expect(await f.issuer.resource(first.credential, id.sessionId)).toBe(200);
     f.issuer.controls.leaseLifetimeMs = 30000;
     const next = await f.service.renew(f.workspace.id, first.lease.id);
     await f.service.completeRenewal(f.workspace.id, first.lease.id, next.lease.id);

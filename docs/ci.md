@@ -4,7 +4,7 @@ PR updates target a 95th-percentile completion time below five minutes, includin
 
 ## Fast PR feedback
 
-Quality checks run on every update. Nx selects changed packages and all their dependents against the tested merge candidate's first parent. Type checks and unit and route tests run for those projects. Affected CI divides unit and route tests across five Bun shards. Full CI uses six shards so that each job fits the same four-minute limit. Runtime changes also run a real local echo workspace through Docker and the server.
+Quality checks run on every update. Nx selects changed packages and all their dependents against the tested merge candidate's first parent. Type checks and unit and route tests run for those projects. Affected CI divides unit and route tests across five Bun shards. Full CI uses eight shards so that each job fits the same four-minute limit. Runtime changes also run a real local echo workspace through Docker and the server.
 
 Root configuration, scripts, workflows, build recipes, unknown paths, and changes with no Nx owner select all projects. Changes limited to docs, changeset text, and contributor instructions still run quality checks. They receive full qualification when queued. The selection code and tests live in `scripts/ci/selection.ts` and `scripts/ci/diff.ts`. Event base metadata can lag the checkout; both Git and Nx compare with the same tested parent. The plan is recorded in the job summary.
 
@@ -73,6 +73,8 @@ Both main and feature/pocketcoder-1-0 require a PR, a merge queue, and the CI ch
 
 Install and qualify matching workflows before enabling a branch's rules. Existing PRs may need an update from their base branch to receive the new workflow. A green fast PR run does not replace full queue validation.
 
+Candidate image qualification builds and scans the Rivet worker on each release architecture. The smoke check runs the scanned image against a disposable Rivet Engine and completes a managed workspace turn. Candidate publication keeps the tested worker digest with the other roles from that commit.
+
 ## Timing and local validation
 
 The PR feedback timing workflow reports the latest twenty completed first-attempt fast PR runs. Opt-in full PR qualification and metadata-only label runs are excluded. It measures creation through completion, including runner wait, and reports p95 and whether it is below 300 seconds. Cancelled updates and human reruns are excluded. The JSON artifact and job summary retain the result. Initial samples can include older workflow runs. Hosted measurements are required before claiming the target is met.
@@ -140,39 +142,18 @@ can start, and the Git credential is revoked first, so the job's own code never
 sees it. See [private source setup](private-source.md#versioned-v1-templates).
 Tested live with `bun run example:e2e:e2b-source`.
 
-### Run tests from Prompt Studio
+A template can give its job a private container engine, so suites that start containers
+(Docker Compose, bind mounts, volumes) can run. See
+[a container engine for CI jobs](e2b-rivet.md#a-container-engine-for-ci-jobs).
 
-The [Remote Testing extension](../.pstdio/extensions/remote-testing/README.md) runs a
-repository's tests this way from Prompt Studio or an agent:
+For browser suites, use the `chromium` CI image base (`examples/e2e/e2b-ci-image.ts`). It has
+the Docker client and Compose plugin for jobs with a container engine. Playwright's own image
+(3.6 GB) stalls the E2B template build VM while it is pulled.
 
-```sh
-pst pocketcoder.remote-testing run --path "$(git rev-parse --show-toplevel)"
-```
-
-Each run creates one workspace from the `remote-tests` template
-([`examples/e2e/remote-tests-template.ts`](../examples/e2e/remote-tests-template.ts)) at the
-pushed commit. The job sees `origin/main` at the same commit as the caller's clone. It keeps
-its full log, a small report and the named artifacts as exports, and reports `passed`,
-`failed`, `timed_out` or `canceled`. A client can collect the same result again after the
-VM is gone.
-
-`bun run example:e2e:e2b-remote-testing --image <Rivet image@sha256:...> --registry <registry>
---key-file <file>` serves the template on a live installation for a client to use. It writes
-an expiring client key, limited to this template, to the key file. On exit it checks that no
-VM is left and that no checkout credential still works.
-
-Tested on the GCE E2B test cluster from a separate Prompt Studio 0.50.1 client:
-
-- A small repository: pass (exit 0), fail (exit 4) with its report kept, run time limit
-  (`timed_out`, exit 124), cancel (`canceled`, partial report kept). A reconnect after
-  teardown returned the same failure, log digest and artifact digests. No VM was left.
-- Prompt Studio's own app end-to-end suite (`bun run test:e2e -- --runner app`, Chromium) did
-  not pass there. The cluster caps a VM at 4 GiB of memory (the orchestrator's hugepage
-  limit), so the job gets 3 GiB. With 3 GiB, install and build hit the memory limit and the
-  suite's web server is not ready within its 120 s limit. The same image with the same
-  hardening and 7 GiB on Docker started the server and ran the tests. Cancel and artifact
-  collection worked for these runs.
-- Not tested: arm64, macOS, Windows, and suites that need Docker inside the job (the E2B
-  driver gives the job no container engine).
-- Use the `chromium` CI image base (`examples/e2e/e2b-ci-image.ts`) for browser suites.
-  Playwright's own image (3.6 GB) stalls the E2B template build VM while it is pulled.
+- Browser suites need a UTF-8 locale. The CI images set `LANG=C.UTF-8`; without it,
+  Chromium names a download `download` instead of `résumé.html`.
+- Size the controller's input storage (`POCKETCODER_INPUT_STORAGE`) for kept job outputs: one
+  job's outputs count against the workspace limit, and all of a client's kept outputs against
+  the principal and instance limits. A job whose outputs do not fit loses all of them
+  (`storage_capacity_exhausted`).
+- Not tested: arm64, macOS and Windows.

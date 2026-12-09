@@ -153,6 +153,21 @@ issuance or grants; the existing lease owner implements that later gate.
 from, each with the setup issuer that leases its credential. See
 [private source setup](private-source.md#versioned-v1-templates).
 
+`containerEngine` is optional. A `finite-process` template with unrestricted
+networking can ask for its own Docker engine, for CI jobs whose tests start
+containers:
+
+```json
+"containerEngine": { "memory": "4Gi" }
+```
+
+`memory` is the engine's limit, beside `resources.memory`. The engine shares
+the VM disk with the job; the deployment sets its size. The image must declare the
+`docker-client` runtime capability: it ships the Docker CLI and Compose plugin.
+Only the E2B driver runs the engine; Docker and Kubernetes refuse the launch. See
+[a container engine for CI jobs](e2b-rivet.md#a-container-engine-for-ci-jobs)
+and [the security boundary](security.md#container-engines-for-ci-jobs).
+
 ## Choose a runtime: Rivet or E2B
 
 The controller's `POCKETCODER_DRIVER` picks where every workspace runs. Templates
@@ -226,6 +241,27 @@ Pi has file tools and an agentOS shell. Commands from `spec.packages` are on
 its path. Templates that need tools such as Python or spreadsheet libraries
 must provide them in a compatible package. Use an E2B workload for software
 that requires a Linux distribution or native system packages.
+
+## Use an E2B workspace as a development machine
+
+Run the controller with `POCKETCODER_DRIVER=e2b` and publish a v1 template
+with a `service` profile. For a machine with a terminal or display, set
+`spec.lifecycle.timeouts.idle` to the time it can sit unused. A Rivet
+session can use a checkout through an attach lease. Keeping the lease open does
+not keep the machine running. Terminal input, display controls and running
+attached tools count as activity.
+
+Use `spec.terminal` to declare the shell command, working directory and session
+limit. Use `spec.display` to declare the desktop or browser viewer. The image
+provides the shell and the display server. For a desktop, start the image's
+desktop harness as a service process and keep its VNC listener on loopback.
+Open a terminal with `pocketcoder workspaces terminal --id <workspace>` and a
+viewer with `pocketcoder workspaces display --id <workspace> --open`.
+
+Run `bun run example:e2e:e2b-development --image <published-desktop-image@sha256:...>
+--runtime-digest <sha256:...>` with the E2B host settings to check the terminal,
+the desktop and VM teardown. Read the runtime digest from
+`/opt/pocketcoder/workload.json` in the desktop image.
 
 ## Add a CLI to a Rivet workspace
 

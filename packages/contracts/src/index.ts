@@ -214,6 +214,7 @@ export {
   RestoreTransferSpecSchema,
 } from "./protocol/protocol-checkpoint";
 export * from "./protocol/protocol-credentials";
+export { terminalExecSpec } from "./protocol/protocol-exec";
 export {
   PROXY_STREAM_CANCEL_REASONS,
   PROXY_STREAM_CHUNK_BYTES,
@@ -273,6 +274,7 @@ export {
 } from "./templates/template-render";
 export * from "./templates/workload-admission";
 export * from "./templates/workload-capabilities";
+export * from "./templates/workload-container-engine";
 export * from "./templates/workload-format";
 export * from "./templates/workload-input-schema";
 export * from "./templates/workload-packages";
@@ -343,3 +345,4 @@ export {
   WorkspaceResourceSchema,
   type WorkspaceState,
 } from "./workspaces/workspace";
+export * from "./workspaces/workspace-activity";

@@ -74,22 +74,30 @@ is a no-op. A launch whose build is missing fails before any VM is created and
 names this command. For inline templates, PocketCoder looks up the current build
 under the alias and starts the VM using that build's ID. [Git recipes](git-recipes.md)
 record the build at publication and launch through its build-specific tag.
-The VM gets the workload's CPU limit rounded up to an even
-number, because E2B accepts only 1 or an even number of vCPUs, and 1 GiB more
-memory than the workload limit.
+The VM gets the following resources.
 
-A fresh E2B Embed install has two limits that are too small for PocketCoder.
-Both live in its `tiers`, `default_limits` and `project_limits` tables:
+- the workload's CPU limit rounded up to an even number, because E2B accepts
+  only 1 or an even number of vCPUs;
+- 1 GiB more memory than the workload limit (plus the engine's memory for a
+  [job with a container engine](#a-container-engine-for-ci-jobs));
+- the E2B team's disk size (`disk_mb`) plus the image. E2B fixes the disk when it
+  builds the VM image, and the pinned release ignores a build's own free-disk
+  request, so every template of the team gets the same disk.
 
-- `disk_mb` is 512 MiB. The build loads the images into the VM disk, so raise
-  it to fit them, for example 10 GiB, before the first build. Otherwise the
-  build fails with `no space left on device`.
-- `max_length_hours` is 1. Each VM lives until its workspace's deadline
-  (`lifecycle.timeouts.maxAge`), so raise it to at least the longest `maxAge`
-  in your templates. A finite process template's VM lives `finalizationSeconds`
-  longer, so add that too. Otherwise E2B refuses the launch with
-  `Timeout cannot be greater than 1 hours`, and the workspace fails with
-  `launch_failed`.
+A fresh E2B Embed install allows 512 MiB disks and 1-hour sandboxes, which is
+too small for PocketCoder. The [multi-worker install](../deploy/e2b-kubernetes/README.md#vm-size)
+sets the team's limits from its `e2b-limits` ConfigMap. On another install,
+raise them in E2B's `tiers`, `default_limits` and `project_limits` tables:
+
+- `disk_mb` must hold the largest checkout, its outputs and any container
+  engine's images; `max_disk_size_mb` must fit `disk_mb` plus the images.
+  Otherwise the build or the job fails, for example with `no space left on device`.
+- `max_ram_mb` must cover the largest VM, and the workers' hugepage pool must
+  hold it. Otherwise the launch fails with `memory pool is too small`.
+- `max_length_hours` must cover the longest `maxAge` in your templates, plus
+  `finalizationSeconds` for a finite process template. Otherwise E2B refuses the
+  launch with `Timeout cannot be greater than 1 hours`, and the workspace fails
+  with `launch_failed`.
 
 ## Configure the controller
 
@@ -257,10 +265,50 @@ one passes, one exits with code 3, one runs past a 90-second deadline and one is
 canceled. It checks each exit code and that each job's report is still readable
 after its VM is gone.
 
+## A container engine for CI jobs
+
+A CI job whose tests start containers (`docker run`, `docker compose`) can ask
+for its own Docker engine. Set `containerEngine` in a `finite-process` template
+with unrestricted networking, and use an image that ships the Docker CLI and
+Compose plugin and declares the `docker-client` runtime capability:
+
+```json
+"containerEngine": { "memory": "4Gi" }
+```
+
+At launch, before the job starts, the driver starts the engine in the job's VM:
+
+- a privileged `docker:dind` container on the VM's own Docker, from an image the
+  VM template already holds, limited to `containerEngine.memory`;
+- its data on the VM disk, and its socket in a VM folder that is mounted into
+  the job at `/run/pocketcoder/engine`. `DOCKER_HOST` points at it, and the
+  socket's group is the job's group, so the job's non-root user can use it;
+- the job's checkout and output folders mounted into the engine at the same
+  paths as in the job, so `docker run -v "$PWD:/repo"` and Compose bind mounts
+  see the job's files;
+- the job shares the engine's network, so a port that a nested container
+  publishes is on the job's `localhost`, as on a CI runner.
+
+At stop, the driver stops the job, then removes the engine with its containers,
+then copies the outputs. Everything else the engine holds ends with the VM.
+
+Limits:
+
+- The engine's privilege makes the job root in its VM. The VM is the boundary;
+  see [security](security.md#container-engines-for-ci-jobs).
+- Only the job's mounted folders are shared with the engine. Files in the image
+  or in memory-backed paths (such as `/tmp`) are not visible to nested
+  containers at the same path. Point `TMPDIR` at the checkout.
+- The engine and the job share the VM disk. There is no separate quota; the
+  team's `disk_mb` sets the size.
+- Nested containers pull their images from public registries over the VM's
+  network when the job runs. There are no registry credentials.
+- Docker and Kubernetes refuse a template with `containerEngine`.
+
 ## Limits
 
-This driver supports fresh service workspaces, finite process templates and
-immutable input files. A workspace can start from a private Git revision; see
+This driver supports fresh service workspaces, finite process templates (with an
+optional container engine) and immutable input files. A workspace can start from a private Git revision; see
 [private source setup](private-source.md#versioned-v1-templates). Its checkout
 lives in a folder inside the VM. Workspace checkpoints, private image pulls,
 warm pools and mounted secrets are not supported yet. If a VM is lost before the controller stops it, its

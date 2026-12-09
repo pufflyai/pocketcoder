@@ -188,6 +188,7 @@ export interface TransitionRequest {
   at: Date;
   patch?: WorkspacePatch;
   expectedConnectionEpoch?: number;
+  expectedLastActivityAt?: Date;
   expectedDeadlineAt?: Date;
   check?: () => void;
 }
@@ -211,6 +212,11 @@ export interface WorkspaceStore {
   getWorkspaceByIdempotency(principalId: string, idempotencyKey: string): Promise<WorkspaceRow | null>;
   getWorkspace(id: string): Promise<WorkspaceRow | null>;
   listWorkspaces(principalId: string, filter: WorkspaceListFilter): Promise<WorkspaceRow[]>;
+  readWorkspaceActivity(
+    principalId: string | null,
+    from: Date,
+    to: Date,
+  ): Promise<{ template: string; readyAt: Date; terminalAt: Date | null }[]>;
   readAdmissionSnapshot(): Promise<{ counts: ActiveCounts; queued: WorkspaceRow[]; queuedCount: number }>;
   listNonterminal(): Promise<WorkspaceRow[]>;
   countActive(): Promise<ActiveCounts>;

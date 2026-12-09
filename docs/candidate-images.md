@@ -1,6 +1,6 @@
 # Candidate images
 
-PC-105 builds six image roles from one source commit for Linux amd64 and arm64.
+The image workflow builds eight image roles from one source commit for Linux amd64 and arm64.
 The workflow runs each architecture on a native runner. Local amd64 emulation
 helps find defects but does not replace native acceptance.
 
@@ -12,6 +12,8 @@ helps find defects but does not replace native acceptance.
 | browser | `deploy/image/browser.Dockerfile` | Workspace plus authenticated browser viewer |
 | egress | `packages/egress/Dockerfile` | Restricted-network proxy for both drivers |
 | manager | `deploy/image/manager.Dockerfile` | Private account database, finite owner bootstrap and account reconciliation |
+| gateway | `deploy/image/gateway.Dockerfile` | Optional developer sign-in and scoped machine credentials |
+| rivet-worker | `deploy/rivet/workspace-worker.Dockerfile` | AgentOS workspace worker for Rivet Engine |
 
 Real agent images extend the workspace image and install the reviewed agent
 and its application tools. These probe images do not install every agent CLI.
@@ -51,6 +53,7 @@ first start's file syncs took several seconds. The desktop image must stay below
 Native session requests through controllers, real
 filesystem and checkpoint security tests, authenticated desktop and browser
 viewers, and the existing Docker and Kubernetes egress conformance tests.
+The Rivet worker connects to a disposable Engine and completes a managed workspace turn.
 The manager provisions two accounts through its HTTP API, claims finite owner
 keys, proves account isolation, and keeps its inventory across restart.
 Its sampler must record physical private-volume bytes. The server image ships
@@ -125,14 +128,14 @@ gh workflow run images.yml --ref feature/pc-105-scanned-candidate-images
 
 The publication job needs the repository gates and both native image jobs to
 pass. Only that job can write packages. Before its first registry write, it
-checks the complete twelve-image set and the checksums and identities of all
+checks the complete image set for both architectures and the checksums and identities of all
 scan, SBOM, scanner, archive and smoke evidence.
 
 It writes only `candidate-<full-source-commit>-<architecture>` and
 `candidate-<full-source-commit>` tags under `ghcr.io/<owner>/<repo>/<role>`.
 It does not write stable, latest or version tags, update release notes, or
 promote a candidate automatically. The separate `release images` workflow adds
-version and `latest` tags to a released commit's candidates; see the
+version and `latest` tags to the released commit's candidate roles by running from its source tag. See the
 [release checklist](release.md#after-tagging). Tags are discovery handles. Install using
 the immutable `repo@sha256:...` values in the workflow's `published.json`
 artifact. That file retains each architecture digest, its tested source image

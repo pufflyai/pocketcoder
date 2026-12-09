@@ -1,4 +1,5 @@
 import type { Argv } from "yargs";
+import { addAuthCommands } from "./auth";
 import { addBackupCommands } from "./backup";
 import { addCheckpointCommands } from "./checkpoints";
 import { addDatabaseCommands } from "./db";
@@ -19,6 +20,7 @@ import { addWorkspaceCommands } from "./workspaces";
 
 export function addCommands(parser: Argv) {
   const resources = [
+    addAuthCommands,
     addServeCommand,
     addSuperuserCommands,
     addServerCommands,

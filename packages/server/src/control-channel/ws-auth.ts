@@ -10,7 +10,6 @@ import {
   isTerminal,
   managed,
   type ProtocolVersion,
-  parseDurationMs,
   type RestoreMode,
   RUNTIME_CREDENTIAL_MIN_PROTOCOL_VERSION,
   runtimeCredentialPath,
@@ -19,8 +18,8 @@ import {
   SOURCE_CREDENTIAL_MIN_PROTOCOL_VERSION,
   SUPPORTED_PROTOCOL_VERSIONS,
   snapshotServices,
-  TERMINAL_REPLAY_BUFFER_BYTES,
   templateCredentialReferences,
+  terminalExecSpec,
   WAITING_RUNTIME_MIN_PROTOCOL_VERSION,
   waitingExecSpec,
 } from "@pstdio/pocketcoder-contracts";
@@ -217,16 +216,7 @@ export function execSpecOf(row: WorkspaceRow, sourceCredential: string | null, r
     services: snapshotServices(row.templateSnapshot),
     previews: spec.previews,
     display: spec.display,
-    terminal: spec.terminal
-      ? {
-          command: spec.terminal.command,
-          env: materializeSecretEnv(spec.terminal.env),
-          ...(spec.terminal.cwd ? { cwd: spec.terminal.cwd } : {}),
-          max_sessions: spec.terminal.maxSessions,
-          idle_timeout_seconds: Math.ceil(parseDurationMs(spec.terminal.idleTimeout) / 1000),
-          replay_buffer_bytes: TERMINAL_REPLAY_BUFFER_BYTES,
-        }
-      : null,
+    terminal: terminalExecSpec(spec.terminal, materializeSecretEnv),
     timeouts: spec.timeouts,
     security: { writable_memory_paths: spec.security.writableMemoryPaths },
     network:

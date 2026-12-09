@@ -15,7 +15,7 @@ export interface PlacementLauncher {
   resume?(workspace: WorkspaceRow): Promise<void>;
 }
 
-const live = (workspace: WorkspaceRow | null, incarnationId: string) =>
+const live = (workspace: WorkspaceRow | null, incarnationId: string): workspace is WorkspaceRow =>
   Boolean(
     workspace &&
       workspace.state === "ready" &&
@@ -35,7 +35,11 @@ const ended = (workspace: WorkspaceRow | null) =>
 // Installs a bound session's own leases on its workspace and revokes them when it leaves shared compute.
 export interface SessionCredentialOwner {
   // True once the session's workspace confirmed every credential it needs.
-  deliver(identity: ManagedSessionIdentity, workspaceId: string, generation: number): Promise<boolean>;
+  deliver(
+    identity: ManagedSessionIdentity,
+    workspace: Pick<WorkspaceRow, "id" | "templateSnapshot">,
+    generation: number,
+  ): Promise<boolean>;
   revoke(workspaceId: string, sessionId: string): Promise<void>;
 }
 
@@ -56,10 +60,14 @@ export function createSessionRecovery(deps: {
     return principal;
   }
 
-  async function credentialsInstalled(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
+  async function credentialsInstalled(
+    candidate: Candidate,
+    binding: NonNullable<Candidate["binding"]>,
+    workspace: WorkspaceRow,
+  ) {
     if (!deps.credentials) return true;
     try {
-      return await deps.credentials.deliver(candidate.id, binding.workspaceId, binding.generation);
+      return await deps.credentials.deliver(candidate.id, workspace, binding.generation);
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       deps.onError?.(error);
@@ -67,12 +75,16 @@ export function createSessionRecovery(deps: {
     }
   }
 
-  async function refreshCredentials(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
+  async function refreshCredentials(
+    candidate: Candidate,
+    binding: NonNullable<Candidate["binding"]>,
+    workspace: WorkspaceRow,
+  ) {
     // A credentialed session is ready, and its requests dispatch, only while its workspace has
     // confirmed its credentials; losing them sends it back to provisioning until they return.
     if (candidate.session.state === "suspended")
       await recovery.transition(candidate.id, "provisioning", "credentials_pending");
-    if (!(await credentialsInstalled(candidate, binding))) {
+    if (!(await credentialsInstalled(candidate, binding, workspace))) {
       if (candidate.session.state === "ready")
         await recovery.transition(candidate.id, "provisioning", "credentials_pending");
       return;
@@ -119,7 +131,7 @@ export function createSessionRecovery(deps: {
     if (workspace?.state === "paused") {
       return resumeIdle(candidate, workspace);
     }
-    if (live(workspace, binding.incarnationId)) return refreshCredentials(candidate, binding);
+    if (live(workspace, binding.incarnationId)) return refreshCredentials(candidate, binding, workspace);
     if (ended(workspace)) await releaseBinding(candidate, binding, workspace);
   }
 

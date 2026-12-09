@@ -70,17 +70,7 @@ export async function requestLease({ db, tables }: DatabaseContext, input: Works
       assertRequestIdentity(existing, input, owner.templateDigest);
       return existing;
     }
-    if (
-      !(await managedLeaseActive(
-        tx,
-        tables,
-        owner,
-        input.managedAuthority ?? null,
-        input.secretName,
-        input.secretVersionId,
-        input.at,
-      ))
-    )
+    if (!(await managedLeaseActive(tx, tables, owner, input.managedAuthority ?? null)))
       throw new Error("Managed lease authority is unavailable");
     const sourceIdentity = input.managedAuthority
       ? { sourceUrl: null, sourceRevision: null }

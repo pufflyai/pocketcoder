@@ -25,7 +25,7 @@ export async function workerLoss(live: RivetRecoveryFixture) {
   const oldLeases = live.lease.leases();
   await live.addWorker();
   const [first] = live.workers;
-  first?.pause();
+  await first?.pause();
   const offlineAt = Date.now();
 
   const interrupted = await live.settled(a, held.requestId, "interrupted turn");
@@ -49,7 +49,7 @@ export async function workerLoss(live: RivetRecoveryFixture) {
   // The first worker comes back with the old actor, its draft and its open turn.
   const history = async () => JSON.stringify((await live.api.sessions.snapshot(a)).records);
   const recorded = await history();
-  first?.resume();
+  await first?.resume();
   await waitFor(async () => !(await live.actors()).some((id) => before.includes(id)), 120_000, "old actor gone");
   await Bun.sleep(15_000);
   assert.equal(await history(), recorded, "the stale worker changed nothing in A's history");

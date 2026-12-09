@@ -71,6 +71,7 @@ import { composeWarmPool, composeWorkspaceRuntime, workspaceSecretFactory } from
 import { registerLifetimeRoute } from "./workspaces/lifetime-route";
 import { workspaceProvider } from "./workspaces/provider-operations";
 import { WorkspaceService } from "./workspaces/service";
+import { registerWorkspaceActivityRoute } from "./workspaces/workspace-activity";
 import { registerWorkspaceRoutes } from "./workspaces/workspaces-routes";
 
 export interface BuildDeps extends ManagedSessionDeps {
@@ -317,6 +318,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   registerExecutionRoutes({ app, store, service, executionDispatcher });
   registerExportRoutes(app, store, service);
   registerLifetimeRoute(app, store, service);
+  registerWorkspaceActivityRoute(app, store);
   registerWorkspaceRoutes({ app, store, service });
   attach.register(app);
   previews.register(app);

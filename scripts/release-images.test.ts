@@ -5,7 +5,16 @@ const registry = "ghcr.io/pufflyai/pocketcoder";
 
 test("a release tag gives every role its version tag and latest", () => {
   const plan = releaseImageTags(registry, "v0.9.0", { latest: true });
-  expect(plan.map((entry) => entry.role)).toEqual(["server", "workspace", "desktop", "browser", "egress", "manager"]);
+  expect(plan.map((entry) => entry.role)).toEqual([
+    "server",
+    "workspace",
+    "desktop",
+    "browser",
+    "egress",
+    "manager",
+    "gateway",
+    "rivet-worker",
+  ]);
   expect(plan[0]).toEqual({
     role: "server",
     tags: [`${registry}/server:0.9.0`, `${registry}/server:latest`],
