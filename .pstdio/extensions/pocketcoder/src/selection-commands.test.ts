@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
+import { legacyInstanceTemplate } from "./instance-template.fixture.test";
 import { createInstances } from "./instances";
 import { createSelectionCommands } from "./selection-commands";
 
@@ -39,7 +40,7 @@ test("removing published templates retires those versions and hides them from th
   const root = await mkdtemp(join(tmpdir(), "pocketcoder-retire-templates-"));
   const instances = createInstances(root);
   const commands = createSelectionCommands(() => instances);
-  const manifest = await Bun.file(join(repo, "examples/workloads/finite-process.json")).json();
+  const manifest = await legacyInstanceTemplate();
   const named = (name: string) => ({
     ...manifest,
     metadata: { ...manifest.metadata, name },
