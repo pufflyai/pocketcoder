@@ -5,10 +5,11 @@ import { fixtureTemplateEcho } from "@pstdio/pocketcoder-testkit";
 import { authed, SERVER_TEST_PEPPER, type TestServer } from "../testing/test-server.test";
 
 // A ready workspace whose source was checked out into /srv/app, as on an E2B dev machine.
-export async function readyWorkspace(server: TestServer, principalId: string, source = true) {
+export async function readyWorkspace(server: TestServer, principalId: string, source = true, idle = "20m") {
   const template = await server.store.getTemplate("fixture-echo");
   if (!template) throw new Error("missing fixture template");
   const snapshot = snapshotOf(fixtureTemplateEcho());
+  snapshot.spec.timeouts.idle = idle;
   snapshot.spec.persistence = {
     ...snapshot.spec.persistence,
     mounts: [{ name: "worktree", target: "/srv/app", maxBytes: 1024, maxFiles: 10 }],

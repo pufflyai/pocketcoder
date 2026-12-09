@@ -153,6 +153,21 @@ issuance or grants; the existing lease owner implements that later gate.
 from, each with the setup issuer that leases its credential. See
 [private source setup](private-source.md#versioned-v1-templates).
 
+`containerEngine` is optional. A `finite-process` template with unrestricted
+networking can ask for its own Docker engine, for CI jobs whose tests start
+containers:
+
+```json
+"containerEngine": { "memory": "4Gi" }
+```
+
+`memory` is the engine's limit, beside `resources.memory`. The engine shares
+the VM disk with the job; the deployment sets its size. The image must declare the
+`docker-client` runtime capability: it ships the Docker CLI and Compose plugin.
+Only the E2B driver runs the engine; Docker and Kubernetes refuse the launch. See
+[a container engine for CI jobs](e2b-rivet.md#a-container-engine-for-ci-jobs)
+and [the security boundary](security.md#container-engines-for-ci-jobs).
+
 ## Choose a runtime: Rivet or E2B
 
 Set the v1 template's top-level `kind` to `agent` for Rivet or `workload`
@@ -169,8 +184,35 @@ and restricted networking without private addresses. Workload templates can
 use a service or finite-process profile. Validation names any fields that the
 selected runtime cannot use.
 
+Before enabling both runtimes on an existing controller, publish a new version
+of each inline template with `kind: Template`. Use `agent` or `workload` for the
+new version and update each managed profile to pin it. Historical versions
+remain readable. A session with an unsupported template reports
+`template_unavailable` and releases its placement reservation.
+
 The catalog's `provider` field identifies the runtime and its unsupported
 operations. See [unsupported operations](api.md#unsupported-operations).
+
+## Use an E2B workspace as a development machine
+
+Configure E2B on the controller and publish a v1 template with `kind: workload`
+and a `service` profile. For a machine with a terminal or display, set
+`spec.lifecycle.timeouts.idle` to the time it can sit unused. A Rivet
+session can use a checkout through an attach lease. Keeping the lease open does
+not keep the machine running. Terminal input, display controls and running
+attached tools count as activity.
+
+Use `spec.terminal` to declare the shell command, working directory and session
+limit. Use `spec.display` to declare the desktop or browser viewer. The image
+provides the shell and the display server. For a desktop, start the image's
+desktop harness as a service process and keep its VNC listener on loopback.
+Open a terminal with `pocketcoder workspaces terminal --id <workspace>` and a
+viewer with `pocketcoder workspaces display --id <workspace> --open`.
+
+Run `bun run example:e2e:e2b-development --image <published-desktop-image@sha256:...>
+--runtime-digest <sha256:...>` with the E2B host settings to check the terminal,
+the desktop and VM teardown. Read the runtime digest from
+`/opt/pocketcoder/workload.json` in the desktop image.
 
 ## Add a CLI to a Rivet workspace
 

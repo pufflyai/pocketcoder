@@ -141,10 +141,47 @@ test("agent templates report fields Rivet cannot use", () => {
   const result = WorkloadTemplateSchema.safeParse({
     ...template,
     kind: "agent",
-    spec: { ...template.spec, previews: { web: { port: 3000 } } },
+    spec: {
+      ...template.spec,
+      previews: { web: { port: 3000 } },
+      terminal: { command: ["sh"], cwd: "/workspace", maxSessions: 1, idleTimeout: "40s" },
+      display: { mode: "desktop" },
+    },
   });
   expect(result.success).toBe(false);
   expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(
-    expect.arrayContaining(["spec.profile", "spec.previews"]),
+    expect.arrayContaining(["spec.profile", "spec.previews", "spec.terminal", "spec.display"]),
   );
+});
+
+test("development workloads retain terminal and display settings when the supervisor registers", () => {
+  const template = workloadFixture();
+  const parsed = parseWorkloadTemplate({
+    ...template,
+    kind: "workload",
+    spec: {
+      ...template.spec,
+      profile: "service",
+      adapters: {},
+      operations: {},
+      services: { web: { baseUrl: "http://127.0.0.1:8080", routes: [{ method: "GET", path: "/" }] } },
+      terminal: { command: ["sh"], cwd: "/workspace", maxSessions: 1, idleTimeout: "40s" },
+      display: { mode: "desktop" },
+    },
+  });
+  const runtime = runtimeTemplateDefinition(parsed.manifest);
+  expect(runtime.policy.terminal?.maxSessions).toBe(1);
+  expect(runtime.policy.display).toEqual({ mode: "desktop" });
+  const exec = waitingExecSpec(workloadSnapshotOf(parsed), "incarnation", "create");
+  expect(exec.terminal).toMatchObject({
+    command: ["sh"],
+    cwd: "/workspace",
+    max_sessions: 1,
+    idle_timeout_seconds: 40,
+  });
+  expect(exec.display).toEqual({ mode: "desktop" });
+  const terminal = parsed.manifest.spec.terminal;
+  if (!terminal) throw new Error("Missing terminal settings");
+  terminal.env = { API_TOKEN: "literal" };
+  expect(() => parseWorkloadTemplate(parsed.manifest)).toThrow("runtime credentials require a credentialSlot");
 });

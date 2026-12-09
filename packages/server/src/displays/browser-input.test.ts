@@ -3,10 +3,14 @@ import { BrowserInput } from "./browser-input";
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 test("browser input allows bounded typed actions and rejects raw CDP and view-only input", () => {
-  const input = new BrowserInput(true);
+  let inputs = 0;
+  const onInput = () => {
+    inputs++;
+  };
+  const input = new BrowserInput(true, onInput);
   const action = { action: "click", x: 100, y: 200 };
   expect(JSON.parse(new TextDecoder().decode(input.receive(bytes(action))[0]))).toEqual(action);
-  expect(() => new BrowserInput(false).receive(bytes(action))).toThrow();
+  expect(() => new BrowserInput(false, onInput).receive(bytes(action))).toThrow();
   for (const forged of [
     { method: "Runtime.evaluate", params: { expression: "1" } },
     { action: "Runtime.evaluate" },
@@ -18,4 +22,5 @@ test("browser input allows bounded typed actions and rejects raw CDP and view-on
   ])
     expect(() => input.receive(bytes(forged))).toThrow();
   expect(() => input.receive(new Uint8Array(4097))).toThrow();
+  expect(inputs).toBe(1);
 });

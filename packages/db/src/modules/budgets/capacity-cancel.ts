@@ -11,6 +11,7 @@ export function cancelManagedPlacement(
   id: ManagedSessionIdentity,
   workspaceId: string,
   at: Date,
+  state: "suspended" | "failed" = "suspended",
 ) {
   const { db, tables } = context;
   return db.transaction(async (tx) => {
@@ -65,9 +66,13 @@ export function cancelManagedPlacement(
       .where(eq(tables.managedCapacity.workspaceId, workspaceId));
     await tx
       .update(tables.managedSessions)
-      .set({ placement: null, lastGeneration: Math.max(session.lastGeneration, intent.generation) })
+      .set({
+        placement: null,
+        lastGeneration: Math.max(session.lastGeneration, intent.generation),
+        ...(state === "failed" ? { resumeRequestedAt: null } : {}),
+      })
       .where(writer.where(id));
-    if (!session.close) await writer.update(tx, id, session.session.revision, "suspended", "template_unavailable");
+    if (!session.close) await writer.update(tx, id, session.session.revision, state, "template_unavailable");
     return true;
   });
 }

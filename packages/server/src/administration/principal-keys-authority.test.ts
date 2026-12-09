@@ -69,31 +69,35 @@ test("owner recovery issuance rejects nonexistent managed targets", async () => 
   expect(await app.store.listMachineKeys(app.owner.id, { limit: 10, requestId: "unknown-target" })).toEqual([]);
 });
 
-test("a delegated recovery key cannot issue credentials for a stronger administrative target", async () => {
-  const app = await ownerServer();
-  const recovery = issueMachineKey(SERVER_TEST_PEPPER);
-  await app.store.insertMachineKey({
-    id: recovery.id,
-    principalId: app.owner.id,
-    secretDigest: recovery.secretDigest,
-    scopes: ["keys:read", "keys:write", "workspaces:recover"],
-    templateNames: ["fixture-echo"],
-    managedPrincipalIds: [app.owner.id],
-    createdAt: new Date(),
-    expiresAt: app.expiresAt,
-    revokedAt: null,
-    lastUsedAt: null,
-  });
-  const response = await app.app.request(
-    `/v1/principals/${app.owner.id}/keys`,
-    authed(recovery.token, {
-      method: "POST",
-      body: JSON.stringify(keyRequest(app, "stronger-owner")),
-    }),
-  );
-  expect(response.status).toBe(403);
-  expect(await app.store.listMachineKeys(app.owner.id, { limit: 10, requestId: "stronger-owner" })).toEqual([]);
-});
+test.each(["admin", "workspaces:activity:all"])(
+  "a delegated recovery key cannot issue credentials for a target with %s",
+  async (scope) => {
+    const app = await ownerServer();
+    const principal = await app.store.createPrincipal("other-admin", [scope, "workspaces:read"], ["fixture-echo"]);
+    const recovery = issueMachineKey(SERVER_TEST_PEPPER);
+    await app.store.insertMachineKey({
+      id: recovery.id,
+      principalId: app.owner.id,
+      secretDigest: recovery.secretDigest,
+      scopes: ["keys:read", "keys:write", "workspaces:recover"],
+      templateNames: ["fixture-echo"],
+      managedPrincipalIds: [principal.id],
+      createdAt: new Date(),
+      expiresAt: app.expiresAt,
+      revokedAt: null,
+      lastUsedAt: null,
+    });
+    const response = await app.app.request(
+      `/v1/principals/${principal.id}/keys`,
+      authed(recovery.token, {
+        method: "POST",
+        body: JSON.stringify(keyRequest(app, "stronger-owner")),
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(await app.store.listMachineKeys(principal.id, { limit: 10, requestId: "stronger-owner" })).toEqual([]);
+  },
+);
 
 async function restrictedKey(
   app: Awaited<ReturnType<typeof ownerServer>>,

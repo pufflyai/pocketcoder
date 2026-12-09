@@ -30,11 +30,14 @@ export function workspaceProvider(driver: Driver) {
     validate(template: Template) {
       const hosted = ["rivet", "e2b", "hosted"].includes(driver.kind);
       if (hosted && !template.manifest)
-        throw new ApiError("validation.invalid", "apiVersion must be pocketcoder.dev/v1 for hosted templates.");
+        throw new ApiError(
+          "template.provider_unsupported",
+          "apiVersion must be pocketcoder.dev/v1 for hosted templates.",
+        );
       const required = templateProviderKind(template);
       if (driver.forTemplate && !required)
         throw new ApiError(
-          "validation.invalid",
+          "template.provider_unsupported",
           "kind must be agent or workload on a controller serving both runtimes.",
         );
       const realDriver = hosted || driver.kind === "docker" || driver.kind === "kubernetes";

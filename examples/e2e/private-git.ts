@@ -31,15 +31,6 @@ export async function startPrivateGit(directory: string, accepts: Accepts) {
   };
 }
 
-// Serves an existing bare repository the same way, such as one fetched from a Git bundle.
-export async function serveBundle(directory: string, bundle: string, accepts: Accepts) {
-  const bare = join(directory, "repo.git");
-  await mkdir(directory, { recursive: true });
-  await command(["git", "init", "-q", "--bare", bare], { quiet: true });
-  await command(["git", "-C", bare, "fetch", "-q", bundle, "+refs/*:refs/*"], { quiet: true });
-  return serveGit(bare, accepts);
-}
-
 type Accepts = (authorization: string | null) => boolean;
 
 async function serveGit(bare: string, accepts: Accepts) {

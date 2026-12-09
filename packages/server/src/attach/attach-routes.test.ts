@@ -4,7 +4,7 @@ import { digestSecret } from "@pstdio/pocketcoder-auth";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
 import { createMaintenance } from "../maintenance/maintenance";
 import { authed, createTestServer, SERVER_TEST_PEPPER, type TestServer } from "../testing/test-server.test";
-import { otherTenant, readyWorkspace } from "./attach-fixture.test";
+import { issueLease, otherTenant, readyWorkspace } from "./attach-fixture.test";
 
 const createStore = createTestStoreFactory();
 
@@ -147,4 +147,47 @@ test("an expired lease ends, and the holder can release a lease itself", async (
   };
   expect((await holder(lease.token, session, { op: "release" })).status).toBe(200);
   expect(await codeOf(await holder(lease.token, session, { op: "describe" }))).toBe("target.lease_ended");
+});
+
+test("a running attached command refreshes activity and an open lease alone leaves it unchanged", async () => {
+  const server = await createTestServer(await createStore());
+  const owner = await server.store.getMachineKeyWithPrincipal(server.keyId);
+  if (!owner) throw new Error("missing owner");
+  const id = await readyWorkspace(server, owner.principal.id, true, "40ms");
+  await server.store.updateWorkspace(id, { providerKind: "e2b", providerRef: { kind: "e2b", id } }, new Date());
+  const ready = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  Object.assign(server.driver, {
+    workspaceTools: async () => ({
+      async exec() {
+        ready.resolve();
+        await finish.promise;
+        return { exitCode: 0, timedOut: false, stdout: "built", stderr: "" };
+      },
+    }),
+  });
+  const session = randomUUID();
+  const { token } = await issueLease(server, id, session);
+  const { holder } = client(server);
+  const activity = async () => (await server.store.getWorkspace(id))?.lastActivityAt?.getTime() ?? 0;
+  const running = holder(token, session, { op: "exec", command: "build", cwd: "/srv/app" });
+  try {
+    await ready.promise;
+    const started = await activity();
+    const limit = Date.now() + 500;
+    while ((await activity()) <= started && Date.now() < limit) await Bun.sleep(10);
+    expect(await activity()).toBeGreaterThan(started);
+  } finally {
+    finish.resolve();
+    const response = await running;
+    expect(await response.json()).toMatchObject({ exitCode: 0, stdout: "built" });
+  }
+  const completed = await activity();
+  expect((await holder(token, session, { op: "describe" })).status).toBe(200);
+  await Bun.sleep(60);
+  expect(await activity()).toBe(completed);
+  await server.scheduler.sweep();
+  await server.scheduler.drain();
+  expect(await server.store.getWorkspace(id)).toMatchObject({ state: "expired", reasonCode: "idle_expired" });
+  expect(await codeOf(await holder(token, session, { op: "describe" }))).toBe("target.gone");
 });

@@ -1,12 +1,12 @@
 {
   "apiVersion": "pocketcoder.dev/v1",
-  "kind": "Template",
+  "kind": "workload",
   "metadata": {
     "name": "rivet-pi",
     "description": "Pi through Rivet Sandbox Agent"
   },
   "spec": {
-    "version": "1.0.0",
+    "version": "1.0.1",
     "image": "example.invalid/pocketcoder-rivet@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "runtime": {
       "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

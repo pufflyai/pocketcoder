@@ -31,6 +31,7 @@ import { createTemplates } from "./modules/templates/repository";
 import { createTemplateUsage } from "./modules/templates/usage";
 import { createTerminals } from "./modules/terminals/repository";
 import { createWarmPools } from "./modules/warm-pools/repository";
+import { createWorkspaceActivity } from "./modules/workspaces/activity";
 import { createAdmission } from "./modules/workspaces/admission";
 import { createAdmissionSnapshot } from "./modules/workspaces/admission-snapshot";
 import { createExecutionDispatch } from "./modules/workspaces/execution-dispatch";
@@ -148,6 +149,7 @@ export class DatabaseStore implements Store {
     this.getWorkspaceByIdempotency = workspaces.getWorkspaceByIdempotency;
     this.getWorkspace = workspaces.getWorkspace;
     this.listWorkspaces = workspaces.listWorkspaces;
+    this.readWorkspaceActivity = createWorkspaceActivity(context);
     const admission = createAdmission(context);
     this.readAdmissionSnapshot = createAdmissionSnapshot(context);
     this.listNonterminal = admission.listNonterminal;
@@ -283,6 +285,7 @@ export class DatabaseStore implements Store {
   readonly getWorkspaceByIdempotency: Store["getWorkspaceByIdempotency"];
   readonly getWorkspace: Store["getWorkspace"];
   readonly listWorkspaces: Store["listWorkspaces"];
+  readonly readWorkspaceActivity: Store["readWorkspaceActivity"];
   readonly readAdmissionSnapshot: Store["readAdmissionSnapshot"];
   readonly listNonterminal: Store["listNonterminal"];
   readonly countActive: Store["countActive"];

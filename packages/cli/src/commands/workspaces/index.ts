@@ -1,5 +1,6 @@
 import type { Argv } from "yargs";
 import { addResource } from "../command";
+import { addActivityCommand } from "./activity";
 import { addAttachCommand } from "./attach";
 import { addAttachLeaseCommands } from "./attach-leases";
 import { addCancelCommand } from "./cancel";
@@ -25,6 +26,7 @@ import { addTerminalSessionsCommand } from "./terminal-sessions";
 export function addWorkspaceCommands(parser: Argv) {
   const actions = [
     addListCommand,
+    addActivityCommand,
     addCreateCommand,
     addGetCommand,
     addPreviewCommand,

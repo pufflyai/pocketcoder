@@ -7,6 +7,7 @@ export const SCOPES = [
   "secrets:write",
   "workspaces:create",
   "workspaces:read",
+  "workspaces:activity:all",
   "workspaces:cancel",
   "workspaces:purge",
   "workspaces:recover",

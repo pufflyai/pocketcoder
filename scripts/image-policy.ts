@@ -1,4 +1,13 @@
-export const imageRoles = ["server", "workspace", "desktop", "browser", "egress", "manager"] as const;
+export const imageRoles = [
+  "server",
+  "workspace",
+  "desktop",
+  "browser",
+  "egress",
+  "manager",
+  "gateway",
+  "rivet-worker",
+] as const;
 export const imageArchitectures = ["amd64", "arm64"] as const;
 
 type Scan = {

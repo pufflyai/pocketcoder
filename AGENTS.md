@@ -4,6 +4,7 @@
 - Use **bun**, never `npm`, `yarn`, or `pnpm`.
 - Your work is not done until all tests are passing.
 - **No long-lived credentials where a workspace can read them** — anything a workspace can read must be workspace-scoped and expire with it, in product code, examples, and docs alike. See `docs/security.md`.
+- **Product direction** lives in the [requirement book](documentation/requirement-book/README.md). Read RB1 before product decisions; tickets name the rules they serve.
 
 # Language
 

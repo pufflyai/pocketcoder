@@ -151,8 +151,12 @@ export class SchedulerSweep {
   }
 
   private async sweepIdle(row: WorkspaceRow, now: Date) {
+    const { terminal, display } = row.templateSnapshot.spec;
+    const e2bDevelopment =
+      row.providerKind === "e2b" && row.runtimeRegistration?.profile === "service" && (terminal || display);
+    const usesIdleTimeout = !row.runtimeRegistration || e2bDevelopment;
     const idle =
-      !row.runtimeRegistration &&
+      usesIdleTimeout &&
       row.state === "ready" &&
       row.lastActivityAt !== null &&
       now.getTime() - row.lastActivityAt.getTime() > this.context.timeoutMs(row, "idle");

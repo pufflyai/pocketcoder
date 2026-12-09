@@ -44,6 +44,15 @@ function validateProfile(spec: Spec, issue: Issue) {
   }
 }
 
+// The engine can make the job root in its VM, where the in-VM egress companion would no longer hold.
+function validateContainerEngine(spec: Spec, issue: Issue) {
+  if (!spec.containerEngine) return;
+  if (spec.profile !== "finite-process")
+    issue(["containerEngine"], "a container engine requires the finite-process profile");
+  if (spec.network.mode !== "unrestricted")
+    issue(["containerEngine"], "a container engine requires unrestricted networking");
+}
+
 function validateSecurity(spec: Spec, issue: Issue) {
   if (!spec.security.readOnlyRoot || !spec.security.dropCapabilities.includes("ALL")) {
     issue(["security"], "workload profiles require a read-only root and all capabilities dropped");
@@ -72,6 +81,7 @@ function validateProcessEnvironment(spec: Spec, issue: Issue) {
     ...(spec.lifecycle?.checkpointHook
       ? [{ path: ["lifecycle", "checkpointHook"], process: spec.lifecycle.checkpointHook }]
       : []),
+    ...(spec.terminal ? [{ path: ["terminal"], process: spec.terminal }] : []),
     ...Object.entries(spec.adapters).map(([name, adapter]) => ({ path: ["adapters", name], process: adapter })),
     ...Object.entries(spec.services).flatMap(([name, service]) =>
       service.process ? [{ path: ["services", name, "process"], process: service.process }] : [],
@@ -215,6 +225,8 @@ function validateAgentFields(spec: Spec, issue: Issue) {
   if (spec.profile !== "service") issue(["profile"], "agent templates require a service profile");
   if (Object.keys(spec.services).length !== 1) issue(["services"], "agent templates require one session service");
   if (Object.keys(spec.previews).length) issue(["previews"], "previews are only available on workloads");
+  if (spec.terminal) issue(["terminal"], "terminals are only available on workloads");
+  if (spec.display) issue(["display"], "displays are only available on workloads");
   if (spec.source) issue(["source"], "source checkouts are only available on workloads");
   if (spec.resources.ephemeralStorage) issue(["resources", "ephemeralStorage"], "agent storage is managed by Rivet");
   if (spec.network.mode === "restricted" && spec.network.allow.some((rule) => rule.allowPrivate))
@@ -245,6 +257,7 @@ export function validateWorkloadTemplate(manifest: WorkloadTemplate, ctx: z.Refi
     issue(["lifecycle", "timeouts"], "Lifecycle timeouts exceed the workload limits.");
   validateTemplateKind(manifest, issue);
   validateProfile(spec, issue);
+  validateContainerEngine(spec, issue);
   validateSecurity(spec, issue);
   validateAdapters(spec, issue);
   validateProcessEnvironment(spec, issue);

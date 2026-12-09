@@ -11,6 +11,7 @@ import {
   RuntimeTemplatePolicySchema,
   SecuritySchema,
   ServiceSchema,
+  TerminalSchema,
   TimeoutsSchema,
 } from "./template-alpha-schema";
 import {
@@ -22,6 +23,7 @@ import {
   WorkloadProfileSchema,
   WorkloadRuntimePinSchema,
 } from "./workload-capabilities";
+import { WorkloadContainerEngineSchema } from "./workload-container-engine";
 import { WorkloadInputSchema } from "./workload-input-schema";
 import { WorkloadPackageSchema } from "./workload-packages";
 import { WorkloadSourceSchema } from "./workload-source";
@@ -65,10 +67,13 @@ export const WorkloadTemplateBaseSchema = z.strictObject({
       ServiceSchema.extend({ process: HarnessSchema.strict().optional(), autostart: z.boolean().optional() }).strict(),
     ),
     previews: PreviewsSchema,
+    terminal: TerminalSchema.strict().optional(),
+    display: RuntimeTemplatePolicySchema.shape.display,
     credentialSlots: z.record(WorkloadNameSchema, CredentialSlotSchema),
     // Optional, so templates without packages keep their digest.
     packages: z.record(WorkloadNameSchema, WorkloadPackageSchema).optional(),
     source: WorkloadSourceSchema.optional(),
+    containerEngine: WorkloadContainerEngineSchema.optional(),
     resources: ResourcesSchema.strict(),
     network: NetworkPolicySchema,
     security: SecuritySchema.strict(),

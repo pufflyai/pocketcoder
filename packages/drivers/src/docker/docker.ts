@@ -14,6 +14,7 @@ import type {
 import { type EgressDriverOptions, egressConfig, workspaceInput } from "../egress/egress";
 import type { ProjectionScope } from "../filesystem/input-projection";
 import type { RegistryResolver } from "../registry/registry";
+import { refuseContainerEngine } from "../workloads/container-engine";
 import { appendSecurityOptions, appendWorkspaceMounts } from "./docker-args";
 import { resolveDockerImage, runDocker } from "./docker-command";
 import { createDockerEgress } from "./docker-egress";
@@ -88,6 +89,7 @@ export class DockerDriver implements WorkspaceDriver {
   }
 
   async create(launch: WorkspaceLaunch): Promise<ProviderRef> {
+    refuseContainerEngine(launch, "Docker");
     const projection = await this.inputs?.prepare(launch);
     try {
       return await this.createWorkspace(launch, projection);

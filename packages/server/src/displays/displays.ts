@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { ApiError, DisplayOpenRequestSchema } from "@pstdio/pocketcoder-contracts";
-import type { Store } from "@pstdio/pocketcoder-runtime-core";
+import type { Store, WorkspaceRow } from "@pstdio/pocketcoder-runtime-core";
 import type { Context } from "hono";
 import type { Hub } from "../control-channel/hub";
 import { type AppEnv, requireScope } from "../http/middleware";
@@ -9,6 +9,7 @@ import { type PreviewSession, PreviewSessions } from "../previews/sessions";
 import { viewExchange } from "../previews/view-exchange";
 import type { ViewPolicy } from "../previews/view-policy";
 import { previewWebSocket } from "../previews/websocket";
+import { workspaceActivity } from "../workspaces/idle-activity";
 import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import type { WorkspaceService } from "../workspaces/service";
 import { DisplayAdmission } from "./admission";
@@ -37,7 +38,7 @@ export function composeDisplays(deps: {
 }) {
   const sessions = new PreviewSessions(deps.store, deps.service);
   const admission = new DisplayAdmission(deps.views);
-  function connect(c: Context<AppEnv>, session: PreviewSession, browserMode: boolean) {
+  function connect(c: Context<AppEnv>, session: PreviewSession, workspace: WorkspaceRow, browserMode: boolean) {
     const url = deps.policy.requestUrl(c);
     if (!isDisplaySocket(url.pathname, c.req.header("upgrade"))) return c.notFound();
     if (c.req.header("origin") !== url.origin)
@@ -46,7 +47,16 @@ export function composeDisplays(deps: {
     if (!connection?.registered || connection.protocolVersion < 10)
       throw new ApiError("workspace.disconnected", "Display supervisor is unavailable.");
     const release = admission.reserve(session.workspaceId, session.control === true);
-    const input = browserMode ? new BrowserInput(session.control === true) : new RfbInput(session.control === true);
+    const activity = workspaceActivity(deps.store, workspace);
+    let nextRecordAt = 0;
+    function onInput() {
+      if (workspace.providerKind !== "e2b" || Date.now() < nextRecordAt) return;
+      nextRecordAt = Date.now() + activity.intervalMs;
+      void activity.record().catch(() => {});
+    }
+    const input = browserMode
+      ? new BrowserInput(session.control === true, onInput)
+      : new RfbInput(session.control === true, onInput);
     return previewWebSocket(c, session, sessions, connection, deps.hub, release, (bytes) => input.receive(bytes));
   }
   const browser: import("hono").MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -70,7 +80,7 @@ export function composeDisplays(deps: {
       return c.html(browserMode ? browserPage(session.control === true) : desktopPage(session.control === true));
     const asset = assets.get(url.pathname);
     if (asset) return c.body(asset.body, 200, { "content-type": asset.type });
-    return connect(c, session, browserMode);
+    return connect(c, session, workspace, browserMode);
   };
   function register(app: OpenAPIHono<AppEnv>) {
     app.post("/v1/workspaces/:id/display", requireScope("display:view"), async (c) => {

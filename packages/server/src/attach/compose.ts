@@ -37,7 +37,7 @@ export function composeAttach(
     // Authenticated by an attach lease, not a machine key, so registered before machine authentication.
     registerHolder(app: OpenAPIHono<AppEnv>) {
       if (deps.maintenance) app.use("/v1/attach", maintenanceGate(deps.maintenance));
-      registerAttachRoute(app, leases, deps.driver);
+      registerAttachRoute(app, leases, deps.driver, deps.store);
     },
     register(app: OpenAPIHono<AppEnv>) {
       registerAttachLeaseRoutes(app, leases, service);

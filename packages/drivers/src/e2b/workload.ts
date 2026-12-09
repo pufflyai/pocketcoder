@@ -6,6 +6,7 @@ import { createDockerEgress } from "../docker/docker-egress";
 import { type EgressDriverOptions, egressConfig, workspaceInput } from "../egress/egress";
 import { overlaps } from "../filesystem/projection-paths";
 import type { SandboxCommand } from "./command";
+import { dockerMemory, engineWorkloadArgs, startEngine } from "./engine";
 import { inputMount, VM_DATA, VM_INPUT } from "./inputs";
 import { vmMounts, vmOutput } from "./outputs";
 
@@ -54,6 +55,7 @@ export async function launchWorkload(
 ) {
   const { workspace, input } = launch;
   const spec = workspace.templateSnapshot.spec;
+  const engine = workspace.templateSnapshot.manifest?.spec.containerEngine;
   const restricted = spec.network.mode === "restricted";
   const inputFile = `${VM_DATA}/launch.json`;
   const egressFile = `${VM_DATA}/egress.json`;
@@ -65,6 +67,9 @@ export async function launchWorkload(
   for (const { name, source } of launch.mounts)
     if (source.kind === "host-path")
       await run(["install", "-d", "-m", "0700", "-o", String(uid), "-g", String(gid), vmOutput(name)]);
+
+  const mounts = vmMounts(launch.mounts);
+  if (engine) await startEngine(run, engine, mounts, gid);
 
   // The VM template already holds the digest-pinned images, so launches never pull.
   if (restricted) {
@@ -99,14 +104,15 @@ export async function launchWorkload(
     "--cpus",
     spec.resources.cpu.endsWith("m") ? String(Number(spec.resources.cpu.slice(0, -1)) / 1000) : spec.resources.cpu,
     "--memory",
-    spec.resources.memory.replace("Mi", "m").replace("Gi", "g"),
+    dockerMemory(spec.resources.memory),
     "--mount",
     `type=bind,src=${inputFile},dst=/run/pocketcoder/input,readonly`,
     "--mount",
     inputMount(),
   ];
   if (restricted) args.push("--network", `container:${EGRESS}`);
-  appendWorkspaceMounts(args, { ...launch, mounts: vmMounts(launch.mounts) });
+  if (engine) args.push(...engineWorkloadArgs());
+  appendWorkspaceMounts(args, { ...launch, mounts });
   appendSecurityOptions(args, spec);
   for (const [key, value] of Object.entries(spec.env)) args.push("--env", `${key}=${value}`);
   return run(["docker", ...args, spec.image, ...spec.command]);

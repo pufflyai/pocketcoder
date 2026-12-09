@@ -37,6 +37,8 @@ export function workloadLifecycle(manifest: WorkloadTemplate) {
     },
     network: spec.network,
     previews: spec.previews,
+    terminal: spec.terminal,
+    display: spec.display,
     services: Object.fromEntries(
       Object.entries(spec.services).map(([name, service]) => [name, ServiceSchema.parse(service)]),
     ),

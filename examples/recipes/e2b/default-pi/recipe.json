@@ -2,13 +2,13 @@
   "provider": "e2b",
   "manifest": {
     "apiVersion": "pocketcoder.dev/v1",
-    "kind": "Template",
+    "kind": "workload",
     "metadata": {
       "name": "recipe-pi",
       "description": "Default Pi workspace on E2B"
     },
     "spec": {
-      "version": "1.0.0",
+      "version": "1.0.1",
       "image": "registry.example/pocketcoder-pi@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "runtime": {
         "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

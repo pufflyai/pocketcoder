@@ -207,6 +207,34 @@ An uncertain mint cannot be declared expired without an acknowledged expiry.
 See the [private-source recipe](private-source.md) for the issuer contract and
 real Docker/Kubernetes validation. Runtime issuer types remain disabled.
 
+## Container engines for CI jobs
+
+A CI job's template can ask for its own Docker engine (`containerEngine`, see
+[templates](templates.md)). Only the E2B driver gives one, and the boundary is
+the job's own Firecracker VM:
+
+- The engine is a privileged Docker-in-Docker container on the VM's own Docker.
+  A job that uses it can become root **in its VM**. Treat the whole VM as the
+  job's trust zone.
+- No host, worker, orchestrator or controller Docker socket is ever used. The
+  engine, its containers, networks, volumes and images live in the VM and end
+  with it. Two jobs never share an engine.
+- E2B's network rules run on the worker, outside the VM, so root in the VM does
+  not lift them: private addresses stay blocked except the controller's agent
+  listener. The in-VM egress companion would not hold against root, so a
+  `restricted` template cannot ask for an engine.
+- What the VM holds is already the job's: its launch input, its checkout and its
+  outputs. The source setup lease is revoked before the job starts. The E2B team
+  key, controller keys and issuer tokens never enter the VM.
+- Root in the VM can write anything into the job's output folders. The
+  controller already treats outputs as untrusted: it copies only regular files
+  and folders within the export limits and never follows a link.
+- The job's result is only as trustworthy as the job, as before: a job that can
+  run code can also report any exit code.
+
+Docker and Kubernetes refuse such a launch, because there the engine's
+privilege would reach a shared host or node.
+
 ## Handling secrets a template needs
 
 Classify by when the secret's authority is exercised, and by whom:
