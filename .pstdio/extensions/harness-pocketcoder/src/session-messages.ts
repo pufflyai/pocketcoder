@@ -12,11 +12,14 @@ export function sessionMessages(
       role: message.role,
       index,
       createdAt: Date.parse(message.occurred_at),
-      parts: (message.parts ?? [{ type: "text", text: message.content }]).map((value) => part(value, urls)),
-    }));
+      parts: (message.parts ?? [{ type: "text", text: message.content }])
+        .map((value) => part(value, urls))
+        .filter((value) => value !== undefined),
+    }))
+    .filter((message) => message.parts.length > 0);
 }
 
-function part(value: ConversationPart, urls: Record<string, string>): SessionMessagePart {
+function part(value: ConversationPart, urls: Record<string, string>): SessionMessagePart | undefined {
   if (value.type === "tool")
     return {
       type: "tool",
@@ -39,7 +42,7 @@ function part(value: ConversationPart, urls: Record<string, string>): SessionMes
       };
     return { type: "text", text: `File: ${value.name} (${value.size_bytes} bytes)` };
   }
-  return value;
+  if (value.type === "text") return value;
 }
 
 export async function readSessionMessages(

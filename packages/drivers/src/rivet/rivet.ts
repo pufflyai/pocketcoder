@@ -13,7 +13,7 @@ import { type EngineActor, EngineError, engineApi, type RivetEngineOptions } fro
 import { requireRivetTemplate } from "./rivet-template";
 import { installedWorkload } from "./rivet-workload";
 
-export type RivetDriverOptions = RivetEngineOptions;
+export type RivetDriverOptions = RivetEngineOptions & { inputTransfer?: boolean };
 
 // The worker registers this actor. Each workspace is one actor, keyed by workspace ID and template digest.
 export const WORKSPACE_ACTOR = "workspace";
@@ -40,12 +40,14 @@ function ownerOf(actor: EngineActor) {
 
 export class RivetDriver implements WorkspaceDriver {
   readonly kind = "rivet";
-  // The actor serves only managed turns: it publishes no inputs and relays no previews, terminal or display.
-  readonly unsupportedOperations = ["attachments", "previews", "terminals", "displays"] as const;
+  readonly unsupportedOperations;
   private readonly engine: ReturnType<typeof engineApi>;
 
-  constructor(options: RivetDriverOptions) {
+  constructor(private readonly options: RivetDriverOptions) {
     this.engine = engineApi(options);
+    this.unsupportedOperations = options.inputTransfer
+      ? (["previews", "terminals", "displays"] as const)
+      : (["attachments", "previews", "terminals", "displays"] as const);
   }
 
   async create(launch: WorkspaceLaunch) {
@@ -126,7 +128,16 @@ export class RivetDriver implements WorkspaceDriver {
     if (!state.running || !state.containerIdentity || !ref.workloadTemplate) return state;
     const snapshot = WorkloadTemplateSnapshotSchema.parse(ref.workloadTemplate);
     const evidence = await this.engine.action(ref.id, "installed");
-    return { ...state, workload: installedWorkload(ref, state.containerIdentity, snapshot, evidence) };
+    return {
+      ...state,
+      workload: installedWorkload(
+        ref,
+        state.containerIdentity,
+        snapshot,
+        evidence,
+        this.options.inputTransfer ?? false,
+      ),
+    };
   }
 
   async stop(ref: ProviderRef) {

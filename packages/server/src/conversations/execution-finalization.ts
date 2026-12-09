@@ -11,7 +11,7 @@ export async function finalizeServiceExecution(
   const operation = workspace.runtimeRegistration?.template?.manifest.spec.operations[record.acceptance.operation];
   if (!operation) throw new ApiError("operation.conflict", "Output operation is unavailable.");
   await deps.store.exports.seal(record.acceptance.execution, new Date());
-  if (record.acceptance.inputs.objects.length) {
+  if (record.acceptance.inputs.objects.length && workspace.providerKind !== "rivet") {
     if (!deps.driver.releaseInputProjection || !workspace.providerRef)
       throw new ApiError("operation.conflict", "Input projection cleanup is unavailable.");
     await deps.driver.releaseInputProjection(

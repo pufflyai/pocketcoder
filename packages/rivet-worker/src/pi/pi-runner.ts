@@ -13,8 +13,11 @@ import { sandboxEnv } from "@rivet-dev/sandbox-adapter/pi";
 import { WORKSPACE_ROOT, type WorkspaceSandbox } from "../sandbox/agentos-sandbox";
 import { remoteSandbox } from "../sandbox/remote-sandbox";
 import { installSessionFolder, saveSessionFolder } from "../sandbox/session-folders";
+import { stageSessionInputs } from "../sandbox/session-inputs";
 import { sessionShellEnv, withShellEnv } from "../sandbox/session-shell";
+import { installAgentContent } from "./agent-content";
 import { type ModelGateway, providerOf, sessionProvider } from "./model-gateway";
+import { sessionTools } from "./session-tools";
 import { emitTurn, readTurnEntries } from "./turn-events";
 
 const context = BACKGROUND_CONTEXT;
@@ -29,6 +32,8 @@ export async function openPiRunner(
   const models = createModels();
   const registry = createRegistry();
   registry.install(CodingTools);
+  const activeTurns = new Map<ConversationId, SessionRun>();
+  registry.install(sessionTools(activeTurns, workspace.evaluate));
   // Conversations whose current turn works in a workspace on another controller. Pi builds a
   // conversation's environment at each use, so each turn picks its own target.
   const attached = new Map<ConversationId, Sandbox>();
@@ -85,10 +90,11 @@ export async function openPiRunner(
     if (existing) return existing;
     const cwd = `${WORKSPACE_ROOT}/${id}`;
     const restored = await prepareFolder(cwd, run.restore, run.signal);
+    const instructions = await installAgentContent(workspace, cwd, gateway.instructions);
     const conversation = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
-        agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd, instructions: gateway.instructions },
+        agent: { model: { provider: providerOf(id), modelId: gateway.model }, cwd, instructions },
       },
       context,
     );
@@ -103,11 +109,34 @@ export async function openPiRunner(
 
   async function run(run: SessionRun) {
     const id = run.identity.conversation_id;
+    if (run.target && run.requestInputIds?.length)
+      throw new SessionRunError(
+        "inputs_unavailable",
+        "This request includes inputs but its tools run on an attached target.",
+      );
+    const inputs = run.target ? [] : run.acceptance.inputs.objects;
+    if (inputs.length && !run.inputGrant)
+      throw new SessionRunError("inputs_unavailable", "This Rivet turn cannot mount the accepted inputs.");
+    const staged =
+      run.inputGrant && inputs.length
+        ? await stageSessionInputs(workspace.filesystem, id, run.inputGrant, inputs, run.signal)
+        : undefined;
+    try {
+      return await runTurn(run, id, staged?.directory);
+    } finally {
+      await staged?.close();
+    }
+  }
+
+  async function runTurn(run: SessionRun, id: string, inputDirectory?: string) {
     models.setProvider(sessionProvider(gateway, id, (path) => workspace.sandbox.readFile(path)));
     const conversation = await conversationOf(id, run);
-    shells.set(conversation.id, withShellEnv(workspace.sandbox, sessionShellEnv(shellEnv, id)));
+    const env = sessionShellEnv(shellEnv, id);
+    if (inputDirectory) env.POCKETCODER_INPUT_DIR = inputDirectory;
+    shells.set(conversation.id, withShellEnv(workspace.sandbox, env));
     if (run.target) attached.set(conversation.id, remoteSandbox(run.target));
     else attached.delete(conversation.id);
+    activeTurns.set(conversation.id, run);
     const abort = () => void conversation.abort(context).catch(() => {});
     run.signal.addEventListener("abort", abort, { once: true });
     try {
@@ -118,7 +147,7 @@ export async function openPiRunner(
       const submission = await conversation.submit(
         {
           type: "input",
-          content: prompt(run, seed ? history : undefined),
+          content: prompt(run, seed ? history : undefined, inputDirectory),
           requestId: run.acceptance.execution.requestId,
         },
         context,
@@ -133,6 +162,7 @@ export async function openPiRunner(
       if (run.signal.aborted) return "canceled" as const;
       emitTurn(entries, run.emit);
     } finally {
+      activeTurns.delete(conversation.id);
       run.signal.removeEventListener("abort", abort);
     }
     return saveTurn(`${WORKSPACE_ROOT}/${id}`, run);
@@ -153,8 +183,14 @@ export async function openPiRunner(
 
 // A conversation new to this workspace starts from the controller's history, for example after it
 // moved to new compute. Later turns use the history Pi keeps itself.
-function prompt(run: SessionRun, priorMessages: PriorMessage[] | undefined) {
+function prompt(run: SessionRun, priorMessages: PriorMessage[] | undefined, inputDirectory?: string) {
+  const context = [];
+  if (priorMessages?.length) context.push(`Previous conversation:\n${JSON.stringify(priorMessages)}`);
+  if (inputDirectory) {
+    context.push(
+      `Read-only session inputs are in ${inputDirectory}. Read manifest.json in that folder for file names and IDs.`,
+    );
+  }
   const message = String(run.acceptance.input.message);
-  if (!priorMessages?.length) return message;
-  return `Previous conversation:\n${JSON.stringify(priorMessages)}\n\nNew message:\n${message}`;
+  return context.length ? `${context.join("\n\n")}\n\nNew message:\n${message}` : message;
 }

@@ -259,14 +259,27 @@ daily replacement needs no restart. Workers and workspaces never see it.
 
 Templates for this provider are `service` templates whose image and pins match
 the deployed worker. See [choose a runtime](templates.md#choose-a-runtime-rivet-or-e2b)
-for what Rivet workspaces support. Attachments, previews, terminals and displays
+for what Rivet workspaces support. Previews, terminals and displays
 return `409 operation.unsupported`. Pi calls the model from the worker. The
 template's network rules apply to the agent's tools in the sandbox, which never
 reach private, loopback or link-local addresses, so `allowPrivate` rules are
 refused at launch. A template can add pinned CLI packages to the agent's shell;
 see [add a CLI to a Rivet workspace](templates.md#add-a-cli-to-a-rivet-workspace).
-Set `PI_AGENT_INSTRUCTIONS` on a Pi service to carry the consumer's agent
-instructions into each conversation.
+Use [template instructions and skills](templates.md#add-instructions-and-skills-to-a-rivet-template)
+to give Pi pinned session content. A Pi service can also set `PI_AGENT_INSTRUCTIONS`.
+
+Set `POCKETCODER_INPUT_STORAGE` on the controller to accept managed uploads.
+The worker uses a short-lived grant scoped to the current execution's input
+manifest. It verifies the file size and digest and mounts the staged bytes
+read-only for the turn. The controller supplies the same accepted input
+references after recovery, even when older chat records have expired. The
+worker deletes its staged copies when the turn ends. The recovery archive
+holds the session's own files. Submit new Rivet attachments in a turn that
+runs in the Pi sandbox. Turns attached to E2B use the target's filesystem.
+
+Pi can use `publish_file` to return a downloadable result from a declared
+output root. The controller retains the result for the template's export
+retention period. See [Publish a generated file](managed-session-work.md#publish-a-generated-file).
 
 Sibling sessions of one owner share one actor when the worker reports
 `parallel-conversations`. Each conversation keeps its own Pi state.

@@ -1,11 +1,12 @@
 // Builds the accept body the controller sends for one conversation turn.
-import { digestOf } from "@pstdio/pocketcoder-contracts";
+import { digestOf, type InputObjectReference } from "@pstdio/pocketcoder-contracts";
 
 export function acceptRequest(
   workspaceId: string,
   incarnationId: string,
   message: string,
   conversationId: string = crypto.randomUUID(),
+  objects: InputObjectReference[] = [],
 ) {
   const execution = {
     workspaceId,
@@ -13,7 +14,7 @@ export function acceptRequest(
     owner: "conversation-request" as const,
     requestId: crypto.randomUUID(),
   };
-  const inputs = { workspaceId, incarnationId, objects: [] };
+  const inputs = { workspaceId, incarnationId, objects };
   const facts = {
     execution,
     callerPrincipalId: crypto.randomUUID(),

@@ -173,7 +173,11 @@ export async function commitRecoveryPoint(
   const points = context.tables.managedRecoveryPoints;
   const [committed] = await tx
     .update(points)
-    .set({ state: "committed", committedAt: at })
+    .set({
+      state: "committed",
+      committedAt: at,
+      inputIds: record.acceptance.inputs.objects.map((object) => object.fileId),
+    })
     .where(
       and(
         eq(points.id, reportedId.data),

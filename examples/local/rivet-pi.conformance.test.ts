@@ -2,20 +2,23 @@
 // worker, the lease issuer and gateway are real; only the model is a deterministic fixture.
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dockerAvailable, startRivetEngine, startRivetWorker } from "@pstdio/pocketcoder-drivers/testing";
 import { type managed, PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { loadConfig } from "@pstdio/pocketcoder-server/config";
 import { startPocketCoderServer } from "@pstdio/pocketcoder-server/lifecycle";
-import { RECALL_PROMPT, readBackPrompt, startModelFixture } from "@pstdio/pocketcoder-testkit";
+import { RECALL_PROMPT, readBackPrompt, runPrompt, startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { ManagedRuntimeConsumer } from "../clients/managed-runtime/consumer";
 import { startLeaseGateway } from "./lease-gateway";
 
 const POLICY = "model-gateway";
 const WRITE = "Write note.txt containing: orbit-42, then read it back.";
 const RECALLED = "You asked me to write note.txt containing: orbit-42";
+const REPORT_PROMPT = "Show the review form and return a report.";
+const REPORT = "company,total\nÅngström,42\n";
+const UI = { version: "1.0", createSurface: { surfaceId: "review" } };
 
 function freePort() {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
@@ -37,7 +40,15 @@ test.skipIf(!dockerAvailable)(
   async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pc-rivet-pi-")));
     const upstreamBearer = randomUUID();
-    const model = startModelFixture();
+    const model = startModelFixture((messages) => {
+      const current = messages.findLastIndex((message) => message.role === "user");
+      if (!JSON.stringify(messages[current]?.content)?.includes(REPORT_PROMPT)) return;
+      const toolCount = messages.slice(current + 1).filter((message) => message.role === "tool").length;
+      if (toolCount === 0) return { tool: "send_a2ui", args: { message: UI } };
+      if (toolCount === 1) return { tool: "write", args: { path: "report.csv", content: REPORT } };
+      if (toolCount === 2) return { tool: "publish_file", args: { path: "report.csv", mediaType: "text/csv" } };
+      return { content: "Report published." };
+    });
     const lease = await startLeaseGateway({ upstreamUrl: `http://127.0.0.1:${model.port}`, upstreamBearer });
     const engine = await startRivetEngine();
     const logs: string[] = [];
@@ -45,7 +56,12 @@ test.skipIf(!dockerAvailable)(
     let server: Awaited<ReturnType<typeof startPocketCoderServer>> | undefined;
     try {
       worker = await startRivetWorker(engine);
-      const template = worker.piTemplate({ url: `${lease.url}/v1`, model: "fixture", policyRef: POLICY });
+      const template = {
+        ...worker.piTemplate({ url: `${lease.url}/v1`, model: "fixture", policyRef: POLICY }),
+        kind: "agent" as const,
+      };
+      template.spec.operations.message.outputRoots.push("/workspace");
+      template.spec.operations.message.requiredCapabilities.push("explicit-publication", "immutable-inputs");
       await mkdir(join(root, "templates"));
       await writeFile(join(root, "templates/rivet-pi-sandbox.json"), JSON.stringify(template));
       // Only the controller reads the issuer token and the Rivet client token.
@@ -91,6 +107,20 @@ test.skipIf(!dockerAvailable)(
           POCKETCODER_TEMPLATE_DIR: join(root, "templates"),
           POCKETCODER_PRINCIPALS_FILE: join(root, "principals.json"),
           POCKETCODER_ISSUER_CA_FILE: issuerCa,
+          POCKETCODER_INPUT_STORAGE: JSON.stringify({
+            root: join(root, "inputs"),
+            limits: {
+              fileBytes: 1048576,
+              stagedBytes: 8388608,
+              files: 16,
+              transfers: 2,
+              transferMs: 30000,
+              retentionMs: 600000,
+            },
+            principal: { bytes: 8388608, files: 16 },
+            instance: { bytes: 8388608, files: 16 },
+            headroom: { bytes: 1, files: 1 },
+          }),
           POCKETCODER_RIVET_ENDPOINT: engine.endpoint,
           POCKETCODER_RIVET_NAMESPACE: engine.namespace,
           POCKETCODER_RIVET_POOL: engine.pool,
@@ -103,8 +133,8 @@ test.skipIf(!dockerAvailable)(
         apiKey: (await Bun.file(keyFile).text()).trim(),
       });
       const consumer = new ManagedRuntimeConsumer(api, { canUse: () => true });
-      async function completed(sessionId: string, message: string, label: string) {
-        const { requestId } = await consumer.ask("user", sessionId, message);
+      async function completed(sessionId: string, message: string, label: string, attachments: string[] = []) {
+        const { requestId } = await api.requests.submit(sessionId, { requestId: randomUUID(), message, attachments });
         const done = await waitFor(
           async () => {
             const current = await api.requests.get(sessionId, requestId);
@@ -118,6 +148,23 @@ test.skipIf(!dockerAvailable)(
       }
 
       const a = await consumer.startSession("chat", "alice", randomUUID(), "team-1");
+      const inputId = randomUUID();
+      const upload = {
+        inputId,
+        name: "reference.txt",
+        mediaType: "text/plain",
+        bytes: new TextEncoder().encode("rivet-input-42"),
+      };
+      expect(await api.sessions.upload(a.sessionId, upload)).toMatchObject({ state: "ready" });
+      expect(await api.sessions.upload(a.sessionId, upload)).toMatchObject({ state: "ready" });
+      const readInput = runPrompt(`cat "$POCKETCODER_INPUT_DIR/${inputId}"`);
+      expect((await completed(a.sessionId, readInput, "read the upload", [inputId])).finalResponse).toBe(
+        "Ran: rivet-input-42",
+      );
+      const checkReadOnly = runPrompt(
+        `if echo wrong > "$POCKETCODER_INPUT_DIR/${inputId}"; then echo writable; else echo read-only; fi`,
+      );
+      expect((await completed(a.sessionId, checkReadOnly, "read-only mount")).finalResponse).toContain("read-only");
       expect((await completed(a.sessionId, WRITE, "write turn")).finalResponse).toBe("Read back: orbit-42");
       const records = JSON.stringify((await api.sessions.snapshot(a.sessionId)).records);
       expect(records).toContain('"name":"write"');
@@ -143,6 +190,40 @@ test.skipIf(!dockerAvailable)(
       expect((await completed(a.sessionId, readBackPrompt("note.txt"), "files after restart")).finalResponse).toBe(
         "Read back: orbit-42",
       );
+      expect((await completed(a.sessionId, readInput, "attachment after restart")).finalResponse).toBe(
+        "Ran: rivet-input-42",
+      );
+      const beforeReport = await api.sessions.conversation(a.sessionId);
+      const updates = api.sessions.a2ui(a.sessionId, {
+        after: beforeReport.cursor,
+        signal: AbortSignal.timeout(30000),
+      });
+      const uiEvent = updates.next();
+      const report = await completed(a.sessionId, REPORT_PROMPT, "publish a report");
+      const ui = await uiEvent;
+      await updates.return(undefined);
+      expect(ui.value?.messages).toMatchObject([
+        { requestId: report.requestId, parts: [{ type: "a2ui", message: UI }] },
+      ]);
+      const history = await api.sessions.conversation(a.sessionId);
+      expect(history.messages.find((message) => message.messageId === ui.value?.messages[0]?.messageId)?.parts).toEqual(
+        [{ type: "a2ui", message: UI }],
+      );
+      const exportFile = report.collection.objects[0];
+      expect(exportFile).toMatchObject({ name: "report.csv", availability: "published" });
+      if (!exportFile) throw new Error("Missing retained report");
+      await api.sessions.close(a.sessionId);
+      expect(new TextDecoder().decode(await api.files.content(a.sessionId, exportFile.exportId))).toBe(REPORT);
+      await waitFor(
+        async () => {
+          const receipt = await api.sessions.purge(a.sessionId);
+          return receipt.state === "completed" && receipt;
+        },
+        90000,
+        "purge retained files",
+      );
+      expect(await readdir(join(root, "inputs"), { recursive: true })).toEqual([]);
+      await expect(api.files.content(a.sessionId, exportFile.exportId)).rejects.toMatchObject({ status: 404 });
     } catch (error) {
       console.error(
         logs

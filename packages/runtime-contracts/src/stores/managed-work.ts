@@ -152,6 +152,7 @@ export interface ManagedRecoveryPoint {
   archiveName: string | null;
   archiveDigest: string | null;
   archiveBytes: number | null;
+  inputIds: string[];
   committedAt: Date | null;
 }
 export interface ManagedRecoveryPointStore {

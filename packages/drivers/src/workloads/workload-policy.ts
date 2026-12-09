@@ -122,6 +122,8 @@ function requireRuntimeFeatures(spec: WorkloadTemplate["spec"], descriptor: Desc
   const capabilities = descriptor.runtime.capabilities ?? [];
   if (spec.source && !capabilities.includes("source-checkout"))
     throw new Error("The installed image cannot check out the template's source: it does not declare source-checkout.");
+  if (spec.agentContent && !capabilities.includes("agent-template-content"))
+    throw new Error("The installed runtime cannot install template instructions or skills.");
   if (Object.keys(spec.packages ?? {}).length && !capabilities.includes("software-packages"))
     throw new Error(
       "The installed runtime cannot install the template's packages: it does not declare software-packages.",

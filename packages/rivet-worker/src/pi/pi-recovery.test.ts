@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
@@ -71,7 +71,7 @@ async function compute(
 }
 
 test("a completed Pi turn saves its conversation folder, and new compute installs it before Pi runs", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "pc-rivet-recovery-"));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "pc-rivet-recovery-")));
   const model = startModelFixture();
   const token = "t".repeat(40);
   const host = archives(token);

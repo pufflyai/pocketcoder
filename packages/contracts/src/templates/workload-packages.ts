@@ -3,6 +3,7 @@
 // so a template revision always installs the same bytes. Its commands land on the shell's PATH.
 import { z } from "zod";
 import { NetworkPolicySchema } from "../network/network";
+import { AgentContentSchema } from "./agent-content";
 import { materializeSlotEnv } from "./runtime-credentials";
 import { HarnessSchema } from "./template-alpha-schema";
 import { WorkloadDigestSchema } from "./workload-capabilities";
@@ -39,12 +40,14 @@ export type WorkloadPackage = z.infer<typeof WorkloadPackageSchema>;
 export const AgentSandboxSpecSchema = z.strictObject({
   network: NetworkPolicySchema,
   packages: z.array(WorkloadPackageSchema),
+  agentContent: AgentContentSchema.optional(),
 });
 export type AgentSandboxSpec = z.infer<typeof AgentSandboxSpecSchema>;
 
 export function agentSandboxSpec(manifest: WorkloadTemplate): AgentSandboxSpec {
   return {
     network: manifest.spec.network,
+    ...(manifest.spec.agentContent ? { agentContent: manifest.spec.agentContent } : {}),
     packages: Object.values(manifest.spec.packages ?? {}).map((pkg) => ({
       ...pkg,
       env: materializeSlotEnv(manifest, pkg.env),

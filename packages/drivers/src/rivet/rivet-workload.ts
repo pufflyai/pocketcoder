@@ -23,6 +23,7 @@ export function installedWorkload(
   incarnationId: string,
   snapshot: WorkloadTemplateSnapshot,
   evidence: unknown,
+  inputTransfer: boolean,
 ) {
   const { image, descriptor, digests } = EvidenceSchema.parse(evidence);
   const spec = parseWorkloadTemplate(snapshot.manifest).manifest.spec;
@@ -38,15 +39,18 @@ export function installedWorkload(
     if (digests[entry.artifact] !== entry.digest)
       throw new Error("Live installed artifact differs from its image pin.");
   }
-  // Without input storage the adapters lose `immutable-inputs`, so templates that need attachments are refused.
   const adapters = qualifyAdapters(spec, descriptor, []);
+  // Rivet's Pi adapter fetches the pinned inputs from the controller during a turn.
+  for (const [name, adapter] of Object.entries(adapters)) {
+    if (inputTransfer && descriptor.adapters[name]?.capabilities.includes("immutable-inputs"))
+      adapter.capabilities.push("immutable-inputs");
+  }
   return InstalledWorkloadSchema.parse({
     workspaceId: ref.workspaceId,
     incarnationId,
     templateDigest: snapshot.digest,
     image: spec.image,
     runtime: spec.runtime,
-    // Only the controller could place inputs in the actor, and it publishes none yet (PC-223 step 3).
     storage: { identity: `rivet-actor:${ref.id}`, profile: "controller-readonly/v1" },
     capabilities: [
       ...new Set([

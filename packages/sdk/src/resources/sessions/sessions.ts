@@ -2,7 +2,7 @@ import { managed, PreviewOpenResponseSchema, type ViewSessionOptions } from "@ps
 import { z } from "zod";
 import { queryString } from "../../transport/common";
 import type { PocketCoderTransport, RequestOptions } from "../../transport/transport";
-import { type SessionEventOptions, sessionEvents } from "./events";
+import { type SessionEventOptions, sessionA2UI, sessionEvents } from "./events";
 import { SessionFilesApi } from "./files";
 
 export function sessionPath(sessionId: string) {
@@ -38,6 +38,7 @@ export class SessionsApi {
       method: "POST",
     });
   }
+  // Live and committed messages share an ID. An A2UI part carries the agent's message for the client to render.
   conversation(sessionId: string, query: { after?: string } = {}, options: RequestOptions = {}) {
     return this.transport.request(
       `${sessionPath(sessionId)}/conversation?${queryString(query)}`,
@@ -112,6 +113,11 @@ export class SessionsApi {
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
     return { records, eventCursor };
+  }
+
+  // The cursor resumes the stream after a delivered batch. Apply each message ID once across reconnects.
+  a2ui(sessionId: string, options: Pick<SessionEventOptions, "after" | "signal"> = {}) {
+    return sessionA2UI(this.transport, sessionId, options);
   }
 
   events(sessionId: string, options: SessionEventOptions = {}) {

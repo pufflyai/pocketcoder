@@ -36,4 +36,4 @@ export {
   ConversationRequestIdentitySchema,
   ConversationRequestReceiptSchema,
 } from "./identity";
-export { type ConversationPart, ConversationPartSchema } from "./parts";
+export { A2UIMessageSchema, type ConversationPart, ConversationPartSchema } from "./parts";

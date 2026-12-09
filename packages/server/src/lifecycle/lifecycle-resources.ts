@@ -115,13 +115,14 @@ export function createWorkspaceDriver(
     ...(config.egressImage ? { egressImage: config.egressImage } : {}),
     egressSigningKey: config.eventSigningKey,
   };
+  const rivet = config.rivet && new RivetDriver({ ...config.rivet, inputTransfer: Boolean(config.inputStorage) });
   if (config.e2b) {
     const inputs = dockerInputProjectionOptions(config);
     if (!inputs) throw new Error("E2B workspace driver is missing its input projection settings.");
     const e2b = new E2bDriver({ ...config.e2b, ...egress, inputs });
-    return config.rivet ? hostedWorkspaceDriver(e2b, new RivetDriver(config.rivet)) : e2b;
+    return rivet ? hostedWorkspaceDriver(e2b, rivet) : e2b;
   }
-  if (config.rivet) return new RivetDriver(config.rivet);
+  if (rivet) return rivet;
   if (config.driverKind === "kubernetes") {
     if (config.inputStorage?.projection) throw new Error("Daemon-host input projection is supported by Docker only.");
     return new KubernetesDriver({

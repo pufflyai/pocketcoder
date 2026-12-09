@@ -8,8 +8,8 @@ import { FilesystemInputStorage } from "@pstdio/pocketcoder-drivers";
 import { eq } from "drizzle-orm";
 import { InputStorage } from "../attachments/input-storage";
 
-export async function sessionInputFixture(mode: "memory" | "disk" = "memory") {
-  const f = await sessionWorkFixture(mode);
+export async function sessionInputFixture(mode: "memory" | "disk" = "memory", recovery = false) {
+  const f = await sessionWorkFixture(mode, false, undefined, recovery ? ["recovery-points"] : []);
   const root = await mkdtemp(join(tmpdir(), "pc-logical-inputs-"));
   const driver = new FilesystemInputStorage(root, []);
   const limits = {
@@ -112,14 +112,14 @@ export async function sessionInputFixture(mode: "memory" | "disk" = "memory") {
       });
       return { id, incarnationId };
     },
-    async finish(record: ExecutionRecord) {
+    async finish(record: ExecutionRecord, recoveryPoint?: { id: string; archiveDigest: string }) {
       await f.store.executions.observe(
         record.acceptance.execution,
         record.acceptance.fingerprint,
         "terminal",
         1,
         new Date(),
-        { status: "completed" },
+        { status: "completed", ...(recoveryPoint ? { recoveryPoint } : {}) },
       );
       await f.store.exports.seal(record.acceptance.execution, new Date());
       await f.store.executions.acknowledge(record.acceptance.execution, record.acceptance.fingerprint, new Date());
@@ -132,8 +132,8 @@ export async function sessionInputFixture(mode: "memory" | "disk" = "memory") {
   };
 }
 
-export async function completedSessionInputFixture() {
-  const f = await sessionInputFixture();
+export async function completedSessionInputFixture(recovery = false) {
+  const f = await sessionInputFixture("memory", recovery);
   await f.store.managed.sessions.bind({ principalId: f.principal.id, sessionId: f.sessionId }, 0, {
     workspaceId: f.id,
     incarnationId: f.runtime.incarnationId,
@@ -154,6 +154,19 @@ export async function completedSessionInputFixture() {
   if (!firstRecord) throw new Error("Missing first execution");
   await f.store.executions.claim(firstRecord.acceptance.execution, new Date());
   await f.store.executions.beforeSend(firstRecord.acceptance.execution, new Date());
-  await f.finish(firstRecord);
+  if (recovery) {
+    const workspace = await f.store.getWorkspace(f.id);
+    if (!workspace) throw new Error("Missing execution workspace");
+    const at = new Date();
+    const points = f.store.managed.recoveryPoints;
+    const grant = await points.grant(firstRecord, workspace, "fixture-grant", new Date(at.getTime() + 60000), at);
+    if (!grant) throw new Error("Missing recovery grant");
+    await points.claimUpload(grant.id, "fixture-grant", at);
+    const digest = "sha256:fixture-digest";
+    await points.uploaded(grant.id, { name: "fixture.tar", digest, bytes: 42 });
+    await f.finish(firstRecord, { id: grant.id, archiveDigest: digest });
+  } else {
+    await f.finish(firstRecord);
+  }
   return { ...f, firstRecord };
 }
