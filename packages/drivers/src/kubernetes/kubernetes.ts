@@ -35,6 +35,7 @@ import { jobState } from "./kubernetes-inspect";
 import { KUBERNETES_DIGEST_ANNOTATION, KUBERNETES_WORKSPACE_LABEL } from "./kubernetes-labels";
 import { legacyKubernetesProvider } from "./kubernetes-legacy";
 import { workspaceJobManifest } from "./kubernetes-manifests";
+import { readGceDeletionReceipts } from "./kubernetes-provider-deletion";
 import { applyRegistrySecret } from "./kubernetes-registry";
 import {
   type KubernetesSchedulingOptions,
@@ -66,6 +67,7 @@ export interface KubernetesDriverOptions extends EgressDriverOptions, Kubernetes
   serviceAccountName?: string;
   imagePullPolicy?: "Always" | "IfNotPresent" | "Never";
   captureTerminationEvidence?: boolean;
+  gceDeletionReceiptsFile?: string;
   resolveRegistry?: RegistryResolver;
   sharedStorage?: KubernetesSharedStorage;
   // Canonical upload bytes that published executions copy from.
@@ -87,6 +89,7 @@ export class KubernetesDriver implements WorkspaceDriver {
   private readonly egress: EgressDriverOptions;
   private sidecarsSupported = false;
   private readonly captureEvidence: boolean;
+  private readonly gceDeletionReceipts: readonly unknown[];
   private readonly resolveRegistry?: RegistryResolver;
   private readonly sharedStorage?: KubernetesSharedStorage;
   private readonly workloads: KubernetesWorkloads;
@@ -96,6 +99,7 @@ export class KubernetesDriver implements WorkspaceDriver {
     this.resolveRegistry = options.resolveRegistry;
     this.sharedStorage = options.sharedStorage;
     this.captureEvidence = options.captureTerminationEvidence ?? false;
+    this.gceDeletionReceipts = readGceDeletionReceipts(options.gceDeletionReceiptsFile);
     this.namespace = options.namespace ?? "default";
     if (!isKubernetesName(this.namespace)) {
       throw new Error("namespace must be a Kubernetes resource name");
@@ -310,7 +314,7 @@ export class KubernetesDriver implements WorkspaceDriver {
     }
     if (typeof ref.jobUid !== "string" || !ref.jobUid) throw new Error("Kubernetes Job identity unavailable");
     if (this.captureEvidence) {
-      await captureTermination(run, ref.id, graceSeconds, ref.jobUid, this.namespace);
+      await captureTermination(run, ref.id, graceSeconds, ref.jobUid, this.namespace, this.gceDeletionReceipts);
       return;
     }
     await stopKubernetesJob(run, this.namespace, ref, graceSeconds);

@@ -133,6 +133,7 @@ export function createWorkspaceDriver(
       ...egress,
       namespace: config.kubernetesNamespace,
       captureTerminationEvidence: true,
+      gceDeletionReceiptsFile: process.env.POCKETCODER_GCE_DELETION_RECEIPTS_FILE,
       nodeSelector: config.kubernetesNodeSelector ?? undefined,
       tolerations: config.kubernetesTolerations,
       runtimeClassName: config.kubernetesRuntimeClass ?? undefined,
