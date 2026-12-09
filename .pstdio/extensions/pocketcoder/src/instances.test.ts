@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInstances as createHarnessInstances } from "harness-pocketcoder/client";
+import { legacyInstanceTemplate } from "./instance-template.fixture.test";
 import { createInstances } from "./instances";
 
 const binary = resolve(import.meta.dir, "../../../../out/native/pocketcoder");
@@ -11,9 +12,7 @@ const binary = resolve(import.meta.dir, "../../../../out/native/pocketcoder");
 test("invalid current template limits fail before creating or starting an instance", async () => {
   const root = await mkdtemp(join(tmpdir(), "pocketcoder-invalid-limits-"));
   try {
-    const manifest = await Bun.file(
-      resolve(import.meta.dir, "../../../../examples/workloads/finite-process.json"),
-    ).json();
+    const manifest = await legacyInstanceTemplate();
     const instances = createInstances(root);
     for (const key of [
       "stagedInputBytes",
@@ -87,9 +86,7 @@ test("an instance publishes every chosen template, sized for the largest, and ac
   const root = await mkdtemp(join(tmpdir(), "pocketcoder-many-templates-"));
   const imports = await mkdtemp(join(tmpdir(), "pocketcoder-template-import-"));
   const instances = createInstances(root);
-  const manifest = await Bun.file(
-    resolve(import.meta.dir, "../../../../examples/workloads/finite-process.json"),
-  ).json();
+  const manifest = await legacyInstanceTemplate();
   const named = (name: string, inputFiles: number) => {
     const copy = structuredClone(manifest);
     copy.metadata.name = name;
@@ -203,9 +200,7 @@ test("directory templates size the instance before its first start", async () =>
   const templates = await mkdtemp(join(tmpdir(), "pc-directory-templates-"));
   const instances = createInstances(root);
   try {
-    const manifest = await Bun.file(
-      resolve(import.meta.dir, "../../../../examples/workloads/finite-process.json"),
-    ).json();
+    const manifest = await legacyInstanceTemplate();
     manifest.metadata.name = "from-directory";
     manifest.spec.limits.inputFiles = 13;
     manifest.spec.network = { mode: "unrestricted" };

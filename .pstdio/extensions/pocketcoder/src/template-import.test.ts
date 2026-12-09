@@ -1,17 +1,16 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { instanceLimits } from "./instance-inputs";
+import { legacyInstanceTemplate } from "./instance-template.fixture.test";
 import { snapshotTemplateImport } from "./template-import";
 
 test("directory import validates and publishes the same private snapshot", async () => {
   const source = await mkdtemp(join(tmpdir(), "pc-template-source-"));
   let snapshot: Awaited<ReturnType<typeof snapshotTemplateImport>> | undefined;
   try {
-    const manifest = await Bun.file(
-      resolve(import.meta.dir, "../../../../examples/workloads/finite-process.json"),
-    ).json();
+    const manifest = await legacyInstanceTemplate();
     const capacity = instanceLimits([manifest]);
     await writeFile(join(source, "a.json"), JSON.stringify(manifest));
     snapshot = await snapshotTemplateImport(source, capacity);
