@@ -8,24 +8,13 @@ import { SessionProducer } from "@pstdio/pocketcoder-supervisor/embedded";
 import { RECALL_PROMPT, readBackPrompt, runPrompt, startModelFixture } from "@pstdio/pocketcoder-testkit";
 import { openSandbox } from "../sandbox/agentos-sandbox";
 import { sqliteJournal } from "../storage/sqlite-journal";
-import { acceptRequest } from "../testing/requests";
+import { acceptRequest, settled } from "../testing/requests";
 import { startTargetServer } from "../testing/target-server";
 import { modelGatewayOf } from "./model-gateway";
 import { openPiRunner } from "./pi-runner";
 
 const BEARER_FILE = "/run/pocketcoder/secrets/leases/model-gateway";
 const leaseOf = (sessionId: string) => `/run/pocketcoder/secrets/leases/sessions/${sessionId}/model-gateway`;
-
-type Outcome = { status: string; finalResponse: string | null };
-
-async function settled(producer: SessionProducer, request: ReturnType<typeof acceptRequest>) {
-  for (const deadline = Date.now() + 20_000; Date.now() < deadline; await Bun.sleep(25)) {
-    const snapshot = await producer.lookup(request.acceptance.execution);
-    if (snapshot.phase === "terminal" || snapshot.phase === "canceled")
-      return { ...snapshot, outcome: snapshot.outcome as Outcome };
-  }
-  throw new Error("Turn did not finish");
-}
 
 test("Pi edits and reads a file in the workspace sandbox and keeps each conversation's history", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pc-rivet-pi-"));
@@ -335,7 +324,7 @@ test("Pi receives pinned instructions and reads a skill from the template", asyn
     expect((await settled(producer, request)).outcome.finalResponse).toBe(`Read back: ${skill}`);
     const system = model.requests[0]?.messages.filter((message) => message.role === "system");
     expect(JSON.stringify(system)).toContain(instructions);
-    expect(JSON.stringify(system)).toContain(path);
+    expect(JSON.stringify(system)).toContain("read_template_skill");
     expect(await workspace.sandbox.readFile(`/workspace/${session}/.pocketcoder/AGENTS.md`)).toEqual(
       new TextEncoder().encode(instructions),
     );
