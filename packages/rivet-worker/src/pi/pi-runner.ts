@@ -15,7 +15,7 @@ import { remoteSandbox } from "../sandbox/remote-sandbox";
 import { installSessionFolder, saveSessionFolder } from "../sandbox/session-folders";
 import { stageSessionInputs } from "../sandbox/session-inputs";
 import { sessionShellEnv, withShellEnv } from "../sandbox/session-shell";
-import { installAgentContent } from "./agent-content";
+import { installAgentContent, templateSkills } from "./agent-content";
 import { type ModelGateway, providerOf, sessionProvider } from "./model-gateway";
 import { sessionTools } from "./session-tools";
 import { emitTurn, readTurnEntries } from "./turn-events";
@@ -32,6 +32,8 @@ export async function openPiRunner(
   const models = createModels();
   const registry = createRegistry();
   registry.install(CodingTools);
+  const skills = workspace.agentContent?.skills;
+  if (skills && Object.keys(skills).length) registry.install(templateSkills(skills));
   const activeTurns = new Map<ConversationId, SessionRun>();
   registry.install(sessionTools(activeTurns, workspace.evaluate));
   // Conversations whose current turn works in a workspace on another controller. Pi builds a

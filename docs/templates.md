@@ -220,7 +220,8 @@ For a Rivet Pi service, add `spec.agentContent.instructions` and
 name. Each entry has `text` and a `digest` of the exact UTF-8 bytes, including
 any final newline. The controller checks each SHA-256 digest when it validates
 the template. The worker installs the files when it opens or recovers the
-session and tells Pi where to find the skills.
+session. Pi reads the pinned text by name, including during turns on an
+attached E2B checkout.
 
 ```ts
 const pinned = (text: string) => ({
