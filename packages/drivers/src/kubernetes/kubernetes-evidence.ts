@@ -1,6 +1,7 @@
 import { ADMISSION_ANNOTATION, hasNoPodAdmission } from "./kubernetes-empty-evidence";
 import type { ContainerStatus, Resource } from "./kubernetes-evidence-types";
 import { deleteResource, type KubernetesCommand } from "./kubernetes-identity";
+import { confirmGceDeletions } from "./kubernetes-provider-deletion";
 
 export const EVIDENCE_FINALIZER = "pocketcoder.dev/termination-evidence";
 export const EVIDENCE_ANNOTATION = "pocketcoder.dev/termination-evidence";
@@ -21,6 +22,13 @@ async function podsFor(run: Command, name: string) {
 
 function owned(pod: Resource, uid: string) {
   return pod.metadata.ownerReferences?.some((owner) => owner.uid === uid && owner.kind === "Job" && owner.controller);
+}
+
+function samePods(initial: Resource[], current: Resource[]) {
+  return (
+    current.length === initial.length &&
+    current.every((pod) => initial.some((old) => old.metadata.uid === pod.metadata.uid))
+  );
 }
 
 export function podHasStopped(pod: Resource) {
@@ -53,6 +61,8 @@ export function podTerminationProof(pod: Resource) {
   return {
     metadata: {
       uid: pod.metadata.uid,
+      namespace: pod.metadata.namespace,
+      creationTimestamp: pod.metadata.creationTimestamp,
       ownerReferences: pod.metadata.ownerReferences,
       deletionTimestamp: pod.metadata.deletionTimestamp,
     },
@@ -63,6 +73,8 @@ export function podTerminationProof(pod: Resource) {
       ephemeralContainers: pod.spec.ephemeralContainers?.map(({ name }) => ({ name })),
     },
     status: {
+      phase: pod.status?.phase,
+      startTime: pod.status?.startTime,
       containerStatuses: statusEvidence(pod.status?.containerStatuses),
       initContainerStatuses: statusEvidence(pod.status?.initContainerStatuses),
       ephemeralContainerStatuses: statusEvidence(pod.status?.ephemeralContainerStatuses),
@@ -220,6 +232,7 @@ export async function captureTermination(
   graceSeconds: number,
   jobUid: string,
   namespace: string,
+  gceDeletionReceipts: readonly unknown[] = [],
 ) {
   const output = await run(["get", "job", name, "--ignore-not-found", "-o", "json"]);
   if (!output) throw new Error("Termination evidence unavailable");
@@ -230,7 +243,7 @@ export async function captureTermination(
     if (!matchingProof(job, job.metadata.uid)) throw new Error("Termination provider changed");
   } else {
     try {
-      await captureJobTermination(run, name, graceSeconds, job, jobUid, namespace);
+      await captureJobTermination(run, name, graceSeconds, job, jobUid, namespace, gceDeletionReceipts);
     } catch (error) {
       const disappeared =
         error instanceof Error &&
@@ -250,6 +263,7 @@ async function captureJobTermination(
   job: Resource,
   jobUid: string,
   namespace: string,
+  gceDeletionReceipts: readonly unknown[],
 ) {
   const initial = await podsFor(run, name);
   if (!initial.length) {
@@ -264,26 +278,20 @@ async function captureJobTermination(
   if (!initial.length && !hasNoPodAdmission(confirmed, EVIDENCE_FINALIZER))
     throw new Error("Termination evidence unavailable");
   const retained = await podsFor(run, name);
-  if (
-    retained.length !== initial.length ||
-    retained.some((pod) => !initial.some((old) => old.metadata.uid === pod.metadata.uid))
-  )
-    throw new Error("Termination provider changed");
+  if (!samePods(initial, retained)) throw new Error("Termination provider changed");
   await deleteRetainedPods(run, namespace, retained, graceSeconds);
   const deadline = Date.now() + (graceSeconds + 5) * 1000;
   while (true) {
     const pods = await podsFor(run, name);
-    if (
-      pods.length !== retained.length ||
-      pods.some((pod) => !retained.some((old) => old.metadata.uid === pod.metadata.uid))
-    )
-      throw new Error("Termination provider disappeared without evidence");
+    if (!samePods(retained, pods)) throw new Error("Termination provider disappeared without evidence");
     // Binding may have won the race with deletion after the initial snapshot.
     await retainNodes(run, pods, nodes);
-    if (pods.every(podHasStopped)) {
+    const unconfirmed = pods.filter((pod) => !podHasStopped(pod));
+    const providerDeletions = await confirmGceDeletions(run, confirmed, unconfirmed, nodes, gceDeletionReceipts);
+    if (providerDeletions) {
       const proof = {
         job: {
-          metadata: { uid: job.metadata.uid, labels: job.metadata.labels },
+          metadata: { uid: job.metadata.uid, namespace: job.metadata.namespace, labels: job.metadata.labels },
           spec: {
             suspend: confirmed.spec.suspend,
             template: { metadata: { finalizers: confirmed.spec.template?.metadata?.finalizers } },
@@ -300,6 +308,7 @@ async function captureJobTermination(
         },
         pods: pods.map(podTerminationProof),
         nodes,
+        ...(providerDeletions.length ? { providerDeletions } : {}),
       };
       await patch(run, "job", name, {
         metadata: { uid: job.metadata.uid, annotations: { [EVIDENCE_ANNOTATION]: JSON.stringify(proof) } },
