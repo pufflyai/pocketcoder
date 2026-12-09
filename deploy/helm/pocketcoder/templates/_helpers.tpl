@@ -59,6 +59,16 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* Where workspaces run: Kubernetes Jobs, or VMs on a private E2B installation. */}}
 {{- define "pocketcoder.driverEnv" -}}
 {{- if eq .Values.driver "e2b" }}
+{{- if .Values.rivet.enabled }}
+- name: POCKETCODER_RIVET_ENDPOINT
+  value: {{ .Values.rivet.endpoint | quote }}
+- name: POCKETCODER_RIVET_NAMESPACE
+  value: {{ .Values.rivet.namespace | quote }}
+- name: POCKETCODER_RIVET_POOL
+  value: {{ .Values.rivet.pool | quote }}
+- name: POCKETCODER_RIVET_TOKEN_FILE
+  value: /etc/pocketcoder/rivet/client-token
+{{- end }}
 - name: POCKETCODER_E2B_API_URL
   value: {{ .Values.e2b.apiUrl | quote }}
 - name: POCKETCODER_E2B_SANDBOX_URL

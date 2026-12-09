@@ -132,6 +132,33 @@ pcd workspaces chat --id "$workspace_id"
 pcd workspaces cancel --id "$workspace_id"
 ```
 
+## Connect the Helm controller to both runtimes
+
+With the chart's E2B settings in place, configure the existing [Rivet
+Engine](rivet-engine.md) and its worker pool on the same controller:
+
+```yaml
+driver: e2b
+rivet:
+  enabled: true
+  endpoint: http://rivet-engine.rivet.svc:6420
+  namespace: default
+  pool: default
+  workerNamespace: rivet
+  tokenSecret:
+    name: rivet-client-token
+    key: token
+```
+
+Project the rotating Rivet client token into a Secret in the controller's
+namespace. The chart mounts it in the server container. Allow the controller
+to call the Engine on TCP port 6420 and allow Rivet workers to reach the
+controller's agent Service. The reference Rivet policies allow chart pods
+labeled `app.kubernetes.io/name: pocketcoder-server` in the `pocketcoder`
+namespace, with an agent port of 7081. Update those policies if your install
+uses a different namespace or port. The agent Service address must also
+be reachable from the E2B VMs.
+
 ## Managed sessions
 
 Managed session profiles work on E2B without changes. Point a profile at the

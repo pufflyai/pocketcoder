@@ -141,7 +141,7 @@ export function createSessionRecovery(deps: {
     );
     if (!template) {
       await store.managed.capacity.cancelPlacement(candidate.id, placement.workspaceId, now());
-      return;
+      return null;
     }
     const key = `managed-session:${candidate.id.sessionId}:${placement.generation}`;
     try {
@@ -159,7 +159,7 @@ export function createSessionRecovery(deps: {
       if (!(error instanceof ApiError) || error.code !== "template.provider_unsupported") throw error;
       await store.managed.capacity.cancelPlacement(candidate.id, placement.workspaceId, now(), "failed");
       deps.onError?.(error);
-      return;
+      return null;
     }
   }
 

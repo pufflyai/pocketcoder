@@ -153,6 +153,68 @@ describe.skipIf(!helm)("Helm chart", () => {
     });
   });
 
+  const rivet = {
+    enabled: true,
+    endpoint: "http://rivet-engine.rivet.svc:6420",
+    namespace: "default",
+    pool: "default",
+    workerNamespace: "rivet",
+    tokenSecret: { name: "rivet-client" },
+  };
+
+  test("one controller mounts both runtime credentials and only admits the configured agent peers", async () => {
+    const resources = await render({ ...e2b, rivet });
+    const spec = pod(resources);
+    expect(env(spec.containers[0])).toMatchObject({
+      POCKETCODER_E2B_NAMESPACE: "pocketcoder-prod",
+      POCKETCODER_RIVET_ENDPOINT: rivet.endpoint,
+      POCKETCODER_RIVET_NAMESPACE: "default",
+      POCKETCODER_RIVET_POOL: "default",
+      POCKETCODER_RIVET_TOKEN_FILE: "/etc/pocketcoder/rivet/client-token",
+    });
+    expect(spec).toMatchObject({
+      containers: [
+        {
+          volumeMounts: expect.arrayContaining([
+            {
+              name: "rivet-token",
+              mountPath: "/etc/pocketcoder/rivet",
+              readOnly: true,
+            },
+          ]),
+        },
+      ],
+      volumes: expect.arrayContaining([
+        {
+          name: "rivet-token",
+          secret: { secretName: "rivet-client", defaultMode: 288, items: [{ key: "token", path: "client-token" }] },
+        },
+      ]),
+    });
+    expect(env(spec.initContainers?.[0])).not.toHaveProperty("POCKETCODER_RIVET_TOKEN_FILE");
+    expect(find(resources, "NetworkPolicy", "pc-controller").spec).toMatchObject({
+      ingress: [
+        {
+          from: [
+            { ipBlock: { cidr: "10.42.1.0/31" } },
+            {
+              namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "rivet" } },
+              podSelector: { matchLabels: { "app.kubernetes.io/name": "rivet-worker" } },
+            },
+          ],
+          ports: [{ port: "agent" }],
+        },
+      ],
+    });
+  });
+
+  test("combined runtime settings require an E2B controller and the private Rivet token", async () => {
+    await expect(render({ ...postgres, rivet })).rejects.toThrow("rivet.enabled requires");
+    await expect(render({ ...e2b, rivet: { ...rivet, tokenSecret: { name: "" } } })).rejects.toThrow(
+      "rivet.tokenSecret.name is required",
+    );
+  });
+
   test.each([
     ["apiKeySecret", { apiKeySecret: { name: "" } }, "e2b.apiKeySecret.name is required"],
     ["agentClusterIP", { agentClusterIP: "" }, "e2b.agentClusterIP is required"],
