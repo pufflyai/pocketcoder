@@ -199,7 +199,7 @@ export function registerSessionWorkRoutes(
 }
 
 async function requireAttachments(store: Store, provider: WorkspaceProvider, keyId: string, sessionId: string) {
-  const template = provider.routesByTemplate
+  const template = provider.checksAttachmentTemplate
     ? await store.managed.sessions.runtimeTemplate(keyId, sessionId, "sessions:write")
     : null;
   provider.require("attachments", template ?? undefined);

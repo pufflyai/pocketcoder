@@ -207,6 +207,12 @@ remain readable. A session with an unsupported template reports
 The catalog's `provider` field identifies the runtime and its unsupported
 operations. See [unsupported operations](api.md#unsupported-operations).
 
+For attachments on Rivet, use a Pi template whose `message` operation requires
+`immutable-inputs` and configure controller input storage. The worker must
+advertise the required capability before admission succeeds. For downloadable
+files, declare `/workspace` as the Pi operation's output root. Each turn can
+publish only files inside its own session directory.
+
 ## Add instructions and skills to a Rivet template
 
 For a Rivet Pi service, add `spec.agentContent.instructions` and

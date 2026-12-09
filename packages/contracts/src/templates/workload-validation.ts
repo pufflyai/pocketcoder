@@ -233,8 +233,12 @@ function validateAgentFields(spec: Spec, issue: Issue) {
   if (spec.network.mode === "restricted" && spec.network.allow.some((rule) => rule.allowPrivate))
     issue(["network", "allow"], "agents cannot access private network addresses");
   const [service] = Object.values(spec.services);
-  if (spec.agentContent && service?.process?.command.at(-1) !== "pi")
-    issue(["agentContent"], "instructions and skills require a Pi session service");
+  const pi = service?.process?.command.at(-1) === "pi";
+  if (spec.agentContent && !pi) issue(["agentContent"], "instructions and skills require a Pi session service");
+  for (const [name, operation] of Object.entries(spec.operations)) {
+    if (operation.outputRoots.some((root) => !pi || root !== "/workspace"))
+      issue(["operations", name, "outputRoots"], "agent file publication requires Pi and the /workspace output root");
+  }
 }
 
 export function validateWorkloadTemplate(manifest: WorkloadTemplate, ctx: z.RefinementCtx) {

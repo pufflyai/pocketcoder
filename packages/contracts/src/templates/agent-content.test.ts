@@ -39,3 +39,20 @@ test("Pi agent templates accept pinned content and explicitly published files", 
   const workload = WorkloadTemplateSchema.safeParse({ ...base, kind: "workload", spec });
   expect(workload.error?.issues.map((issue) => issue.path.join("."))).toContain("spec.agentContent");
 });
+
+test.each([
+  ["echo", "/workspace"],
+  ["pi", "/tmp"],
+])("a typed %s agent rejects the unsupported export root %s", (runner, outputRoot) => {
+  const digest = `sha256:${"a".repeat(64)}`;
+  const base = sessionTemplate({
+    name: "agent",
+    version: "1.0.0",
+    image: `registry.example/agent@${digest}`,
+    runtimeDigest: digest,
+    producer: { digest, command: ["session", runner] },
+  });
+  base.spec.operations.message?.outputRoots.push(outputRoot);
+  const result = WorkloadTemplateSchema.safeParse({ ...base, kind: "agent" });
+  expect(result.error?.issues.map((issue) => issue.path.join("."))).toContain("spec.operations.message.outputRoots");
+});
