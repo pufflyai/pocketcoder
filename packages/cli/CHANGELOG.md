@@ -1,5 +1,69 @@
 # @pstdio/pocketcoder-cli
 
+## 0.16.0
+
+### Minor Changes
+
+- [#203](https://github.com/pufflyai/pocketcoder/pull/203) [`b3fb7b2`](https://github.com/pufflyai/pocketcoder/commit/b3fb7b2f1a4789dd219113275d321db9aefd415f) Thanks [@au-re](https://github.com/au-re)! - Run finite process templates, such as CI jobs, on E2B. The controller copies each job's output folders out of its VM before removing it, so exit codes and artifacts stay available after teardown. Set `POCKETCODER_STORAGE_BACKEND=filesystem` on an E2B controller to keep them.
+
+- [#243](https://github.com/pufflyai/pocketcoder/pull/243) [`ac3c045`](https://github.com/pufflyai/pocketcoder/commit/ac3c0451bfc4648788559d07dae2c431f6dc345f) Thanks [@au-re](https://github.com/au-re)! - Open terminals and displays on E2B development workloads, which expire after their configured idle time.
+
+- [#226](https://github.com/pufflyai/pocketcoder/pull/226) [`9698c35`](https://github.com/pufflyai/pocketcoder/commit/9698c3515bcc19dcb290cec644e8d39867d5059d) Thanks [@au-re](https://github.com/au-re)! - Pause idle managed E2B workspaces and resume the same sandbox when a session needs it.
+
+- [#211](https://github.com/pufflyai/pocketcoder/pull/211) [`cdc311b`](https://github.com/pufflyai/pocketcoder/commit/cdc311b6a6c6ad9f14de566e7e93732f91be24c2) Thanks [@au-re](https://github.com/au-re)! - Let E2B CI job templates ask for their own container engine.
+
+- [#187](https://github.com/pufflyai/pocketcoder/pull/187) [`f83dc00`](https://github.com/pufflyai/pocketcoder/commit/f83dc00ef70895d0fef3262b10c13c4055272573) Thanks [@au-re](https://github.com/au-re)! - Run service workspaces on a private self-hosted E2B installation, with Rivet Sandbox Agent sessions and prebuilt VM templates.
+
+- [#232](https://github.com/pufflyai/pocketcoder/pull/232) [`6732e90`](https://github.com/pufflyai/pocketcoder/commit/6732e90d6cae24dfc6ce7416841ec30ae42ddb7b) Thanks [@au-re](https://github.com/au-re)! - Sign in to a gateway through the browser and renew workspace access from a saved device session.
+
+- [#213](https://github.com/pufflyai/pocketcoder/pull/213) [`38b09c8`](https://github.com/pufflyai/pocketcoder/commit/38b09c8bf5af99b6690267951e270536fd0dd672) Thanks [@au-re](https://github.com/au-re)! - Validate, publish, and list pinned Git workspace recipes with their resolved E2B builds.
+
+- [#202](https://github.com/pufflyai/pocketcoder/pull/202) [`2548e2a`](https://github.com/pufflyai/pocketcoder/commit/2548e2a1de15944141a2b71f7c9dc2868aecc414) Thanks [@au-re](https://github.com/au-re)! - Template catalog items name their runtime provider and the operations it lacks. Asking a Rivet workspace for attachments, previews, terminals or displays returns `409 operation.unsupported`.
+
+- [#208](https://github.com/pufflyai/pocketcoder/pull/208) [`e71b97a`](https://github.com/pufflyai/pocketcoder/commit/e71b97a2912a2e998564dd826c23534bb200d6c3) Thanks [@au-re](https://github.com/au-re)! - Attach a managed session's agent to a workspace on another controller, such as a Rivet Pi agent working in an E2B dev machine, through a short-lived lease that ends when it expires, is revoked, or the workspace stops or is replaced.
+
+- [#209](https://github.com/pufflyai/pocketcoder/pull/209) [`b58fcff`](https://github.com/pufflyai/pocketcoder/commit/b58fcff87b25d6d10b771bfa8cb321dda79a79ea) Thanks [@au-re](https://github.com/au-re)! - Rivet templates can pin CLI packages by version and digest into the agent's shell, with each session's own expiring token, and follow the template's network rules. A renewed session credential no longer makes the session briefly provisioning and minted twice.
+
+- [#202](https://github.com/pufflyai/pocketcoder/pull/202) [`2548e2a`](https://github.com/pufflyai/pocketcoder/commit/2548e2a1de15944141a2b71f7c9dc2868aecc414) Thanks [@au-re](https://github.com/au-re)! - Run service workspaces as actors on a self-hosted Rivet Engine with `POCKETCODER_DRIVER=rivet`.
+
+- [#222](https://github.com/pufflyai/pocketcoder/pull/222) [`676199f`](https://github.com/pufflyai/pocketcoder/commit/676199f85599010e8447eb94195efd5f17bb9251) Thanks [@au-re](https://github.com/au-re)! - Publish Rivet templates from pinned Git commits and show the resolved recipe and package versions.
+
+- [#202](https://github.com/pufflyai/pocketcoder/pull/202) [`2548e2a`](https://github.com/pufflyai/pocketcoder/commit/2548e2a1de15944141a2b71f7c9dc2868aecc414) Thanks [@au-re](https://github.com/au-re)! - Rivet workspaces accept templates with credential slots: model leases go into the workspace's sandbox and are removed when the session ends.
+
+- [#189](https://github.com/pufflyai/pocketcoder/pull/189) [`c79d1e4`](https://github.com/pufflyai/pocketcoder/commit/c79d1e42565ff324fdde6e4bc2aaabd18f8228f4) Thanks [@au-re](https://github.com/au-re)! - Rivet sessions can publish generated files, so managed sessions on self-hosted E2B return downloadable results.
+
+- [#207](https://github.com/pufflyai/pocketcoder/pull/207) [`3c35867`](https://github.com/pufflyai/pocketcoder/commit/3c358670a06cb6d2b36ec767180810539bbce1fe) Thanks [@au-re](https://github.com/au-re)! - Rivet workspaces save each completed turn's files and restore them on a new actor after worker loss, idle release or purge of a sibling. The controller now drops a control connection that sends nothing for 45 seconds, so a frozen worker's workspace is replaced.
+
+- [#196](https://github.com/pufflyai/pocketcoder/pull/196) [`39d3f4c`](https://github.com/pufflyai/pocketcoder/commit/39d3f4c5fc81902882ee0a70c64582968019ddef) Thanks [@au-re](https://github.com/au-re)! - Release a managed session's compute after a profile's `idleSeconds` warm period; the next message resumes the chat on new compute.
+
+- [#197](https://github.com/pufflyai/pocketcoder/pull/197) [`27b3761`](https://github.com/pufflyai/pocketcoder/commit/27b3761d922f78d384acf42311dbca8b4641b5a2) Thanks [@au-re](https://github.com/au-re)! - Add `POST /v1/sessions/{id}/purge` and `client.sessions.purge`, which close a managed session and delete every workspace it used, its saved files, attachments, generated files and history, with one retry-safe receipt.
+
+- [#191](https://github.com/pufflyai/pocketcoder/pull/191) [`c20f43c`](https://github.com/pufflyai/pocketcoder/commit/c20f43c9ca3dc3b5fbff556bffea627f2488ec99) Thanks [@au-re](https://github.com/au-re)! - Managed sessions save their working directory after each completed turn and restore it on new compute.
+
+- [#192](https://github.com/pufflyai/pocketcoder/pull/192) [`0b7928a`](https://github.com/pufflyai/pocketcoder/commit/0b7928ad1a919a19c27b926885276e01e754aef9) Thanks [@au-re](https://github.com/au-re)! - The session conversation reports its last usable recovery point, and a failed file restore ends its request with `restore_failed`.
+
+- [#239](https://github.com/pufflyai/pocketcoder/pull/239) [`cdca126`](https://github.com/pufflyai/pocketcoder/commit/cdca126a73e57d5d23eae629588040867503defa) Thanks [@au-re](https://github.com/au-re)! - Support session attachments, downloadable turn results, template skills and instructions, and A2UI messages on Rivet.
+
+- [#245](https://github.com/pufflyai/pocketcoder/pull/245) [`425ee76`](https://github.com/pufflyai/pocketcoder/commit/425ee7693e738f56f6ad02f5f1e4fde9d8d11f4d) Thanks [@au-re](https://github.com/au-re)! - Run agent and workload templates through one controller, and validate, inspect, and retire template versions from the CLI.
+
+- [#236](https://github.com/pufflyai/pocketcoder/pull/236) [`5c96993`](https://github.com/pufflyai/pocketcoder/commit/5c969931872bd442335474e43112291d7af6a04c) Thanks [@au-re](https://github.com/au-re)! - Show workspace activity for the signed-in user and provide instance-wide activity to administrators.
+
+- [#205](https://github.com/pufflyai/pocketcoder/pull/205) [`3203f69`](https://github.com/pufflyai/pocketcoder/commit/3203f697c7a661c13e598ee831679a7e14cab402) Thanks [@au-re](https://github.com/au-re)! - `pocketcoder.dev/v1` templates can declare a private Git `source`. A workspace created with `source` starts with that revision checked out by the supervisor, using a setup-only credential that the issuer revokes before any service starts. Works on Docker, Kubernetes and E2B; the image must declare the `source-checkout` runtime capability.
+
+- [#193](https://github.com/pufflyai/pocketcoder/pull/193) [`8a346e8`](https://github.com/pufflyai/pocketcoder/commit/8a346e871984b5ac8d2442d4a1d81a8311b48e03) Thanks [@au-re](https://github.com/au-re)! - Workspace details include `provider_artifact`, the exact provider build a workspace started from. E2B launches record their template build.
+
+### Patch Changes
+
+- [#205](https://github.com/pufflyai/pocketcoder/pull/205) [`3203f69`](https://github.com/pufflyai/pocketcoder/commit/3203f697c7a661c13e598ee831679a7e14cab402) Thanks [@au-re](https://github.com/au-re)! - A local Docker controller that does not run as root can delete workspace storage that the workload user wrote, such as a source checkout. Before, such a workspace stayed `terminating`.
+
+- [#228](https://github.com/pufflyai/pocketcoder/pull/228) [`3108249`](https://github.com/pufflyai/pocketcoder/commit/31082497478b57af52eaab97ce11e21f9dd551a1) Thanks [@au-re](https://github.com/au-re)! - Reduce repeated database reads when recovering managed sessions and dispatching their requests. Keep managed sessions ready while their credentials renew and read only the session that owns each credential.
+
+- [#203](https://github.com/pufflyai/pocketcoder/pull/203) [`b3fb7b2`](https://github.com/pufflyai/pocketcoder/commit/b3fb7b2f1a4789dd219113275d321db9aefd415f) Thanks [@au-re](https://github.com/au-re)! - A finite process that runs longer than one scheduler tick keeps its exit code and outputs instead of settling as `unknown`.
+
+- [#215](https://github.com/pufflyai/pocketcoder/pull/215) [`df18afc`](https://github.com/pufflyai/pocketcoder/commit/df18afc2aae5826c629199303926b08e7ae27797) Thanks [@au-re](https://github.com/au-re)! - Keep screencast frames at the configured pace during delivery.
+
+- [#190](https://github.com/pufflyai/pocketcoder/pull/190) [`903ce13`](https://github.com/pufflyai/pocketcoder/commit/903ce1341703fa9fad99642c89bb130491ce24db) Thanks [@au-re](https://github.com/au-re)! - Managed sessions keep their context when an agent restarts on the same compute: each request now carries the completed history, and interrupted, canceled or failed turns are no longer replayed as model context.
+
 ## 0.15.5
 
 ### Patch Changes
