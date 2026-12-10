@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["stack-chart.ts", "stack-chart.test.ts", "stack/key-sync.ts"]
+  "include": ["stack-chart.ts", "stack-chart.test.ts", "stack/*.ts"]
 }
