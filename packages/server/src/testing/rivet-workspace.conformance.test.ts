@@ -266,7 +266,7 @@ test.skipIf(!dockerAvailable || !workloadPath)(
       };
     });
     try {
-      const ready = async (id: string) =>
+      const ready = async (id: string, label: string) =>
         waitFor(
           async () => {
             const workspace = await rivet.sdk.workspaces.get(id);
@@ -274,11 +274,11 @@ test.skipIf(!dockerAvailable || !workloadPath)(
             return workspace.state === "ready" ? workspace : undefined;
           },
           120_000,
-          id,
+          `${label} ${id}`,
         );
       const [agent, vm] = await Promise.all([
-        rivet.launch({ ...rivet.worker.template, kind: "agent" }).then(ready),
-        rivet.launch(workload).then(ready),
+        rivet.launch({ ...rivet.worker.template, kind: "agent" }).then((id) => ready(id, "Rivet agent")),
+        rivet.launch(workload).then((id) => ready(id, "E2B workload")),
       ]);
       expect(agent.provider_kind).toBe("rivet");
       expect(vm.provider_kind).toBe("e2b");
@@ -294,6 +294,9 @@ test.skipIf(!dockerAvailable || !workloadPath)(
       );
       expect(receipt.phase).toBe("terminal");
       expect((await rivet.sdk.workspaces.get(vm.id)).state).toBe("ready");
+    } catch (error) {
+      console.error(rivet.logs());
+      throw error;
     } finally {
       await rivet.close();
     }
