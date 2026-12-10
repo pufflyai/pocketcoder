@@ -1,5 +1,41 @@
 # @pstdio/pocketcoder-sdk
 
+## 0.12.0
+
+### Minor Changes
+
+- [#243](https://github.com/pufflyai/pocketcoder/pull/243) [`ac3c045`](https://github.com/pufflyai/pocketcoder/commit/ac3c0451bfc4648788559d07dae2c431f6dc345f) Thanks [@au-re](https://github.com/au-re)! - Open terminals and displays on E2B development workloads, which expire after their configured idle time.
+
+- [#226](https://github.com/pufflyai/pocketcoder/pull/226) [`9698c35`](https://github.com/pufflyai/pocketcoder/commit/9698c3515bcc19dcb290cec644e8d39867d5059d) Thanks [@au-re](https://github.com/au-re)! - Pause idle managed E2B workspaces and resume the same sandbox when a session needs it.
+
+- [#211](https://github.com/pufflyai/pocketcoder/pull/211) [`cdc311b`](https://github.com/pufflyai/pocketcoder/commit/cdc311b6a6c6ad9f14de566e7e93732f91be24c2) Thanks [@au-re](https://github.com/au-re)! - Let E2B CI job templates ask for their own container engine.
+
+- [#213](https://github.com/pufflyai/pocketcoder/pull/213) [`38b09c8`](https://github.com/pufflyai/pocketcoder/commit/38b09c8bf5af99b6690267951e270536fd0dd672) Thanks [@au-re](https://github.com/au-re)! - Validate, publish, and list pinned Git workspace recipes with their resolved E2B builds.
+
+- [#202](https://github.com/pufflyai/pocketcoder/pull/202) [`2548e2a`](https://github.com/pufflyai/pocketcoder/commit/2548e2a1de15944141a2b71f7c9dc2868aecc414) Thanks [@au-re](https://github.com/au-re)! - Template catalog items name their runtime provider and the operations it lacks. Asking a Rivet workspace for attachments, previews, terminals or displays returns `409 operation.unsupported`.
+
+- [#208](https://github.com/pufflyai/pocketcoder/pull/208) [`e71b97a`](https://github.com/pufflyai/pocketcoder/commit/e71b97a2912a2e998564dd826c23534bb200d6c3) Thanks [@au-re](https://github.com/au-re)! - Attach a managed session's agent to a workspace on another controller, such as a Rivet Pi agent working in an E2B dev machine, through a short-lived lease that ends when it expires, is revoked, or the workspace stops or is replaced.
+
+- [#209](https://github.com/pufflyai/pocketcoder/pull/209) [`b58fcff`](https://github.com/pufflyai/pocketcoder/commit/b58fcff87b25d6d10b771bfa8cb321dda79a79ea) Thanks [@au-re](https://github.com/au-re)! - Rivet templates can pin CLI packages by version and digest into the agent's shell, with each session's own expiring token, and follow the template's network rules. A renewed session credential no longer makes the session briefly provisioning and minted twice.
+
+- [#222](https://github.com/pufflyai/pocketcoder/pull/222) [`676199f`](https://github.com/pufflyai/pocketcoder/commit/676199f85599010e8447eb94195efd5f17bb9251) Thanks [@au-re](https://github.com/au-re)! - Publish Rivet templates from pinned Git commits and show the resolved recipe and package versions.
+
+- [#196](https://github.com/pufflyai/pocketcoder/pull/196) [`39d3f4c`](https://github.com/pufflyai/pocketcoder/commit/39d3f4c5fc81902882ee0a70c64582968019ddef) Thanks [@au-re](https://github.com/au-re)! - Release a managed session's compute after a profile's `idleSeconds` warm period; the next message resumes the chat on new compute.
+
+- [#197](https://github.com/pufflyai/pocketcoder/pull/197) [`27b3761`](https://github.com/pufflyai/pocketcoder/commit/27b3761d922f78d384acf42311dbca8b4641b5a2) Thanks [@au-re](https://github.com/au-re)! - Add `POST /v1/sessions/{id}/purge` and `client.sessions.purge`, which close a managed session and delete every workspace it used, its saved files, attachments, generated files and history, with one retry-safe receipt.
+
+- [#192](https://github.com/pufflyai/pocketcoder/pull/192) [`0b7928a`](https://github.com/pufflyai/pocketcoder/commit/0b7928ad1a919a19c27b926885276e01e754aef9) Thanks [@au-re](https://github.com/au-re)! - The session conversation reports its last usable recovery point, and a failed file restore ends its request with `restore_failed`.
+
+- [#239](https://github.com/pufflyai/pocketcoder/pull/239) [`cdca126`](https://github.com/pufflyai/pocketcoder/commit/cdca126a73e57d5d23eae629588040867503defa) Thanks [@au-re](https://github.com/au-re)! - Support session attachments, downloadable turn results, template skills and instructions, and A2UI messages on Rivet.
+
+- [#245](https://github.com/pufflyai/pocketcoder/pull/245) [`425ee76`](https://github.com/pufflyai/pocketcoder/commit/425ee7693e738f56f6ad02f5f1e4fde9d8d11f4d) Thanks [@au-re](https://github.com/au-re)! - Run agent and workload templates through one controller, and validate, inspect, and retire template versions from the CLI.
+
+- [#236](https://github.com/pufflyai/pocketcoder/pull/236) [`5c96993`](https://github.com/pufflyai/pocketcoder/commit/5c969931872bd442335474e43112291d7af6a04c) Thanks [@au-re](https://github.com/au-re)! - Show workspace activity for the signed-in user and provide instance-wide activity to administrators.
+
+- [#205](https://github.com/pufflyai/pocketcoder/pull/205) [`3203f69`](https://github.com/pufflyai/pocketcoder/commit/3203f697c7a661c13e598ee831679a7e14cab402) Thanks [@au-re](https://github.com/au-re)! - `pocketcoder.dev/v1` templates can declare a private Git `source`. A workspace created with `source` starts with that revision checked out by the supervisor, using a setup-only credential that the issuer revokes before any service starts. Works on Docker, Kubernetes and E2B; the image must declare the `source-checkout` runtime capability.
+
+- [#193](https://github.com/pufflyai/pocketcoder/pull/193) [`8a346e8`](https://github.com/pufflyai/pocketcoder/commit/8a346e871984b5ac8d2442d4a1d81a8311b48e03) Thanks [@au-re](https://github.com/au-re)! - Workspace details include `provider_artifact`, the exact provider build a workspace started from. E2B launches record their template build.
+
 ## 0.11.1
 
 ### Patch Changes
