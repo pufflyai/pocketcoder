@@ -6,7 +6,7 @@ for a reviewed build. Refresh the signed indexes when the scanner flags a
 package or an upstream mirror returns HTTP 404 for a pinned package.
 The cache filenames come from apk and depend on the repository URL and architecture. Do not rename them.
 
-The current main revision is `v3.24.4-290-gdcaaa10167b` and the community
+The current main revision is `v3.24.4-301-g66869b7995d` and the community
 revision is `v3.24.4-286-g23650264ce8` for both architectures.
 `SHA256SUMS` binds the copied bytes. Installation still verifies the signed
 indexes and each downloaded package against the base image's trusted keys.

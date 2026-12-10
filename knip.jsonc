@@ -23,6 +23,7 @@
         "deploy/image/browser-harness.ts",
         "deploy/digitalocean/production/run-access.ts",
         "deploy/e2b-kubernetes/cross-worker-proof.ts",
+        "deploy/helm/stack/key-sync.ts",
         "scripts/native-startup-runner.ts",
         "scripts/upgrade/seed-previous-release.ts",
         "examples/e2e/managed-interruption-child.ts",

@@ -95,6 +95,10 @@ to Engine pods.
 
 ## Install
 
+The [combined Helm chart](deployment.md#install-the-controller-rivet-and-e2b-together)
+installs the Engine, workers and operator in the release namespace. Use that
+namespace in the check and upgrade commands below.
+
 Build and push the reference image for the operator and Engine checks:
 
 ```sh

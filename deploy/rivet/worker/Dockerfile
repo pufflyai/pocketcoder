@@ -9,7 +9,7 @@ RUN bun install --production --frozen-lockfile
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 WORKDIR /opt/worker
 COPY --from=deps /opt/worker/node_modules ./node_modules
-COPY package.json worker.ts operator.ts check.ts ./
+COPY --chmod=0644 package.json worker.ts operator.ts check.ts ./
 ENV NODE_ENV=production HOME=/tmp
 USER 1000:1000
 CMD ["node", "worker.ts"]
