@@ -2,6 +2,8 @@ import type {
   GitTemplateRecipe,
   RuntimeTemplatePolicy,
   TemplateManifest,
+  TemplateUsage,
+  TemplateUsageKind,
   WorkloadTemplate,
 } from "@pstdio/pocketcoder-contracts";
 
@@ -47,6 +49,11 @@ export interface TemplateStore {
   ): Promise<{ row: TemplateRow; created: boolean }>;
   retireTemplate(actorKeyId: string, name: string, version: string): Promise<TemplateRow>;
   upsertTemplate(input: TemplateUpsert): Promise<UpsertResult>;
+  listTemplateUsage(
+    principalId: string,
+    template: Pick<TemplateRow, "id" | "digest">,
+    options: { kind: TemplateUsageKind; templateNames: string[]; after?: string; limit: number },
+  ): Promise<TemplateUsage[]>;
   listTemplates(names: string[] | null): Promise<TemplateRow[]>;
   getTemplate(name: string, version?: string): Promise<TemplateRow | null>;
 }

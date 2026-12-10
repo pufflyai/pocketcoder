@@ -170,51 +170,33 @@ and [the security boundary](security.md#container-engines-for-ci-jobs).
 
 ## Choose a runtime: Rivet or E2B
 
-The controller's `POCKETCODER_DRIVER` picks where every workspace runs. Templates
-cannot pick it. For managed sessions, two providers fit:
+Set the v1 template's top-level `kind` to `agent` for Rivet or `workload`
+for E2B. One controller can serve both at once. Set the connection details
+for both runtimes and use an agent listener origin that both can reach.
 
-| | Rivet (`rivet`) | E2B (`e2b`) |
+| Kind | Runs on | Use for |
 | --- | --- | --- |
-| Workspace | One Rivet actor in a shared worker process | One Firecracker VM with Docker inside |
-| Agent sandbox | An agentOS virtual machine: private files, the template's network rules, pinned CLI packages | The template's container: full Linux, own network rules |
-| Start | A new actor is connectable in about 100 ms while a worker is connected | A VM boot plus the container start |
-| Use for | Lightweight chats with file and shell tools | Dev servers, test jobs, previews, anything that needs real Linux |
-| Setup | [Rivet Engine](rivet-engine.md#connect-pocketcoder) | [Self-hosted E2B](e2b-rivet.md) |
+| `agent` | [Rivet Engine](rivet-engine.md#connect-pocketcoder) | Managed sessions with an isolated agentOS sandbox and pinned CLI packages |
+| `workload` | [Self-hosted E2B](e2b-rivet.md) | Linux services, previews, private source checkouts and finite jobs |
 
-Both run the same managed API: sessions, requests with request IDs, cancel,
-history replay after new compute, owner limits and model leases. They differ in
-the operations below.
+Agent templates use a single session service. They can use credential slots
+and restricted networking without private addresses. Workload templates can
+use a service or finite-process profile. Validation names any fields that the
+selected runtime cannot use.
 
-| Operation | Rivet | E2B |
-| --- | --- | --- |
-| Managed requests, history, cancel, close | yes | yes |
-| Expiring credential slots (model leases) | yes | yes |
-| Attachments (immutable input files) | no | yes |
-| Previews | no | yes |
-| Terminals and displays | no | not qualified |
-| Restricted outbound networking | yes, without `allowPrivate` | yes |
-| Pinned CLI packages (`spec.packages`) | yes | no, refused at launch; install the CLI in the image |
-| Private source checkout | no | yes |
-| Finite processes (CI jobs) | no | yes |
-| Checkpoints | no | no |
+Before enabling both runtimes on an existing controller, publish a new version
+of each inline template with `kind: Template`. Use `agent` or `workload` for the
+new version and update each managed profile to pin it. Historical versions
+remain readable. A session with an unsupported template reports
+`template_unavailable` and releases its placement reservation.
 
-The template catalog shows the provider and the operations it lacks in each
-item's `provider` field. A request for one of them gets `409 operation.unsupported`
-before any state check. See [unsupported operations](api.md#unsupported-operations).
-
-A Rivet template is a `service` template whose `image` and pins match the
-deployed worker. The worker reports its image, descriptor and measured artifact
-digests, and the driver checks them like an image's `workload.json`. Pick the
-runner with the last word of the session command: `session pi` runs Pi in the
-agentOS sandbox. Templates with mounts, mounted secrets, a source checkout, a
-restore, a private image pull or an `allowPrivate` network rule are refused
-before launch. The agentOS sandbox never reaches private, loopback or link-local
-addresses, so such a rule could not work.
+The catalog's `provider` field identifies the runtime and its unsupported
+operations. See [unsupported operations](api.md#unsupported-operations).
 
 ## Use an E2B workspace as a development machine
 
-Run the controller with `POCKETCODER_DRIVER=e2b` and publish a v1 template
-with a `service` profile. For a machine with a terminal or display, set
+Configure E2B on the controller and publish a v1 template with `kind: workload`
+and a `service` profile. For a machine with a terminal or display, set
 `spec.lifecycle.timeouts.idle` to the time it can sit unused. A Rivet
 session can use a checkout through an attach lease. Keeping the lease open does
 not keep the machine running. Terminal input, display controls and running
@@ -350,9 +332,9 @@ Docker, with a stand-in CLI and delegator, through the installed SDK.
 
 ## Alpha runtime reference
 
-The rest of this page describes the existing `v1alpha1` runtime. It is not a
-translation of the canonical format. See [migration](migration.md) for deliberate
-replacement and immutable snapshot support checks.
+The sections below cover `v1alpha1` on legacy Docker and Kubernetes deployments.
+Hosted controllers use `pocketcoder.dev/v1`. See [migration](migration.md) for
+immutable snapshot support checks.
 
 ## Alpha template format
 
@@ -481,7 +463,16 @@ HTTPS methods or paths, and it blocks SSH and other non-HTTP protocols.
 - invalid domains, IP literals, arbitrary wildcards, ports outside 1–65535, or proxy variables in
   a restricted template.
 
-Check any file offline with `pcd templates validate <file>`.
+Check a v1 file offline with `pcd templates validate <file>`. It prints the
+field and reason for each error. Hosted controllers use `pocketcoder.dev/v1`.
+Legacy Docker and Kubernetes deployments can still read their alpha manifests
+during their migration.
+
+Run `pcd templates usage <name> <version>` to see the sessions or workloads
+using a version. Use `--kind session` or `--kind workload` to choose which to
+inspect. Run `pcd templates retire <name> <version>` to prevent new launches
+from that version. A profile can pin an available version with
+`templateVersion` while another profile uses a newer version.
 
 ## Persistence, source, and secrets
 

@@ -31,3 +31,16 @@
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if .Values.rivet.enabled }}
+{{- if ne .Values.driver "e2b" }}
+{{- fail "rivet.enabled requires driver e2b for workloads" }}
+{{- end }}
+{{- range $name := list "endpoint" "namespace" "pool" "workerNamespace" }}
+{{- if empty (get $.Values.rivet $name) }}
+{{- fail (printf "rivet.%s is required when Rivet is enabled" $name) }}
+{{- end }}
+{{- end }}
+{{- if empty .Values.rivet.tokenSecret.name }}
+{{- fail "rivet.tokenSecret.name is required when Rivet is enabled" }}
+{{- end }}
+{{- end }}

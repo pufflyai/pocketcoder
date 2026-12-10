@@ -76,6 +76,17 @@ e2b:
   workloadLimits: {}
   inputStorage: {}
 
+# Add an existing Rivet Engine to an E2B controller for agent templates.
+rivet:
+  enabled: false
+  endpoint: ""
+  namespace: ""
+  pool: ""
+  workerNamespace: rivet
+  tokenSecret:
+    name: ""
+    key: token
+
 # Workspaces run as Jobs in this namespace (default: the release namespace).
 workspace:
   namespace: ""

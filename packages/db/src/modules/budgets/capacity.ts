@@ -49,7 +49,8 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
     });
   }
   return {
-    cancelPlacement: (identity, workspaceId, at) => cancelManagedPlacement(context, identity, workspaceId, at),
+    cancelPlacement: (identity, workspaceId, at, state) =>
+      cancelManagedPlacement(context, identity, workspaceId, at, state),
     retire: (identity, at) => retireManagedWorkspace(context, identity, at),
     reserve: (identity, generation, at) => reserveManagedPlacement(context, identity, generation, at),
     async drains() {

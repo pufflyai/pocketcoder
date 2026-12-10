@@ -40,20 +40,20 @@ export function assertCompatibleBackends(
   }: Pick<ServerConfig, "storageBackend" | "secretProvider"> & { inputProjection: boolean; warmPools: number },
 ): void {
   if (driverKind === "docker" && ["controller-archive", "kubernetes-shared"].includes(storageBackend)) {
-    throw new Error("POCKETCODER_DRIVER=docker cannot use controller-archive storage");
+    throw new Error("Docker cannot use `POCKETCODER_STORAGE_BACKEND=controller-archive` or Kubernetes shared storage");
   }
   if (driverKind === "kubernetes" && storageBackend === "filesystem") {
     throw new Error("POCKETCODER_STORAGE_BACKEND=filesystem cannot be used with Kubernetes");
   }
   if (driverKind === "docker" && secretProvider === "kubernetes") {
-    throw new Error("POCKETCODER_DRIVER=docker cannot use the Kubernetes secret provider");
+    throw new Error("Docker cannot use the Kubernetes secret provider");
   }
   if (driverKind === "kubernetes" && secretProvider === "file") {
     throw new Error("POCKETCODER_SECRET_PROVIDER=file cannot be used with Kubernetes");
   }
   // On E2B, filesystem storage only holds finite job outputs copied back from the VMs.
   if (
-    driverKind === "e2b" &&
+    (driverKind === "e2b" || driverKind === "hosted") &&
     (!inputProjection ||
       !["disabled", "filesystem"].includes(storageBackend) ||
       secretProvider !== "disabled" ||

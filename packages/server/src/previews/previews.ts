@@ -72,7 +72,10 @@ export function composePreviews(deps: {
     app.post("/v1/workspaces/:id/previews/:name", requireScope("previews:open"), async (c) => {
       const name = PreviewNameSchema.safeParse(c.req.param("name"));
       if (!name.success) throw new ApiError("validation.invalid", "Invalid preview name.");
-      deps.provider.require("previews");
+      const workspace = deps.provider.routesByTemplate
+        ? await deps.service.getOwned(c.get("principal"), c.req.param("id"))
+        : undefined;
+      deps.provider.require("previews", workspace);
       const id = c.req.param("id");
       const body = await c.req.text();
       let input: unknown = {};

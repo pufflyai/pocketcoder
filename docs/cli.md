@@ -188,11 +188,13 @@ files and mounts. Supported types are `registry` and `setup-issuer`. See the
 ## Templates
 
 ```sh
-pcd templates validate examples/templates/*.json # validate manifests offline, no server needed
+pcd templates validate examples/workloads/finite-process.json # validate a v1 template offline
 pcd templates render <manifest> --image <repo@sha256:digest> --out <directory> \
   [--set '<json-pointer>=<json-value>']...
 pcd templates list [--json]                      # versions the key may launch; --json adds the runtime provider
 pcd templates import <directory>                 # publish reviewed versions over HTTP
+pcd templates usage <name> <version>             # see sessions or workloads using this version
+pcd templates retire <name> <version>            # prevent new launches using this version
 pcd templates validate-git <url> <commit> <path>   # resolve a reviewed Git recipe without publishing
 pcd templates publish-git <url> <commit> <path>    # publish a resolved Git recipe
 ```

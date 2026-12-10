@@ -146,6 +146,11 @@ spec:
               mountPath: /etc/pocketcoder/e2b
               readOnly: true
             {{- end }}
+            {{- if .Values.rivet.enabled }}
+            - name: rivet-token
+              mountPath: /etc/pocketcoder/rivet
+              readOnly: true
+            {{- end }}
             {{- if .Values.principals.config }}
             - name: principals
               mountPath: /etc/pocketcoder/principals
@@ -198,6 +203,15 @@ spec:
             items:
               - key: {{ .Values.e2b.apiKeySecret.key }}
                 path: team-api-key
+        {{- end }}
+        {{- if .Values.rivet.enabled }}
+        - name: rivet-token
+          secret:
+            secretName: {{ .Values.rivet.tokenSecret.name }}
+            defaultMode: 288
+            items:
+              - key: {{ .Values.rivet.tokenSecret.key }}
+                path: client-token
         {{- end }}
         {{- if .Values.principals.config }}
         - name: principals

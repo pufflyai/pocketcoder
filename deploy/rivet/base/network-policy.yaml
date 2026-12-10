@@ -28,6 +28,12 @@ spec:
           podSelector:
             matchLabels:
               app: pocketcoder-server
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: pocketcoder
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pocketcoder-server
     - ports:
         - { port: 6421 }
       from:
@@ -72,6 +78,15 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: rivet-engine
+    - ports:
+        - { port: 7081 }
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: pocketcoder
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pocketcoder-server
     # Guests may reach public services. Private ranges, including the cloud metadata
     # server and the Kubernetes API, stay closed. Add the model gateway explicitly.
     - to:

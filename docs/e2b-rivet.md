@@ -1,7 +1,6 @@
 # Self-hosted E2B workspaces with Rivet Sandbox Agent
 
-Use `POCKETCODER_DRIVER=e2b` to run PocketCoder service templates and finite
-process templates, such as CI jobs, on a private,
+Use E2B to run v1 `workload` templates for services and finite jobs on a private,
 self-hosted E2B installation. PocketCoder keeps the template catalog, HTTP API,
 CLI, SDK, and conversation history. Rivet Sandbox Agent runs the coding agent
 and sends structured events to the PocketCoder session producer. The example
@@ -103,7 +102,6 @@ raise them in E2B's `tiers`, `default_limits` and `project_limits` tables:
 
 | Setting | Value |
 | --- | --- |
-| `POCKETCODER_DRIVER` | `e2b` |
 | `POCKETCODER_E2B_API_URL` | Origin of the private E2B control API |
 | `POCKETCODER_E2B_SANDBOX_URL` | Origin of the private E2B sandbox proxy |
 | `POCKETCODER_E2B_API_KEY_FILE` | File containing the E2B team key, readable only by the controller |
@@ -133,6 +131,33 @@ pcd workspaces create --template rivet-pi --wait
 pcd workspaces chat --id "$workspace_id"
 pcd workspaces cancel --id "$workspace_id"
 ```
+
+## Connect the Helm controller to both runtimes
+
+With the chart's E2B settings in place, configure the existing [Rivet
+Engine](rivet-engine.md) and its worker pool on the same controller:
+
+```yaml
+driver: e2b
+rivet:
+  enabled: true
+  endpoint: http://rivet-engine.rivet.svc:6420
+  namespace: default
+  pool: default
+  workerNamespace: rivet
+  tokenSecret:
+    name: rivet-client-token
+    key: token
+```
+
+Project the rotating Rivet client token into a Secret in the controller's
+namespace. The chart mounts it in the server container. Allow the controller
+to call the Engine on TCP port 6420 and allow Rivet workers to reach the
+controller's agent Service. The reference Rivet policies allow chart pods
+labeled `app.kubernetes.io/name: pocketcoder-server` in the `pocketcoder`
+namespace, with an agent port of 7081. Update those policies if your install
+uses a different namespace or port. The agent Service address must also
+be reachable from the E2B VMs.
 
 ## Managed sessions
 

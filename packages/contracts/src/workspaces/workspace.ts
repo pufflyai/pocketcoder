@@ -223,6 +223,7 @@ export const WorkspaceListQuerySchema = z.object({
 });
 
 export const TemplateListItemSchema = z.object({
+  kind: z.enum(["agent", "workload"]).optional(),
   recipe: GitTemplateRecipeItemSchema.optional(),
   name: z.string(),
   version: z.string(),
@@ -233,3 +234,14 @@ export const TemplateListItemSchema = z.object({
 });
 
 export type TemplateListItem = z.infer<typeof TemplateListItemSchema>;
+
+export const TemplateUsageKindSchema = z.enum(["session", "workload"]);
+export type TemplateUsageKind = z.infer<typeof TemplateUsageKindSchema>;
+
+const TemplateUsageSchema = z.object({
+  id: z.uuid(),
+  kind: TemplateUsageKindSchema,
+  state: z.string(),
+});
+export type TemplateUsage = z.infer<typeof TemplateUsageSchema>;
+export const TemplateUsagePageSchema = CursorPageSchema(TemplateUsageSchema);

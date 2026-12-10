@@ -34,7 +34,7 @@ describe("yargs command tree", () => {
 
   test("createCli.parseAsync runs the selected command handler", async () => {
     const entry = resolve(import.meta.dir, "command-tree.ts");
-    const template = resolve(import.meta.dir, "../../../../examples/templates/fixture-echo.json");
+    const template = resolve(import.meta.dir, "../../../../examples/workloads/finite-process.json");
     const script = [
       `import { createCli } from ${JSON.stringify(entry)};`,
       `await createCli(["templates", "validate", ${JSON.stringify(template)}]).parseAsync();`,
@@ -55,7 +55,7 @@ describe("yargs command tree", () => {
 
     expect(stderr).toBe("");
     expect(exitCode).toBe(0);
-    expect(stdout).toContain("fixture-echo@1.0.0");
+    expect(stdout).toContain("workload-fixture@1.0.0");
   });
 
   test("action help does not load the project environment", async () => {

@@ -10,10 +10,6 @@ import type {
 import type { WorkspaceRow } from "../types";
 import type { InputProjectionRef, InputProjectionStorage, PublishedInputProjection } from "./inputs";
 
-// The single workspace-driver contract. Docker (development) and Kubernetes
-// (production) implement the same interface; deployment configuration selects
-// exactly one driver. Neither templates nor callers can select it.
-
 export interface ProviderRef {
   kind: string;
   id: string;
@@ -80,6 +76,12 @@ export class SharedStorageUnavailableError extends Error {
 
 export interface WorkspaceDriver {
   readonly kind: string;
+  // A controller with both hosted runtimes selects the driver from the immutable template.
+  forTemplate?(template: {
+    spec: TemplateSnapshot["spec"];
+    manifest?: TemplateSnapshot["manifest"] | null;
+  }): WorkspaceDriver | undefined;
+  forProvider?(kind: string): WorkspaceDriver;
   // Input storage profiles this deployment can qualify. Omitted means the Docker controller-readonly profile.
   readonly inputStorageProfiles?: readonly InputProjectionStorage["profile"][];
   // Operations this provider cannot serve. The API refuses them with operation.unsupported.
@@ -89,7 +91,10 @@ export interface WorkspaceDriver {
   uncommittedWarmProvider?(runtime: { id: string; templateDigest: string }): Promise<ProviderRef>;
   // Resolves null when the driver proves the launch left no provider object.
   uncommittedProvider?(
-    workspace: Pick<WorkspaceRow, "id" | "templateDigest" | "registrationExpiresAt">,
+    workspace: Pick<
+      WorkspaceRow,
+      "id" | "templateDigest" | "registrationExpiresAt" | "templateSnapshot" | "providerKind"
+    >,
     at: Date,
   ): Promise<ProviderRef | null>;
   // Throws, naming the cause, when configured shared storage cannot serve launches; readiness reports it.

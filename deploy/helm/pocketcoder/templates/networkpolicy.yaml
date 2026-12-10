@@ -11,12 +11,20 @@ spec:
       {{- include "pocketcoder.selector" . | nindent 6 }}
   policyTypes: ["Ingress"]
   ingress:
-    # Workspaces reach only the agent listener: Jobs from their namespace, E2B VMs from their workers.
+    # Only workspace peers reach the agent listener.
     - from:
         {{- if eq .Values.driver "e2b" }}
         {{- range .Values.e2b.workerCidrs }}
         - ipBlock:
             cidr: {{ . }}
+        {{- end }}
+        {{- if .Values.rivet.enabled }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.rivet.workerNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rivet-worker
         {{- end }}
         {{- else }}
         - namespaceSelector:

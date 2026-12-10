@@ -41,7 +41,7 @@ test("connects to a Rivet Engine pool with a client token read from its mounted 
   // The operator replaces the one-day token in place; the controller picks it up without a restart.
   await writeFile(env.POCKETCODER_RIVET_TOKEN_FILE, "next-token\n");
   expect(config.token()).toBe("next-token");
-  expect(loadConfig({ ...env, POCKETCODER_DRIVER: "rivet" })).toMatchObject({ driverKind: "rivet" });
+  expect(loadConfig(env)).toMatchObject({ driverKind: "rivet" });
 });
 
 test.each([
@@ -65,7 +65,6 @@ test("refuses an empty token file and persistent storage", async () => {
   expect(() =>
     loadConfig({
       ...env,
-      POCKETCODER_DRIVER: "rivet",
       POCKETCODER_STORAGE_BACKEND: "filesystem",
       POCKETCODER_WORKSPACE_DATA_DIR: "/tmp/work",
       POCKETCODER_CHECKPOINT_DIR: "/tmp/checkpoints",

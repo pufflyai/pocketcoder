@@ -14,6 +14,7 @@ import { templateAuthorized } from "../workspaces/service";
 import type { GitRecipeOptions } from "./git-recipe";
 import { safeTemplateItem } from "./template-item";
 import { registerTemplateMutations } from "./template-mutations";
+import { registerTemplateUsage } from "./template-usage";
 
 export function registerCatalogRoutes({
   app,
@@ -29,6 +30,7 @@ export function registerCatalogRoutes({
   gitRecipes?: GitRecipeOptions;
 }) {
   registerTemplateMutations(app, store, provider, egressImage, gitRecipes);
+  registerTemplateUsage(app, store);
   app.openapi(
     createRoute({
       method: "get",

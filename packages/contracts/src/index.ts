@@ -271,14 +271,7 @@ export {
   renderWorkloadTemplateManifest,
   type TemplateRenderOptions,
 } from "./templates/template-render";
-export * from "./templates/workload-admission";
-export * from "./templates/workload-capabilities";
-export * from "./templates/workload-container-engine";
-export * from "./templates/workload-format";
-export * from "./templates/workload-input-schema";
-export * from "./templates/workload-packages";
-export * from "./templates/workload-policy";
-export * from "./templates/workload-template";
+export * from "./templates/workloads";
 export {
   type ClientTerminalMessage,
   ClientTerminalMessageSchema,
@@ -335,6 +328,10 @@ export {
   type TemplateListItem,
   TemplateListItemSchema,
   TemplateRefSchema,
+  type TemplateUsage,
+  type TemplateUsageKind,
+  TemplateUsageKindSchema,
+  TemplateUsagePageSchema,
   WORKSPACE_STATES,
   type WorkspaceCreateRequest,
   WorkspaceCreateRequestSchema,

@@ -130,7 +130,8 @@ export class SchedulerAdmission {
   }
 
   async launch(row: WorkspaceRow): Promise<boolean> {
-    const { store, driver, secrets } = this.context.deps;
+    const { store, driver: controllerDriver, secrets } = this.context.deps;
+    const driver = controllerDriver.forTemplate?.(row.templateSnapshot) ?? controllerDriver;
     if (!(await this.authorized(row))) return false;
     if (this.context.deps.admissionFenced?.()) return false;
     const now = this.context.now();
@@ -163,8 +164,8 @@ export class SchedulerAdmission {
         mounts,
         secrets: runtimeSecrets,
       });
-      await store.updateWorkspace(row.id, { providerKind: driver.kind, providerRef: ref }, this.context.now());
-      await this.prepareRuntime({ ...claimed, providerKind: driver.kind, providerRef: ref });
+      await store.updateWorkspace(row.id, { providerKind: ref.kind, providerRef: ref }, this.context.now());
+      await this.prepareRuntime({ ...claimed, providerKind: ref.kind, providerRef: ref });
       return true;
     } catch (err) {
       if (capacityDenied(err, providerCreationStarted)) {

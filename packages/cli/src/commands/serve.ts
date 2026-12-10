@@ -9,11 +9,7 @@ export function addServeCommand(parser: Argv) {
     (command) =>
       command
         .option("dir", { type: "string", description: "Data folder (default: ./pc_data)" })
-        .option("http", { type: "string", description: "Operator bind address (default: 127.0.0.1:8090)" })
-        .option("driver", {
-          choices: ["docker", "kubernetes"] as const,
-          description: "Workspace driver (default: docker)",
-        }),
+        .option("http", { type: "string", description: "Operator bind address (default: 127.0.0.1:8090)" }),
     async (flags) => {
       const [{ loadConfig }, { runPocketCoderServerUntilSignal }, { storeKind }] = await Promise.all([
         import("@pstdio/pocketcoder-server/config"),
@@ -29,7 +25,6 @@ export function addServeCommand(parser: Argv) {
       }
       if (typeof flags.dir === "string") env.POCKETCODER_DIR = flags.dir;
       if (typeof flags.http === "string") env.POCKETCODER_HTTP = flags.http;
-      if (typeof flags.driver === "string") env.POCKETCODER_DRIVER = flags.driver;
       await runPocketCoderServerUntilSignal(loadConfig(env));
     },
   );

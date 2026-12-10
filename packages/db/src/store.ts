@@ -28,6 +28,7 @@ import { createPreviewGrants } from "./modules/previews/grants";
 import { createWorkspaceLeases } from "./modules/secrets/leases";
 import { createSecrets } from "./modules/secrets/repository";
 import { createTemplates } from "./modules/templates/repository";
+import { createTemplateUsage } from "./modules/templates/usage";
 import { createTerminals } from "./modules/terminals/repository";
 import { createWarmPools } from "./modules/warm-pools/repository";
 import { createWorkspaceActivity } from "./modules/workspaces/activity";
@@ -93,6 +94,7 @@ export class DatabaseStore implements Store {
     const templates = createTemplates(context);
     this.upsertTemplate = templates.upsertTemplate;
     this.listTemplates = templates.listTemplates;
+    this.listTemplateUsage = createTemplateUsage(context);
     this.getTemplate = templates.getTemplate;
     this.publishTemplate = templates.publishTemplate;
     this.retireTemplate = journal.after(templates.retireTemplate);
@@ -255,6 +257,7 @@ export class DatabaseStore implements Store {
   readonly close: Store["close"];
   readonly acquireCoordinatorLease: Store["acquireCoordinatorLease"];
   readonly upsertTemplate: Store["upsertTemplate"];
+  readonly listTemplateUsage: Store["listTemplateUsage"];
   readonly listTemplates: Store["listTemplates"];
   readonly getTemplate: Store["getTemplate"];
   readonly publishTemplate: Store["publishTemplate"];

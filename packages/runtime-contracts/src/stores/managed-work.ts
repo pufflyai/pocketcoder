@@ -116,7 +116,7 @@ export interface ManagedCapacityRecord {
 }
 export interface ManagedCapacityStore {
   reserve(identity: ManagedSessionIdentity, generation: number, at: Date): Promise<ManagedPlacementIntent | null>;
-  cancelPlacement(identity: ManagedSessionIdentity, workspaceId: string, at: Date): Promise<boolean>;
+  cancelPlacement(identity: ManagedSessionIdentity, workspaceId: string, at: Date, state?: "failed"): Promise<boolean>;
   retire(identity: ManagedSessionIdentity, at: Date): Promise<boolean>;
   drains(): Promise<{ workspaceId: string; principalId: string }[]>;
   // Begins draining compute that its profile's warm period (idleSeconds) has left unused.

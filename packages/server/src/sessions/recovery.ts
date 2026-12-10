@@ -135,6 +135,34 @@ export function createSessionRecovery(deps: {
     if (ended(workspace)) await releaseBinding(candidate, binding, workspace);
   }
 
+  async function launchPlacement(candidate: Candidate, placement: NonNullable<Candidate["placement"]>) {
+    const template = (await store.listTemplates(null)).find(
+      (row) => row.digest === placement.templateDigest && row.status !== "retired",
+    );
+    if (!template) {
+      await store.managed.capacity.cancelPlacement(candidate.id, placement.workspaceId, now());
+      return null;
+    }
+    const key = `managed-session:${candidate.id.sessionId}:${placement.generation}`;
+    try {
+      return await launcher.create(
+        await principalOf(candidate),
+        {
+          external_id: key,
+          template: { name: template.name, version: template.version },
+          metadata: { [managed.MANAGED_SESSION_METADATA]: candidate.id.sessionId },
+        },
+        key,
+        placement.workspaceId,
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "template.provider_unsupported") throw error;
+      await store.managed.capacity.cancelPlacement(candidate.id, placement.workspaceId, now(), "failed");
+      deps.onError?.(error);
+      return null;
+    }
+  }
+
   // Binds the recorded workspace once it is ready, or gives up on one that ended before that.
   async function continuePlacement(candidate: Candidate, placement: NonNullable<Candidate["placement"]>) {
     let workspace = await store.getWorkspace(placement.workspaceId);
@@ -145,26 +173,8 @@ export function createSessionRecovery(deps: {
       await recovery.failPlacement(candidate.id, placement.workspaceId);
       return;
     }
-    if (!workspace) {
-      const template = (await store.listTemplates(null)).find(
-        (row) => row.digest === placement.templateDigest && row.status !== "retired",
-      );
-      if (!template) {
-        await store.managed.capacity.cancelPlacement(candidate.id, placement.workspaceId, now());
-        return;
-      }
-      const key = `managed-session:${candidate.id.sessionId}:${placement.generation}`;
-      workspace = await launcher.create(
-        await principalOf(candidate),
-        {
-          external_id: key,
-          template: { name: template.name, version: template.version },
-          metadata: { [managed.MANAGED_SESSION_METADATA]: candidate.id.sessionId },
-        },
-        key,
-        placement.workspaceId,
-      );
-    }
+    if (!workspace) workspace = await launchPlacement(candidate, placement);
+    if (!workspace) return;
     if (workspace.terminalAt) {
       await recovery.failPlacement(candidate.id, placement.workspaceId);
       return;

@@ -78,11 +78,18 @@ export function registerTemplateMutations(
       const request = c.req.valid("json");
       if ("git" in request) {
         const { manifest, recipe } = await resolveGitRecipe(store, c.get("principal"), request.git, gitRecipes);
+        provider.validate({ manifest, spec: { ...runtimeTemplateDefinition(manifest).policy, recipe } });
         const result = await store.publishTemplate(c.get("keyId"), manifest, recipe);
         return c.json(safeTemplateItem(result.row, provider), result.created ? 201 : 200);
       }
       const definition = runtimeTemplateDefinition(request.manifest);
-      if (definition.policy.network.mode === "restricted" && !egressImage) {
+      const template = { spec: definition.policy, manifest: definition.workload };
+      provider.validate(template);
+      if (
+        provider.summary(template).kind !== "rivet" &&
+        definition.policy.network.mode === "restricted" &&
+        !egressImage
+      ) {
         throw new ApiError("validation.invalid", "Restricted templates require a configured POCKETCODER_EGRESS_IMAGE.");
       }
       const result = await store.publishTemplate(c.get("keyId"), request.manifest);
@@ -108,15 +115,16 @@ export function registerTemplateMutations(
     async (c) => {
       const { git } = c.req.valid("json");
       const { manifest, recipe } = await resolveGitRecipe(store, c.get("principal"), git, gitRecipes);
-      const { digest } = runtimeTemplateDefinition(manifest);
+      const { digest, policy } = runtimeTemplateDefinition(manifest);
       return c.json(
         {
           name: manifest.metadata.name,
           version: manifest.spec.version,
           digest,
           description: manifest.metadata.description,
+          ...(manifest.kind === "Template" ? {} : { kind: manifest.kind }),
           recipe: recipeItem(recipe, manifest),
-          provider: provider.summary(),
+          provider: provider.summary({ manifest, spec: { ...policy, recipe } }),
         },
         200,
       );

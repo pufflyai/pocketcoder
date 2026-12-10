@@ -2,7 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runtimeTemplateDefinition, sessionTemplate } from "@pstdio/pocketcoder-contracts";
 import { checkpointTransferOptions } from "../lifecycle/checkpoint-transfer-config";
+import { createWorkspaceDriver } from "../lifecycle/lifecycle-resources";
+import { workspaceProvider } from "../workspaces/provider-operations";
 import { loadConfig } from "./config";
 import { assertCompatibleBackends, e2bConfig } from "./e2b-config";
 
@@ -31,7 +34,7 @@ async function selfHosted(overrides: Record<string, string | undefined> = {}) {
 }
 
 test("requires an explicit agent origin when E2B hosts the workspace", () => {
-  expect(() => loadConfig({ POCKETCODER_DRIVER: "e2b" })).toThrow("POCKETCODER_WORKSPACE_SERVER_URL");
+  expect(() => loadConfig({ POCKETCODER_E2B_NAMESPACE: "reference" })).toThrow("POCKETCODER_WORKSPACE_SERVER_URL");
 });
 
 test("connects to a private self-hosted E2B API and sandbox proxy with a controller-only key file", async () => {
@@ -70,5 +73,50 @@ test("keeps finite job outputs in controller filesystem storage, without checkpo
     POCKETCODER_WORKSPACE_DATA_DIR: join(root, "workspaces"),
     POCKETCODER_CHECKPOINT_DIR: join(root, "checkpoints"),
   });
-  expect(checkpointTransferOptions({ ...config, driverKind: "e2b" })).toBeUndefined();
+  expect(checkpointTransferOptions({ ...config, e2b: e2bConfig(await selfHosted()) })).toBeUndefined();
+});
+
+test("configures E2B and Rivet together without a driver selector", async () => {
+  const root = await mkdtemp(join(tmpdir(), "pocketcoder-runtime-config-"));
+  directories.push(root);
+  const config = loadConfig({
+    ...(await selfHosted()),
+    POCKETCODER_RIVET_ENDPOINT: "http://rivet:6420",
+    POCKETCODER_RIVET_NAMESPACE: "default",
+    POCKETCODER_RIVET_POOL: "default",
+    POCKETCODER_RIVET_TOKEN_FILE: await keyFile("client-token"),
+    POCKETCODER_INPUT_STORAGE: JSON.stringify({
+      root: join(root, "inputs"),
+      projection: {
+        root: join(root, "projection"),
+        probeImage: `registry.example/probe@sha256:${"a".repeat(64)}`,
+        capacity: { bytes: 1024, files: 1 },
+      },
+      limits: { fileBytes: 1024, stagedBytes: 1024, files: 1, transfers: 1, transferMs: 1000, retentionMs: 1000 },
+      principal: { bytes: 1024, files: 1 },
+      instance: { bytes: 1024, files: 1 },
+      headroom: { bytes: 1024, files: 1 },
+    }),
+  });
+  expect(config.e2b?.namespace).toBe("reference");
+  expect(config.rivet?.namespace).toBe("default");
+
+  const digest = `sha256:${"a".repeat(64)}`;
+  const base = sessionTemplate({
+    name: "echo",
+    version: "1.0.0",
+    image: `registry.example/echo@${digest}`,
+    runtimeDigest: digest,
+    producer: { digest, command: ["echo"] },
+  });
+  const provider = workspaceProvider(createWorkspaceDriver(config));
+  for (const [kind, expected] of [
+    ["agent", "rivet"],
+    ["workload", "e2b"],
+  ] as const) {
+    const { policy, workload } = runtimeTemplateDefinition({ ...base, kind });
+    expect(provider.summary({ manifest: workload, spec: policy }).kind).toBe(expected);
+  }
+  const { policy } = runtimeTemplateDefinition(base);
+  expect(() => provider.validate({ manifest: base, spec: policy })).toThrow("kind must be agent or workload");
 });

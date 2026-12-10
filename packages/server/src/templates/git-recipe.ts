@@ -8,11 +8,12 @@ import {
 import { resolveRivetRecipeProvider } from "@pstdio/pocketcoder-drivers";
 import type { PrincipalRow, TemplateStore } from "@pstdio/pocketcoder-runtime-core";
 import { z } from "zod";
+import { templateProviderKind } from "../lifecycle/hosted-workspace-driver";
 import { templateAuthorized } from "../workspaces/service";
 import { readGitRecipe } from "./git-recipe-source";
 
 const RecipeFileSchema = z.strictObject({
-  provider: z.enum(["e2b", "rivet"]),
+  provider: z.enum(["e2b", "rivet"]).optional(),
   manifest: WorkloadTemplateSchema,
 });
 
@@ -32,7 +33,10 @@ export async function resolveGitRecipe(
     throw new ApiError("validation.invalid", "The Git recipe repository is not configured on this controller.");
   const parsed = RecipeFileSchema.safeParse(await readGitRecipe(source));
   if (!parsed.success) throw new ApiError("validation.invalid", "Invalid Git recipe manifest.");
-  const { manifest, provider: kind } = parsed.data;
+  const { manifest, provider: legacyProvider } = parsed.data;
+  const kind = manifest.kind === "Template" ? legacyProvider : templateProviderKind({ manifest });
+  if (!kind || (legacyProvider && legacyProvider !== kind))
+    throw new ApiError("validation.invalid", "Recipe provider must match the template kind.");
   if (Number.parseFloat(manifest.spec.resources.cpu) <= 0 || Number.parseInt(manifest.spec.resources.memory, 10) <= 0)
     throw new ApiError("validation.invalid", "Recipe CPU and memory must be positive.");
   if (!templateAuthorized(principal, manifest.metadata.name))

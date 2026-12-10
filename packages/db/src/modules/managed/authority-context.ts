@@ -24,6 +24,7 @@ export function authorityContext({ tables }: DatabaseContext) {
     const template = await profileTemplate(tx, tables.templates, row);
     return {
       ...row,
+      template,
       profile: {
         name,
         template: row.template,

@@ -14,7 +14,7 @@ const storage = {
   maxFiles: 64,
 };
 const environment = {
-  POCKETCODER_DRIVER: "kubernetes",
+  POCKETCODER_KUBERNETES_NAMESPACE: "default",
   POCKETCODER_STORAGE_BACKEND: "kubernetes-shared",
   POCKETCODER_CHECKPOINT_DIR: "/private/checkpoints",
   POCKETCODER_KUBERNETES_SHARED_STORAGE: JSON.stringify(storage),
@@ -26,7 +26,9 @@ test("constructs only an explicitly configured shared writer profile", () => {
   expect(() => loadConfig({ ...environment, POCKETCODER_KUBERNETES_SHARED_STORAGE: undefined })).toThrow(
     "SHARED_STORAGE",
   );
-  expect(() => loadConfig({ ...environment, POCKETCODER_DRIVER: "docker" })).toThrow("POCKETCODER_DRIVER");
+  expect(() => loadConfig({ ...environment, POCKETCODER_KUBERNETES_NAMESPACE: undefined })).toThrow(
+    "POCKETCODER_STORAGE_BACKEND",
+  );
   for (const changed of [
     { profile: "read-write-once" },
     { maxBytes: 0 },

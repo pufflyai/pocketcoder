@@ -69,6 +69,7 @@ export async function finiteImageFixture(root: string) {
   await dockerCommand("build", "-q", "-t", tag, root);
   const image = `${tag}@${await dockerCommand("image", "inspect", "--format", "{{.Id}}", tag)}`;
   const source = await Bun.file(resolve(import.meta.dir, "../../../../examples/workloads/finite-process.json")).json();
+  source.kind = "Template";
   source.metadata.name = "finite-export-proof";
   source.spec.image = image;
   source.spec.runtime = runtime;

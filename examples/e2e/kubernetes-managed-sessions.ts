@@ -42,7 +42,6 @@ try {
     POCKETCODER_DIR: "/tmp/controller/data",
     POCKETCODER_WORKLOAD_LIMITS: JSON.stringify(template.spec.limits),
     POCKETCODER_AUTH_PEPPER: randomBytes(32).toString("base64url"),
-    POCKETCODER_DRIVER: "kubernetes",
     POCKETCODER_KUBERNETES_NAMESPACE: namespace,
     POCKETCODER_KUBERNETES_RUNTIME_CLASS: "pc-runc",
     POCKETCODER_STORAGE_BACKEND: "kubernetes-shared",

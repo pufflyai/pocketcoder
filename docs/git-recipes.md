@@ -1,7 +1,7 @@
 # Publish a pinned Git recipe
 
-A recipe is a JSON file in a reviewed Git repository. It declares its provider
-and contains a canonical `pocketcoder.dev/v1` workload manifest. The manifest
+A recipe is a JSON file in a reviewed Git repository. It contains a canonical
+`pocketcoder.dev/v1` manifest whose `kind` selects its runtime. The manifest
 pins the workload image, supervisor and adapter. It also declares the operation
 capabilities, resource limits and model gateway. The controller reads the recipe
 at a full Git commit and records the result under the manifest's name and version.
@@ -31,8 +31,9 @@ arguments, image layers and recipe files. Give Pi access to its gateway with
 an expiring runtime credential slot. E2B recipes use fresh storage and a
 digest-pinned image that the E2B builder can pull without a workspace secret.
 
-For Rivet, set `provider` to `rivet` and pin the worker image, runtime and
-adapter digests in the service manifest. Add each `.aospkg` in
+For Rivet, set `manifest.kind` to `agent` and pin the worker image, runtime
+and adapter digests in the service manifest. If the recipe also declares
+`provider`, it must match the runtime selected by `kind`. Add each `.aospkg` in
 `manifest.spec.packages` with its exact version, SHA-256 digest and command list.
 agentOS installs only packages that match those pins. The catalog reports the
 package names, versions, digests and commands. The workspace reports the same
@@ -70,7 +71,7 @@ unsupported for standalone Rivet recipes.
    ```
 
 4. Launch by the existing template name and version, for example
-   `pcd workspaces create --template recipe-pi --version 1.0.0`.
+   `pcd workspaces create --template recipe-pi --version 1.0.1`.
    API and SDK callers use the same name and version. Managed profiles can
    keep their `templateVersion` set to the older version.
 

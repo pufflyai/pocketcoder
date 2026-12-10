@@ -4,6 +4,8 @@ import {
   TemplateListItemSchema,
   type TemplateManifest,
   TemplatePageSchema,
+  type TemplateUsageKind,
+  TemplateUsagePageSchema,
   type WorkloadTemplate,
 } from "@pstdio/pocketcoder-contracts";
 import { type CursorListQuery, page, queryString } from "../../transport/common";
@@ -57,6 +59,21 @@ export class TemplatesApi {
       method: "POST",
       body: JSON.stringify({ git }),
     });
+  }
+
+  async usage(
+    name: string,
+    version: string,
+    query: CursorListQuery & { kind?: TemplateUsageKind } = {},
+    options: RequestOptions = {},
+  ) {
+    const params = queryString({ kind: query.kind, limit: query.limit, cursor: query.cursor });
+    const body = await this.transport.request(
+      `/v1/templates/${encodeURIComponent(name)}/${encodeURIComponent(version)}/usage?${params}`,
+      TemplateUsagePageSchema,
+      options,
+    );
+    return page(body);
   }
 
   async retire(name: string, version: string, options: RequestOptions = {}) {

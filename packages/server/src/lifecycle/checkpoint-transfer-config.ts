@@ -7,7 +7,7 @@ import type { CheckpointTransferOptions } from "../persistence/checkpoint-runtim
 
 export function checkpointTransferOptions(config: ServerConfig): CheckpointTransferOptions | undefined {
   // E2B VMs keep no checkpoints; their filesystem storage only holds finite job outputs.
-  if (config.storageBackend === "disabled" || !config.checkpointDir || config.driverKind === "e2b") return;
+  if (config.storageBackend === "disabled" || !config.checkpointDir || config.e2b) return;
   mkdirSync(config.checkpointDir, { recursive: true, mode: 0o700 });
   const directory = realpathSync(config.checkpointDir);
   const limits = config.persistenceLimits;

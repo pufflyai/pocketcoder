@@ -97,7 +97,10 @@ export function createTemplates({
           manifest: parsed.workload,
         });
         if (result.conflict)
-          throw new ApiError("template.version_immutable", "This template version already has different content.");
+          throw new ApiError(
+            "template.version_immutable",
+            `Template ${metadata.name}@${spec.version} already has different content. Publish a new version.`,
+          );
         return { row: result.row, created: result.created };
       });
     },

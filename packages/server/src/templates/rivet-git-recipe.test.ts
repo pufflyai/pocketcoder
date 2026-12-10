@@ -21,6 +21,7 @@ test("Git recipes pin Rivet worker, package and resource declarations across ver
       provider: "rivet",
       manifest: {
         ...manifest,
+        kind: "Template",
         spec: {
           ...manifest.spec,
           version,

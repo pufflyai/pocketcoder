@@ -86,7 +86,7 @@ async function startupWarmPools(store: Store, config: ServerConfig, driver: Retu
 
 // Templates and principals come from operator files; both must be in place before serving.
 async function loadDeclaredState(config: ServerConfig, store: Store, log: ServerLog, logger: StructuredLogger) {
-  await loadConfiguredTemplates(store, config.templateDir, log);
+  await loadConfiguredTemplates(store, config, log);
   await requireEgressImageForRestrictedTemplates(store, config);
   return startManagedPrincipals({ config: config.principals, store, pepper: config.pepper, logger });
 }
@@ -223,7 +223,7 @@ export async function startPocketCoderServer(
       ...builtTimerDeps(built),
       readiness,
       metrics,
-      ...("checkSharedStorage" in driver ? { sharedStorageCheck: () => driver.checkSharedStorage() } : {}),
+      ...("checkSharedStorage" in driver ? { sharedStorageCheck: driver.checkSharedStorage?.bind(driver) } : {}),
     });
 
     let server: ReturnType<typeof Bun.serve>;

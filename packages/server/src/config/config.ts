@@ -5,13 +5,14 @@ import { managedPrincipalsConfig } from "../bootstrap/managed-principals/startup
 import { conversationRetentionPolicy } from "../conversations/conversation-retention";
 import { launchPolicyConfig } from "../lifecycle/launch-policy";
 import { DEFAULT_PERSISTENCE_LIMITS, type PersistenceLimits } from "../persistence/persistence";
-import { assertCompatibleBackends, e2bConfig } from "./e2b-config";
+import { driverSettings } from "./driver-settings";
+import { assertCompatibleBackends, type e2bConfig } from "./e2b-config";
 import { parseHttpAddress } from "./http-address";
 import { type InputStorageConfig, inputStorageConfig } from "./input-storage-config";
 import { resolveKubernetesScheduling } from "./kubernetes-scheduling-config";
 import { kubernetesSharedConfig } from "./kubernetes-shared-config";
 import { type PublicViewConfig, publicViewConfig } from "./public-views";
-import { rivetConfig } from "./rivet-config";
+import type { rivetConfig } from "./rivet-config";
 import { type SessionConfig, sessionConfig } from "./session-queue";
 import { type StoreConfig, storeConfig } from "./store-config";
 
@@ -44,7 +45,7 @@ export interface ServerConfig extends Partial<SessionConfig> {
   egressImage: string | null;
   templateDir: string | null;
   templateGitRepositories?: string[];
-  driverKind: "docker" | "kubernetes" | "e2b" | "rivet";
+  driverKind: "docker" | "kubernetes" | "e2b" | "rivet" | "hosted";
   e2b?: ReturnType<typeof e2bConfig>;
   rivet?: ReturnType<typeof rivetConfig>;
   // Directory for workspace provider input files. When the server itself
@@ -275,15 +276,6 @@ function secretSettings(env: Environment) {
   return {
     ...(env.POCKETCODER_SECRET_KEY ? { secretKey: env.POCKETCODER_SECRET_KEY } : {}),
     ...(env.POCKETCODER_CLUSTER_LOCAL_ISSUERS === "true" ? { clusterLocalIssuers: true } : {}),
-  };
-}
-
-function driverSettings(env: Environment) {
-  const driverKind = enumEnv(env, "POCKETCODER_DRIVER", ["docker", "kubernetes", "e2b", "rivet"] as const, "docker");
-  return {
-    driverKind,
-    e2b: driverKind === "e2b" ? e2bConfig(env) : undefined,
-    rivet: driverKind === "rivet" ? rivetConfig(env) : undefined,
   };
 }
 

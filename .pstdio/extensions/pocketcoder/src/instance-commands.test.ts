@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createMemoryRepoFiles, createMemoryStorage, makeCommandContext } from "@pstdio/sdk/testing";
 import { createInstanceCommands } from "./instance-commands";
+import { legacyInstanceTemplate } from "./instance-template.fixture.test";
 import { createInstances } from "./instances";
 import { templateDirectory } from "./template-catalog";
 
@@ -21,7 +22,7 @@ test("Launch instance publishes several catalog templates and Add template publi
     params: {},
     overrides: { projectFiles: files },
   });
-  const manifest = await Bun.file(join(repo, "examples/workloads/finite-process.json")).json();
+  const manifest = await legacyInstanceTemplate();
   for (const name of ["echo", "relay", "extra"])
     await files.writeText(
       `${templateDirectory}/${name}.json`,

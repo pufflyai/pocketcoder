@@ -52,12 +52,17 @@ export async function reconcileProviderRow(
   }
 }
 
+function providerKey(workspaceId: string, kind: string) {
+  return `${workspaceId}/${kind}`;
+}
+
 async function reconcileProviderState(deps: ReconcileDeps): Promise<void> {
   const now = deps.now ? deps.now() : new Date();
   await recoverLegacyProviders(deps, now);
   const rows = await deps.store.listNonterminal();
   const discovered = (await deps.discover?.()) ?? (await deps.driver.list());
-  const byWorkspace = new Map(discovered.map((d) => [d.workspaceId, d]));
+  const byProvider = new Map(discovered.map((item) => [providerKey(item.workspaceId, item.ref.kind), item]));
+  const byWorkspace = Map.groupBy(discovered, (item) => item.workspaceId);
   const known = new Set(rows.map((r) => r.id));
 
   for (const found of discovered) {
@@ -69,7 +74,10 @@ async function reconcileProviderState(deps: ReconcileDeps): Promise<void> {
   }
 
   for (const row of rows) {
-    await reconcileProviderRow(deps, row, byWorkspace.get(row.id), now);
+    const matches = byWorkspace.get(row.id);
+    const discoveredOnce = matches?.length === 1 ? matches[0] : undefined;
+    const found = row.providerKind ? byProvider.get(providerKey(row.id, row.providerKind)) : discoveredOnce;
+    await reconcileProviderRow(deps, row, found, now);
   }
 }
 

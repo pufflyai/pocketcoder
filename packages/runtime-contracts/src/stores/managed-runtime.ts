@@ -78,6 +78,14 @@ export interface ManagedSessionStore {
   cancel(keyId: string, sessionId: string, at: Date): Promise<ManagedStopResult>;
   // The current physical binding behind a logical session, after the caller's read authority is rechecked.
   binding(keyId: string, sessionId: string): Promise<(ManagedBinding & { bindingRevision: number }) | null>;
+  runtimeTemplate(
+    keyId: string,
+    sessionId: string,
+    scope: "sessions:read" | "sessions:write",
+  ): Promise<{
+    providerKind: string | null;
+    templateSnapshot: Pick<import("./templates").TemplateRow, "manifest" | "spec">;
+  } | null>;
 }
 export interface ManagedRecoveryCandidate {
   id: ManagedSessionIdentity;
