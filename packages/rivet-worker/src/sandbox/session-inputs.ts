@@ -10,28 +10,28 @@ type Input = Pick<InputObjectReference, "fileId" | "name" | "mediaType" | "sizeB
 type Mounts = Pick<WorkspaceSandbox["filesystem"], "mkdir" | "mount" | "unmount">;
 
 async function download(grant: SessionInputGrant, file: Input, path: string, signal: AbortSignal) {
-  const response = await fetch(`${grant.url}/${file.fileId}`, {
-    headers: { authorization: `Bearer ${grant.token}` },
-    redirect: "error",
-    signal,
-  });
-  const body = response.body;
-  if (!response.ok || !body) {
-    await body?.cancel();
-    throw new Error(`Input download failed (HTTP ${response.status})`);
-  }
-  const hash = createHash("sha256");
-  let size = 0;
-  async function* verifiedBytes(stream: ReadableStream<Uint8Array>) {
-    for await (const chunk of stream) {
-      size += chunk.length;
-      if (size > file.sizeBytes) throw new Error("Input exceeds the accepted size");
-      hash.update(chunk);
-      yield chunk;
-    }
-  }
   const output = await open(path, "wx", 0o444);
   try {
+    const response = await fetch(`${grant.url}/${file.fileId}`, {
+      headers: { authorization: `Bearer ${grant.token}` },
+      redirect: "error",
+      signal,
+    });
+    const body = response.body;
+    if (!response.ok || !body) {
+      await body?.cancel();
+      throw new Error(`Input download failed (HTTP ${response.status})`);
+    }
+    const hash = createHash("sha256");
+    let size = 0;
+    async function* verifiedBytes(stream: ReadableStream<Uint8Array>) {
+      for await (const chunk of stream) {
+        size += chunk.length;
+        if (size > file.sizeBytes) throw new Error("Input exceeds the accepted size");
+        hash.update(chunk);
+        yield chunk;
+      }
+    }
     await output.writeFile(verifiedBytes(body));
     if (size !== file.sizeBytes || `sha256:${hash.digest("hex")}` !== file.digest)
       throw new Error("Input digest does not match the accepted file");

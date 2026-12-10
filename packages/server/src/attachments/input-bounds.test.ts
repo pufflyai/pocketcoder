@@ -165,3 +165,19 @@ test("idle body deadline releases its transfer and selected bytes rebuild a lost
     await f.dispose();
   }
 });
+
+test("a missing pinned payload is marked unavailable when read", async () => {
+  const f = await inputFixture();
+  try {
+    const { reference } = await f.upload();
+    const row = await f.store.inputs.get(f.workspace.id, reference.fileId);
+    if (!row) throw new Error("Missing stored input");
+    await f.service.freeze(randomUUID(), f.workspace.id, "runtime", [reference.fileId]);
+    await rm(join(f.root, f.workspace.id, reference.fileId, row.reservationId, "payload"));
+
+    await expect(f.service.readPinned(reference)).rejects.toMatchObject({ code: "attachment.not_found" });
+    expect((await f.store.inputs.get(f.workspace.id, reference.fileId))?.state).toBe("unavailable");
+  } finally {
+    await f.dispose();
+  }
+});

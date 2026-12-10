@@ -91,6 +91,6 @@ export async function syncManagedExecution(
 ) {
   if (!row.managed) return;
   const request = requestObservation(row.managed.request, record);
-  if (!row.managed.contentRemoved) await commitRecoveryPoint(context, tx, request, record, row.principalId, new Date());
+  await commitRecoveryPoint(context, tx, request, record, row.principalId, new Date(), !row.managed.contentRemoved);
   await writeManagedRequest(context, tx, row, { ...row.managed, request }, record.finalizedAt !== null);
 }

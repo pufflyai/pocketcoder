@@ -8,10 +8,12 @@ test("verified attachment bytes are readable, read-only and removed after the tu
   const data = "retained input";
   const fileId = crypto.randomUUID();
   const sessionId = crypto.randomUUID();
+  let downloads = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
+      downloads++;
       expect(request.headers.get("authorization")).toBe("Bearer request-grant");
       expect(new URL(request.url).pathname).toBe(`/manifest/${fileId}`);
       return new Response(data);
@@ -46,6 +48,11 @@ test("verified attachment bytes are readable, read-only and removed after the tu
       ),
     ).rejects.toThrow("Input digest does not match");
     expect(await workspace.sandbox.exists(`${input.directory}/${fileId}`)).toBe(false);
+    const before = downloads;
+    await expect(
+      stageSessionInputs(workspace.filesystem, sessionId, grant, [entry, entry], AbortSignal.timeout(5000)),
+    ).rejects.toMatchObject({ code: "EEXIST" });
+    expect(downloads - before).toBe(1);
   } finally {
     await server.stop(true);
     await workspace.dispose();

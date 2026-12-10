@@ -164,6 +164,7 @@ export async function commitRecoveryPoint(
   record: ExecutionRecord,
   principalId: string,
   at: Date,
+  retainInputs: boolean,
 ) {
   if (request.state !== "terminal" || request.outcome !== "completed") return;
   const outcome = record.outcome as { recoveryPoint?: { id?: unknown; archiveDigest?: unknown } } | null;
@@ -176,7 +177,7 @@ export async function commitRecoveryPoint(
     .set({
       state: "committed",
       committedAt: at,
-      inputIds: record.acceptance.inputs.objects.map((object) => object.fileId),
+      inputIds: retainInputs ? record.acceptance.inputs.objects.map((object) => object.fileId) : [],
     })
     .where(
       and(
