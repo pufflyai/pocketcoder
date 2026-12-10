@@ -1,0 +1,93 @@
+{{- if ne .Release.Namespace STACK_NAMESPACE }}
+{{- fail "Install the stack in the namespace used to build the chart." }}
+{{- end }}
+{{- if or (ne .Values.driver "e2b") (not .Values.rivet.enabled) (ne .Values.store.kind "postgres") }}
+{{- fail "The stack requires PostgreSQL, E2B, and Rivet." }}
+{{- end }}
+{{ .Files.Get "stack/resources.yaml" }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pocketcoder-e2b-team-key
+type: Opaque
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pocketcoder-e2b-key-sync
+  namespace: e2b
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pocketcoder-e2b-key-sync
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["pocketcoder-e2b-team-key"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pocketcoder-e2b-key-sync
+subjects:
+  - kind: ServiceAccount
+    name: pocketcoder-e2b-key-sync
+    namespace: e2b
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pocketcoder-e2b-key-sync
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pocketcoder-e2b-key-sync
+  namespace: e2b
+data:
+  key-sync.ts: |
+    {{- .Files.Get "stack/key-sync.ts" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pocketcoder-e2b-key-sync-{{ .Release.Revision }}
+  namespace: e2b
+spec:
+  activeDeadlineSeconds: 900
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      nodeSelector:
+        e2b.dev/role: control
+      serviceAccountName: pocketcoder-e2b-key-sync
+      restartPolicy: OnFailure
+      containers:
+        - name: key-sync
+          image: {{ printf "%s@%s" .Values.image.repository .Values.image.digest | quote }}
+          command: ["bun", "/script/key-sync.ts"]
+          env:
+            - name: POCKETCODER_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: seed, mountPath: /seed, readOnly: true }
+            - { name: script, mountPath: /script, readOnly: true }
+      volumes:
+        - name: seed
+          hostPath:
+            path: /var/lib/e2b/data/seed-state
+            type: Directory
+        - name: script
+          configMap:
+            name: pocketcoder-e2b-key-sync

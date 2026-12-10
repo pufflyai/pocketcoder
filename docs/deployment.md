@@ -562,6 +562,65 @@ helm install pocketcoder oci://ghcr.io/pufflyai/charts/pocketcoder --version <re
 `bun run example:e2e:kubernetes-helm` installs the chart on a local kind cluster
 against an in-cluster PostgreSQL and runs an echo workspace through it.
 
+### Install the controller, Rivet and E2B together
+
+Use a private Kubernetes cluster with ordinary nodes for the controller and
+Rivet, and x86_64 KVM nodes for E2B workspaces. One ordinary control node and
+one KVM worker are enough for a test. Label the E2B control node
+`e2b.dev/role=control` and every KVM worker `e2b.dev/role=worker`. See the
+[E2B node and disk setup](../deploy/e2b-kubernetes/README.md#install). Prepare
+the nodes, the `e2b` namespace, and its `e2b-api` and `e2b-storage` Secrets.
+The Helm release applies the E2B resources.
+
+Create the release namespace before the install. In that namespace, prepare the PostgreSQL URL and controller key Secrets
+described above. Create the Rivet admin Secret from a trusted host:
+
+```sh
+openssl rand -hex 32 | tr -d '\n' |
+  kubectl -n pocketcoder create secret generic rivet-engine-admin --from-file=token=/dev/stdin
+```
+
+Generate a chart from the PocketCoder source revision that matches your images.
+Use the private IP of the E2B control node, a free agent IP in the cluster
+Service range, and the source CIDR of each E2B worker. Repeat `--worker-cidr`
+for each worker. The Rivet operator uses the image built from
+`deploy/rivet/worker`. Agents use the released `workspace-worker` image.
+
+```sh
+bun deploy/helm/stack-chart.ts --out ./pocketcoder-stack --namespace pocketcoder \
+  --control-ip 10.0.0.3 --agent-ip 10.43.200.81 --worker-cidr 10.42.1.0/31 \
+  --rivet-operator-image "$RIVET_OPERATOR_IMAGE" --rivet-worker-image "$RIVET_WORKER_IMAGE" \
+  --rivet-workers 1
+helm upgrade --install pocketcoder ./pocketcoder-stack -n pocketcoder \
+  --values ./deployment-values.yaml --wait --wait-for-jobs --timeout 20m
+```
+
+In `deployment-values.yaml`, set the digest-pinned controller image, the Secret
+names, `e2b.workloadLimits`, and `e2b.inputStorage`. Keep the input and projection
+roots under `/var/lib/pocketcoder/data`. Use a block StorageClass for the
+controller and Rivet Engine. E2B starts one orchestrator per labeled KVM node.
+Set `--rivet-workers` independently to control the number of Rivet replicas.
+
+A job in the E2B namespace reads the seed on the control node and writes the E2B team key into the controller Secret.
+The Rivet operator creates and rotates its worker and client tokens. Only the
+agent listener opens to E2B VMs on its fixed Service IP. Workspaces authenticate
+with short-lived workspace credentials.
+
+Before admitting traffic, run an `agent` template on Rivet and a `workload`
+template on E2B through the same controller. Build the E2B template before
+launching it, and verify that each KVM worker can run it. Follow the
+[E2B worker checks](../deploy/e2b-kubernetes/README.md#install) and the
+[Rivet checks](rivet-engine.md#check).
+
+Before upgrading, snapshot PostgreSQL and the persistent controller, Rivet and
+E2B data. Record the current image digests, chart and values with the snapshots.
+Read the [Rivet upgrade steps](rivet-engine.md#restart-and-upgrade) before
+changing the Engine. Use a code release with additive database migrations.
+Regenerate the chart at that revision, render it with the existing values and
+check the manifests before running the Helm command. The controller applies
+migrations before startup and rejects invalid settings. Repeat the two-runtime
+check before admitting traffic.
+
 ## Data folder
 
 `POCKETCODER_DIR` defaults to `./pc_data`. With PGlite, the server stores the database in its `db/`
