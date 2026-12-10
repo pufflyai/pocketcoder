@@ -12,6 +12,7 @@ export async function inputIsPinned(context: DatabaseContext, tx: QueryContext, 
       .select()
       .from(sessions)
       .where(and(eq(sessions.principalId, registration.principalId), eq(sessions.sessionId, registration.sessionId)));
+    if (session && !session.close && (await recoveryRetains(context, tx, registration, fileId))) return true;
     const requestsTable = context.tables.conversationRequests;
     const requests = await tx
       .select()
@@ -41,4 +42,24 @@ export async function inputIsPinned(context: DatabaseContext, tx: QueryContext, 
       (object) => (object.storageOwnerId ?? row.manifest.workspaceId) === workspaceId && object.fileId === fileId,
     ),
   );
+}
+
+async function recoveryRetains(
+  context: DatabaseContext,
+  tx: QueryContext,
+  registration: { principalId: string; sessionId: string },
+  fileId: string,
+) {
+  const points = context.tables.managedRecoveryPoints;
+  const committed = await tx
+    .select({ inputIds: points.inputIds })
+    .from(points)
+    .where(
+      and(
+        eq(points.principalId, registration.principalId),
+        eq(points.sessionId, registration.sessionId),
+        eq(points.state, "committed"),
+      ),
+    );
+  return committed.some(({ inputIds }) => inputIds.includes(fileId));
 }

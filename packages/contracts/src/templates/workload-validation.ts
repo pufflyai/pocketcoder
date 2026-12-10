@@ -216,6 +216,7 @@ function validateTemplateKind({ kind, spec }: WorkloadTemplate, issue: Issue) {
   if (kind === "workload") {
     if (spec.profile === "cloud-interactive") issue(["profile"], "workloads use a service or finite-process profile");
     if (spec.packages) issue(["packages"], "packages are only available on agent templates");
+    if (spec.agentContent) issue(["agentContent"], "instructions and skills are only available on agent templates");
     return;
   }
   validateAgentFields(spec, issue);
@@ -231,9 +232,12 @@ function validateAgentFields(spec: Spec, issue: Issue) {
   if (spec.resources.ephemeralStorage) issue(["resources", "ephemeralStorage"], "agent storage is managed by Rivet");
   if (spec.network.mode === "restricted" && spec.network.allow.some((rule) => rule.allowPrivate))
     issue(["network", "allow"], "agents cannot access private network addresses");
+  const [service] = Object.values(spec.services);
+  const pi = service?.process?.command.at(-1) === "pi";
+  if (spec.agentContent && !pi) issue(["agentContent"], "instructions and skills require a Pi session service");
   for (const [name, operation] of Object.entries(spec.operations)) {
-    if (operation.outputRoots.length)
-      issue(["operations", name, "outputRoots"], "output roots are only available on workloads");
+    if (operation.outputRoots.some((root) => !pi || root !== "/workspace"))
+      issue(["operations", name, "outputRoots"], "agent file publication requires Pi and the /workspace output root");
   }
 }
 

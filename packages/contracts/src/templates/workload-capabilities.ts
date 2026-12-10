@@ -30,6 +30,7 @@ export const WORKLOAD_CAPABILITIES = [
   "source-checkout",
   // The runtime installs a template's pinned packages into the agent's sandbox (a Rivet worker).
   "software-packages",
+  "agent-template-content",
   // The image has the Docker CLI and Compose plugin, so a job can use the container engine its template asks for.
   "docker-client",
 ] as const;

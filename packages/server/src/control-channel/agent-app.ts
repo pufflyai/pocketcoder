@@ -4,6 +4,7 @@ import type { WarmPoolManager } from "@pstdio/pocketcoder-runtime-core";
 import type { ServerWebSocket } from "bun";
 import { Hono } from "hono";
 import type { createBunWebSocket } from "hono/bun";
+import type { RivetInputs } from "../attachments/rivet-inputs";
 import type { Screenshots } from "../displays/screenshots";
 import { type AppEnv, errorHandler, requestId, requestLogging } from "../http/middleware";
 import { accountPurgeGate } from "../maintenance/account-purge";
@@ -21,6 +22,7 @@ interface AgentAppDeps {
   poolHub: PoolConnectionHub;
   checkpointTransfers?: Pick<CheckpointTransferService, "handleUpload" | "handleDownload">;
   recovery?: Pick<RecoveryArchives, "upload" | "download">;
+  inputTransfer?: RivetInputs;
   warmPool?: WarmPoolManager;
   eventSigningKey: string;
   logger: StructuredLogger;
@@ -36,6 +38,7 @@ export function createAgentApp({
   poolHub,
   checkpointTransfers,
   recovery,
+  inputTransfer,
   warmPool,
   eventSigningKey,
   logger,
@@ -78,6 +81,10 @@ export function createAgentApp({
     app.put("/v1/agent/recovery-points/:id/archive", (c) => recovery.upload(c.req.raw, c.req.param("id")));
     app.get("/v1/agent/recovery-points/:id/archive", (c) => recovery.download(c.req.raw, c.req.param("id")));
   }
+  if (inputTransfer)
+    app.get(inputTransfer.route, (c) =>
+      inputTransfer.download(c.req.raw, c.req.param("manifestId"), c.req.param("fileId")),
+    );
   targets?.(app);
   app.post("/v1/internal/egress/events", async (c) => {
     const authorization = c.req.header("authorization") ?? "";

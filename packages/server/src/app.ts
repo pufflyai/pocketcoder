@@ -8,7 +8,7 @@ import {
   Scheduler,
   type SchedulerDeps,
   type Store,
-  WarmPoolManager,
+  type WarmPoolManager,
   type WorkspaceDriver,
   type WorkspaceSecretResolver,
   type WorkspaceStorageDriver,
@@ -22,12 +22,11 @@ import { registerKeyRoutes } from "./administration/keys-routes";
 import { registerPrincipalRoutes } from "./administration/principals-routes";
 import { registerOperatorRecoveryRoutes } from "./administration/recovery-routes";
 import { composeAttach } from "./attach/compose";
-import { createInputStorage, type InputStorage, type InputStorageOptions } from "./attachments/input-storage";
+import type { InputStorage, InputStorageOptions } from "./attachments/input-storage";
 import { storedInputPurge, workspaceInputPurge } from "./attachments/purge-inputs";
 import { type ControlActivity, controlActivity } from "./control-channel/activity";
 import { createAgentApp } from "./control-channel/agent-app";
 import { Hub } from "./control-channel/hub";
-import { PoolConnectionHub } from "./control-channel/pool-ws";
 import { sessionCredentials } from "./control-channel/session-credentials";
 import { controlStore } from "./control-channel/store";
 import { registerConversationRoutes } from "./conversations/conversations-routes";
@@ -36,7 +35,7 @@ import { LiveTurns } from "./conversations/live-turns";
 import { composeDisplays } from "./displays/displays";
 import { registerScreenshotRoutes } from "./displays/screenshot-routes";
 import { createScreenshots, type ScreenshotOptions, type Screenshots } from "./displays/screenshots";
-import { composeExecutionDispatcher, composeRecoveryArchives } from "./execution-runtime";
+import { composeExecutionDispatcher, composeInputs, composeRecoveryArchives } from "./execution-runtime";
 import { createApiApp } from "./http/api-app";
 import { journalGate } from "./http/journal-gate";
 import { type AppEnv, errorHandler, machineAuth, requestId, requestLogging, requireScope } from "./http/middleware";
@@ -68,7 +67,7 @@ import { registerCatalogRoutes } from "./templates/catalog-routes";
 import type { GitRecipeOptions } from "./templates/git-recipe";
 import { terminalCallbacks } from "./terminals/terminal-audit";
 import { terminalConnectValidator, terminalWsEvents } from "./terminals/terminal-ws";
-import { composeWorkspaceRuntime, workspaceSecretFactory } from "./workspace-runtime";
+import { composeWarmPool, composeWorkspaceRuntime, workspaceSecretFactory } from "./workspace-runtime";
 import { registerLifetimeRoute } from "./workspaces/lifetime-route";
 import { workspaceProvider } from "./workspaces/provider-operations";
 import { WorkspaceService } from "./workspaces/service";
@@ -167,19 +166,8 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
   const log = (message: string) => logger.info("runtime.message", { message });
   const hub = new Hub(terminalCallbacks(store));
   const { workspaceLeases, workspaceIssuer, checkpointTransfers, transferRuntime } = composeWorkspaceRuntime(deps, hub);
-  const poolHub = new PoolConnectionHub();
   const secretFactory = workspaceSecretFactory(pepper);
-  const warmPool = deps.warmPools
-    ? new WarmPoolManager({
-        store,
-        driver,
-        connections: poolHub,
-        secrets: secretFactory,
-        workspaceServerUrl: deps.workspaceServerUrl,
-        pools: deps.warmPools,
-        onError: (context, error) => log(`${context}: ${String(error)}`),
-      })
-    : undefined;
+  const { poolHub, warmPool } = composeWarmPool(deps, secretFactory, log);
   const persistenceHolder: { service?: PersistenceService } = {};
   const scheduler = new Scheduler({
     workloadLimits: deps.workloadLimits,
@@ -216,12 +204,18 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     deploymentDeadlineSeconds: deps.workloadLimits?.deadlineSeconds,
   });
   const screenshots = composeScreenshots(deps, hub, service);
-  const inputs = createInputStorage(store.inputs, deps.inputStorageOptions);
+  const { inputs, inputTransfer } = composeInputs(deps);
   const producerStore = controlStore(store, deps.assertAccountAllowed);
   const liveTurns = new LiveTurns(producerStore);
   const recovery = composeRecoveryArchives(deps);
   const attach = composeAttach(deps, service);
-  const executionDispatcher = composeExecutionDispatcher(deps, hub, inputs, log, liveTurns, recovery, attach.targets);
+  const executionDispatcher = composeExecutionDispatcher(deps, hub, log, {
+    inputs,
+    liveTurns,
+    recovery,
+    targets: attach.targets,
+    rivetInputs: inputTransfer,
+  });
   const persistence = new PersistenceService({
     drainExecutions: (id) => executionDispatcher.drain(id),
     purgeInputs: workspaceInputPurge(store, inputs),
@@ -280,6 +274,7 @@ function composeServer(deps: BuildDeps & { readiness: Readiness }): BuiltServer 
     poolHub,
     ...(checkpointTransfers ? { checkpointTransfers } : {}),
     recovery,
+    inputTransfer,
     warmPool,
     eventSigningKey: deps.eventSigningKey ?? pepper,
     logger,

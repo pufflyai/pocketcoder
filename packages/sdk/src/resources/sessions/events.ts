@@ -60,14 +60,30 @@ export async function* sessionEvents(
     if (!response.body) return;
     for await (const frame of frames(response.body)) {
       if (frame.event === "keepalive") continue;
-      if (frame.event === "error") {
-        // Authority was revoked or retention ended while the stream was open.
-        const { code } = JSON.parse(frame.data) as { code: ErrorCode };
-        throw new PocketCoderError({ message: `Session event stream ended: ${code}`, code, status: 0 });
-      }
+      assertStreamEvent(frame);
       const event = managed.RuntimeEventSchema.parse(JSON.parse(frame.data));
       cursor = event.cursor;
       yield event;
     }
   } while (options.reconnect !== false && !options.signal?.aborted);
+}
+
+function assertStreamEvent(frame: Frame) {
+  if (frame.event !== "error") return;
+  const { code } = JSON.parse(frame.data) as { code: ErrorCode };
+  throw new PocketCoderError({ message: `Session event stream ended: ${code}`, code, status: 0 });
+}
+
+export async function* sessionA2UI(
+  transport: PocketCoderTransport,
+  sessionId: string,
+  options: Pick<SessionEventOptions, "after" | "signal"> = {},
+): AsyncGenerator<managed.SessionA2UIPage> {
+  const query = options.after ? `?after=${encodeURIComponent(options.after)}` : "";
+  const response = await transport.stream(`/v1/sessions/${encodeURIComponent(sessionId)}/a2ui${query}`, options.signal);
+  if (!response.body) return;
+  for await (const frame of frames(response.body)) {
+    assertStreamEvent(frame);
+    if (frame.event === "a2ui") yield managed.SessionA2UIPageSchema.parse(JSON.parse(frame.data));
+  }
 }

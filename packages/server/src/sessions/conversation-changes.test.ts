@@ -90,9 +90,36 @@ test("conversation deltas include live revisions and the final committed message
     expect(changed.messages).toMatchObject([
       { messageId, final: false, parts: [{ type: "text", text: "partial answer" }] },
     ]);
+    const updates = client.sessions.a2ui(session, { after: changed.cursor, signal: AbortSignal.timeout(5000) });
+    const firstUpdate = updates.next();
+    const uiId = randomUUID();
+    const ui = { type: "a2ui" as const, message: { version: "1.0", createSurface: { surfaceId: "review" } } };
+    await server.liveTurns.receive(m.f.id, {
+      message_id: uiId,
+      role: "assistant",
+      content: "",
+      parts: [ui],
+      occurred_at: new Date().toISOString(),
+      metadata: {},
+      identity: { ...identity, message_id: uiId, event_id: uiId, sequence: 1 },
+    });
+    const event = await firstUpdate;
+    await updates.return(undefined);
+    expect(event.value?.messages).toMatchObject([{ messageId: uiId, final: false, parts: [ui] }]);
+    const newUi = await client.sessions.conversation(session, { after: changed.cursor });
+    expect(newUi.messages.find((item) => item.messageId === uiId)).toMatchObject({ final: false, parts: [ui] });
+
     await send(3, "final answer", true);
-    const final = await client.sessions.conversation(session, { after: changed.cursor });
-    expect(final.messages).toMatchObject([{ messageId, final: true, parts: [{ type: "text", text: "final answer" }] }]);
+    const final = await client.sessions.conversation(session, { after: newUi.cursor });
+    expect(final.messages.find((item) => item.messageId === messageId)).toMatchObject({
+      final: true,
+      parts: [{ type: "text", text: "final answer" }],
+    });
+    expect(final.messages.find((item) => item.messageId === uiId)).toMatchObject({ final: true, parts: [ui] });
+    const snapshot = await client.sessions.snapshot(session);
+    expect(
+      snapshot.records.flatMap((record) => record.messages).find((item) => item.message_id === uiId)?.parts,
+    ).toEqual([ui]);
     expect((await client.sessions.conversation(session, { after: final.cursor })).messages).toEqual([]);
   } finally {
     await m.f.dispose();

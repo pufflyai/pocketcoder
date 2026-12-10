@@ -131,3 +131,76 @@ test("deleting history does not alter an accepted in-flight manifest and release
     await f.dispose();
   }
 });
+
+test("a recovery point pins its input after history expiry and workspace replacement", async () => {
+  const f = await completedSessionInputFixture(true);
+  try {
+    expect((await f.store.managed.recoveryPoints.latest(f.principal.id, f.sessionId))?.inputIds).toEqual([f.inputId]);
+    const documents = f.context.tables.conversations;
+    await f.context.db
+      .update(documents)
+      .set({ status: "retained", retentionSet: true, expiresAt: new Date(Date.now() - 1) })
+      .where(eq(documents.conversationId, f.sessionId));
+    expect(await f.store.pruneExpiredConversations(new Date(), () => 0)).toBe(1);
+    await f.context.db.update(f.context.tables.inputObjects).set({ retainedUntil: new Date(Date.now() - 1) });
+    await f.inputs.reconcile();
+    expect((await f.store.managed.files.get(f.keyId, f.sessionId, f.inputId)).state).toBe("ready");
+    const { id } = await f.replaceWorkspace();
+    await f.store.managed.requests.accept(
+      f.keyId,
+      f.sessionId,
+      { requestId: randomUUID(), message: "restore attachment", attachments: [] },
+      queue,
+    );
+    await f.store.managed.requests.prepare(new Date());
+    const next = (await f.store.executions.pending())[0];
+    expect(next?.acceptance.execution.workspaceId).toBe(id);
+    expect(next?.acceptance.inputs.objects.map((file) => file.fileId)).toEqual([f.inputId]);
+    const reference = next?.acceptance.inputs.objects[0];
+    if (!reference || !next) throw new Error("Missing accepted input");
+    expect(await new Response(await f.inputs.readPinned(reference)).text()).toBe(f.content);
+    await f.store.executions.claim(next.acceptance.execution, new Date());
+    await f.store.executions.beforeSend(next.acceptance.execution, new Date());
+    await f.finish(next);
+    expect(await f.store.deleteConversationById(f.principal.id, f.sessionId, new Date())).toBe(true);
+    expect((await f.store.managed.recoveryPoints.latest(f.principal.id, f.sessionId))?.inputIds).toEqual([]);
+    await f.inputs.reconcile(new Date(Date.now() + f.limits.retentionMs + 1));
+    expect((await f.store.inputs.get(f.upload.reference.workspaceId, f.inputId))?.state).toBe("expired");
+  } finally {
+    await f.dispose();
+  }
+}, 30_000);
+
+test("deleting history during a turn preserves its saved files without retaining deleted inputs", async () => {
+  const f = await completedSessionInputFixture(true);
+  try {
+    await f.store.managed.requests.accept(
+      f.keyId,
+      f.sessionId,
+      { requestId: randomUUID(), message: "save new workspace files", attachments: [] },
+      queue,
+    );
+    await f.store.managed.requests.prepare(new Date());
+    const [next] = await f.store.executions.pending();
+    if (!next) throw new Error("Missing execution");
+    expect(next.acceptance.inputs.objects.map((file) => file.fileId)).toEqual([f.inputId]);
+    await f.store.executions.claim(next.acceptance.execution, new Date());
+    await f.store.executions.beforeSend(next.acceptance.execution, new Date());
+
+    const workspace = await f.store.getWorkspace(f.id);
+    if (!workspace) throw new Error("Missing execution workspace");
+    const points = f.store.managed.recoveryPoints;
+    const at = new Date();
+    const grant = await points.grant(next, workspace, "fixture-grant", new Date(at.getTime() + 60_000), at);
+    if (!grant) throw new Error("Missing recovery grant");
+    await points.claimUpload(grant.id, "fixture-grant", at);
+    const digest = "sha256:next-fixture-digest";
+    await points.uploaded(grant.id, { name: `${grant.id}.tar`, digest, bytes: 42 });
+    expect(await f.store.deleteConversationById(f.principal.id, f.sessionId, new Date())).toBe(true);
+    await f.finish(next, { id: grant.id, archiveDigest: digest });
+
+    expect(await points.latest(f.principal.id, f.sessionId)).toMatchObject({ id: grant.id, inputIds: [] });
+  } finally {
+    await f.dispose();
+  }
+}, 30_000);

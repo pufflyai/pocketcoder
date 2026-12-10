@@ -4,6 +4,7 @@ import { NetworkPolicySchema } from "../network/network";
 import { PersistenceSpecSchema } from "../persistence/persistence";
 import { PreviewsSchema } from "../previews/preview";
 import { CredentialSlotSchema } from "../secrets/credential-slot";
+import { AgentContentSchema } from "./agent-content";
 import {
   CheckpointHookSchema,
   HarnessSchema,
@@ -72,6 +73,7 @@ export const WorkloadTemplateBaseSchema = z.strictObject({
     credentialSlots: z.record(WorkloadNameSchema, CredentialSlotSchema),
     // Optional, so templates without packages keep their digest.
     packages: z.record(WorkloadNameSchema, WorkloadPackageSchema).optional(),
+    agentContent: AgentContentSchema.optional(),
     source: WorkloadSourceSchema.optional(),
     containerEngine: WorkloadContainerEngineSchema.optional(),
     resources: ResourcesSchema.strict(),

@@ -8,8 +8,20 @@ type Driver = Pick<WorkspaceDriver, "kind" | "unsupportedOperations" | "forTempl
 type Template = Parameters<NonNullable<WorkspaceDriver["forTemplate"]>>[0];
 type Workspace = { providerKind: string | null; templateSnapshot: Template };
 
-function requireOperation(driver: Driver, operation: ProviderOperation) {
-  if (driver.unsupportedOperations?.includes(operation))
+function unsupportedOperations(driver: Driver, template?: Template) {
+  const unsupported = driver.unsupportedOperations ?? [];
+  if (driver.kind !== "rivet" || unsupported.includes("attachments")) return unsupported;
+
+  const spec = template?.manifest?.spec;
+  const [service] = Object.values(spec?.services ?? {});
+  const requiresInputs = spec?.operations.message?.requiredCapabilities.includes("immutable-inputs");
+  return service?.process?.command.at(-1) === "pi" && requiresInputs
+    ? unsupported
+    : ([...unsupported, "attachments"] as const);
+}
+
+function requireOperation(driver: Driver, operation: ProviderOperation, template?: Template) {
+  if (unsupportedOperations(driver, template).includes(operation))
     throw new ApiError("operation.unsupported", `Workspaces on ${driver.kind} do not support ${operation}.`, {
       provider: driver.kind,
       operation,
@@ -23,9 +35,10 @@ export function workspaceProvider(driver: Driver) {
 
   return {
     routesByTemplate: Boolean(driver.forTemplate),
+    checksAttachmentTemplate: Boolean(driver.forTemplate) || driver.kind === "rivet",
     summary(template: Template) {
       const selected = forTemplate(template);
-      return { kind: selected.kind, unsupportedOperations: [...(selected.unsupportedOperations ?? [])] };
+      return { kind: selected.kind, unsupportedOperations: [...unsupportedOperations(selected, template)] };
     },
     validate(template: Template) {
       const hosted = ["rivet", "e2b", "hosted"].includes(driver.kind);
@@ -48,7 +61,7 @@ export function workspaceProvider(driver: Driver) {
       let selected = driver;
       if (workspace?.providerKind && driver.forProvider) selected = driver.forProvider(workspace.providerKind);
       else if (workspace) selected = forTemplate(workspace.templateSnapshot);
-      requireOperation(selected, operation);
+      requireOperation(selected, operation, workspace?.templateSnapshot);
     },
   };
 }

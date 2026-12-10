@@ -164,6 +164,7 @@ export async function commitRecoveryPoint(
   record: ExecutionRecord,
   principalId: string,
   at: Date,
+  retainInputs: boolean,
 ) {
   if (request.state !== "terminal" || request.outcome !== "completed") return;
   const outcome = record.outcome as { recoveryPoint?: { id?: unknown; archiveDigest?: unknown } } | null;
@@ -173,7 +174,11 @@ export async function commitRecoveryPoint(
   const points = context.tables.managedRecoveryPoints;
   const [committed] = await tx
     .update(points)
-    .set({ state: "committed", committedAt: at })
+    .set({
+      state: "committed",
+      committedAt: at,
+      inputIds: retainInputs ? record.acceptance.inputs.objects.map((object) => object.fileId) : [],
+    })
     .where(
       and(
         eq(points.id, reportedId.data),

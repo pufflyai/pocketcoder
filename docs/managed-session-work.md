@@ -47,7 +47,12 @@ principal and session, not its current workspace.
 
 Only ready, retained inputs may be attached. Acceptance pins them through the
 request's cleanup. Per-file, session, principal and instance storage limits still
-apply. A session needs no placeholder workspace to upload a file.
+apply. A session needs no placeholder workspace to upload a file. On a Pi
+sandbox turn, Rivet mounts accepted inputs read-only. In the shell, use
+`$POCKETCODER_INPUT_DIR/manifest.json` to find the input names and IDs, then
+read the file by ID from that directory. The controller can supply the files
+again on a Pi sandbox turn after the session moves to another worker. A turn
+attached to E2B returns `inputs_unavailable` if you submit attachments.
 
 Collection receipts and exports remain available after compute ends. A pending
 collection, empty complete collection, partial collection and lost collection
@@ -65,7 +70,12 @@ pocketcoder-supervisor session publish-file \
 The template must declare `message.outputRoots` covering the file and the installed
 runtime and adapter must support `explicit-publication`. The native Pi template
 declares `/workspace`. Templates with no output roots keep publication disabled.
-The command is available only inside its running request; it needs no controller key.
+The command is available only inside its running request and needs no controller key.
+On a Rivet Pi sandbox turn, use the `publish_file` tool with `path`, `mediaType`,
+and optional `name` and `publicationId`. The chosen file must be inside the
+session folder and within a template output root. Paths relative to the session
+folder work with an output root of `/workspace`. On an E2B-attached turn, the
+tool reports that file publication is unavailable for the request.
 
 The command returns metadata with `state: "staged"`. PocketCoder snapshots the bytes
 into the request journal and transfers them through the existing execution channel.

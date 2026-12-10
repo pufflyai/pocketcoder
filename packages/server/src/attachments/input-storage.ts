@@ -123,8 +123,11 @@ export class InputStorage {
   }
   private async verify(row: StoredInput) {
     if (row.state !== "ready") throw new ApiError("attachment.not_found", "Input is unavailable.");
+    return this.readCanonical(row, () => this.options.driver.verify(inputBacking(row), row.reference));
+  }
+  private async readCanonical<T>(row: StoredInput, read: () => Promise<T>) {
     try {
-      await this.options.driver.verify(inputBacking(row), row.reference);
+      return await read();
     } catch {
       await this.store.unavailable(row.reference.workspaceId, row.reference.fileId);
       throw new ApiError("attachment.not_found", "Canonical input bytes are unavailable; stage a new ID.");
@@ -148,6 +151,12 @@ export class InputStorage {
       manifest: row.manifest,
       objects,
     } satisfies InputProjectionRef;
+  }
+  async readPinned(reference: InputObjectReference) {
+    const row = await this.store.get(reference.storageOwnerId ?? reference.workspaceId, reference.fileId);
+    if (row?.state !== "ready" || row.reference.objectVersion !== reference.objectVersion)
+      throw new ApiError("attachment.not_found", "Pinned input is unavailable.");
+    return this.readCanonical(row, () => this.options.driver.read(inputBacking(row), row.reference));
   }
   finalize(id: string) {
     return this.store.finalize(id, new Date());

@@ -20,6 +20,7 @@ import {
 } from "@pstdio/pocketcoder-runtime-core";
 import type { SessionTargets } from "../attach/session-targets";
 import type { InputStorage } from "../attachments/input-storage";
+import type { RivetInputs } from "../attachments/rivet-inputs";
 import { prepareExecutionInputs } from "../control-channel/execution-inputs";
 import type { Hub } from "../control-channel/hub";
 import type { RecoveryArchives } from "../sessions/recovery-archives";
@@ -53,6 +54,7 @@ async function acceptEnvelope(
   deps: {
     store: Store;
     recovery?: RecoveryArchives;
+    rivetInputs?: RivetInputs;
     sessionSeedBytes?: number;
     targets?: Pick<SessionTargets, "grant">;
   },
@@ -62,6 +64,10 @@ async function acceptEnvelope(
 ) {
   const grants = (await deps.recovery?.grants(record, workspace)) ?? {};
   const target = await deps.targets?.grant(record, workspace);
+  const inputGrant =
+    deps.rivetInputs && workspace.providerKind === "rivet" && record.acceptance.inputs.objects.length
+      ? deps.rivetInputs.grant(record.acceptance, workspace)
+      : undefined;
   const envelope = {
     ...executionAcceptEnvelope(
       record.acceptance,
@@ -73,6 +79,7 @@ async function acceptEnvelope(
     ...(grants.recovery ? { recovery: grants.recovery } : {}),
     ...(grants.restore ? { restore: grants.restore } : {}),
     ...(target ? { target } : {}),
+    ...(inputGrant ? { inputGrant } : {}),
   };
   const { route } = executionEndpoint(record, workspace, "accept");
   const historyFields = { priorMessages: [], ...(grants.restore ? { restorePriorMessages: [] } : {}) };
@@ -100,6 +107,7 @@ export function conversationTransport(deps: {
   readCapacity?: ReadStorageCapacity;
   sessionSeedBytes?: number;
   recovery?: RecoveryArchives;
+  rivetInputs?: RivetInputs;
   targets?: Pick<SessionTargets, "grant">;
 }): ExecutionTransport {
   async function call(
@@ -194,7 +202,10 @@ export function conversationTransport(deps: {
   return {
     connected: (workspace) => deps.hub.isConnected(workspace.id),
     async accept(record, workspace) {
-      const inputDirectory = await prepareExecutionInputs(deps, record, workspace);
+      const inputDirectory =
+        workspace.providerKind === "rivet" && deps.rivetInputs
+          ? undefined
+          : await prepareExecutionInputs(deps, record, workspace);
       const latest = await deps.store.executions.claim(record.acceptance.execution, new Date());
       if (!latest || executionSettled(latest.record)) return;
       if (latest.record.cancel) {

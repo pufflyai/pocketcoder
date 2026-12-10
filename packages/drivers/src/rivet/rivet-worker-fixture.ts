@@ -63,7 +63,7 @@ function serviceTemplate(image: string, digest: string, t: ServiceTemplate) {
             additionalProperties: false,
           },
           requiredCapabilities: ["request-lookup", "deduplicated-accept", "targeted-cancel"],
-          outputRoots: [],
+          outputRoots: [] as string[],
         },
       },
       services: {
@@ -181,12 +181,16 @@ async function installSourceDescriptor(root: string) {
         command: ["bun", ARTIFACT],
         entrypoint: [],
         // The worker installs a template's pinned packages into each actor's agentOS sandbox.
-        capabilities: ["software-packages"],
+        capabilities: ["software-packages", "agent-template-content"],
       },
       adapters: {
         session: adapter(ECHO_COMMAND, CAPABILITIES, []),
         // A conversation new to the workspace starts from the controller's history and its last saved files.
-        pi: adapter(PI_COMMAND, [...CAPABILITIES, "history-seed", "recovery-points"], PI_ENVIRONMENT),
+        pi: adapter(
+          PI_COMMAND,
+          [...CAPABILITIES, "history-seed", "recovery-points", "explicit-publication", "immutable-inputs"],
+          PI_ENVIRONMENT,
+        ),
       },
     }),
   );

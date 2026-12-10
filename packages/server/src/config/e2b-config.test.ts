@@ -117,6 +117,30 @@ test("configures E2B and Rivet together without a driver selector", async () => 
     const { policy, workload } = runtimeTemplateDefinition({ ...base, kind });
     expect(provider.summary({ manifest: workload, spec: policy }).kind).toBe(expected);
   }
+  const echo = { ...base, kind: "agent" as const };
+  const echoPolicy = runtimeTemplateDefinition(echo).policy;
+  expect(provider.summary({ manifest: echo, spec: echoPolicy }).unsupportedOperations).toContain("attachments");
+  expect(() =>
+    provider.require("attachments", { providerKind: "rivet", templateSnapshot: { manifest: echo, spec: echoPolicy } }),
+  ).toThrow("do not support attachments");
+
+  const pi = {
+    ...sessionTemplate({
+      name: "pi",
+      version: "1.0.0",
+      image: `registry.example/pi@${digest}`,
+      runtimeDigest: digest,
+      producer: { digest, command: ["session", "pi"] },
+    }),
+    kind: "agent" as const,
+  };
+  pi.spec.operations.message?.requiredCapabilities.push("immutable-inputs");
+  const piPolicy = runtimeTemplateDefinition(pi).policy;
+  expect(provider.summary({ manifest: pi, spec: piPolicy }).unsupportedOperations).not.toContain("attachments");
+  expect(() =>
+    provider.require("attachments", { providerKind: "rivet", templateSnapshot: { manifest: pi, spec: piPolicy } }),
+  ).not.toThrow();
+
   const { policy } = runtimeTemplateDefinition(base);
   expect(() => provider.validate({ manifest: base, spec: policy })).toThrow("kind must be agent or workload");
 });

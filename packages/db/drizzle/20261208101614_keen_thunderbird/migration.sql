@@ -1,0 +1,1 @@
+ALTER TABLE "managed_recovery_points" ADD COLUMN "input_ids" jsonb DEFAULT '[]' NOT NULL;

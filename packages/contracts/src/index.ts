@@ -23,6 +23,7 @@ export {
   AttachmentStartPayload,
 } from "./attachments/attachment";
 export * from "./attachments/input-reference";
+export { type SessionInputGrant, SessionInputGrantSchema } from "./attachments/input-transfer";
 export * from "./auth/keys";
 export * from "./auth/principals";
 export * from "./checkpoints";

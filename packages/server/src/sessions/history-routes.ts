@@ -17,7 +17,7 @@ export function registerSessionHistoryRoutes(
   store: Store,
   options: { pollMs: number; liveTurns: LiveTurns },
 ) {
-  registerConversationRoute(app, store, options.liveTurns);
+  registerConversationRoute(app, store, options.liveTurns, options.pollMs);
   const base = "/v1/sessions/{sessionId}";
   app.openapi(
     createRoute({

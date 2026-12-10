@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ConversationPartSchema } from "../conversations/parts";
+import { A2UIPartSchema, ConversationPartSchema } from "../conversations/parts";
 import { SessionSchema } from "./profile";
 import { RequestSchema } from "./request";
 
@@ -27,3 +27,9 @@ export const SessionConversationSchema = z.object({
   reset: z.boolean(),
 });
 export type SessionConversation = z.infer<typeof SessionConversationSchema>;
+
+export const SessionA2UIPageSchema = z.object({
+  cursor: z.string(),
+  messages: z.array(SessionMessageSchema.extend({ parts: z.array(A2UIPartSchema).min(1) })),
+});
+export type SessionA2UIPage = z.infer<typeof SessionA2UIPageSchema>;

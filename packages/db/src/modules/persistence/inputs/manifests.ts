@@ -1,7 +1,7 @@
 import { AcceptedInputManifestSchema, ApiError, canonicalJson, digestOf } from "@pstdio/pocketcoder-contracts";
 import type { InputManifestRow } from "@pstdio/pocketcoder-runtime-contracts";
 import { and, eq } from "drizzle-orm";
-import type { DatabaseContext } from "../../../database/context";
+import type { DatabaseContext, Transaction } from "../../../database/context";
 import { requiredRow } from "../../../database/required-row";
 import { lockStorageCapacity } from "../reservation-capacity";
 import { finalizeInputManifest } from "./finalize";
@@ -67,7 +67,12 @@ export function createInputManifests(context: DatabaseContext) {
         if (await inputIsPinned(context, tx, workspaceId, fileId)) return false;
         if (row.state === "uploading" && row.transferExpiresAt > at) return false;
         const [workspace] = await tx.select().from(workspaces).where(eq(workspaces.id, workspaceId));
-        if (["ready", "unavailable"].includes(row.state) && row.retainedUntil > at && !workspace?.purgeRequestedAt)
+        if (
+          ["ready", "unavailable"].includes(row.state) &&
+          row.retainedUntil > at &&
+          !workspace?.purgeRequestedAt &&
+          !(await sessionPurgeAccepted(context, tx, row))
+        )
           return false;
         await tx
           .update(objects)
@@ -116,4 +121,19 @@ function frozenRetry(existing: InputManifestRow, workspaceId: string, incarnatio
   )
     throw new ApiError("attachment.conflict", "Input manifest is already frozen.");
   return existing;
+}
+
+async function sessionPurgeAccepted(
+  context: DatabaseContext,
+  tx: Transaction,
+  input: { principalId: string; sessionId: string | null },
+) {
+  if (!input.sessionId) return false;
+  const sessions = context.tables.managedSessions;
+  const [session] = await tx
+    .select({ close: sessions.close, purge: sessions.purge })
+    .from(sessions)
+    .where(and(eq(sessions.principalId, input.principalId), eq(sessions.sessionId, input.sessionId)));
+  // Managed inputs are stored under a session namespace, which has no workspace row to mark for purge.
+  return Boolean(session?.close?.completedAt && session.purge);
 }
