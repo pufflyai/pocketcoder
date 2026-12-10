@@ -9,6 +9,9 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      matrix:
+        chart: [pocketcoder, pocketcoder-stack]
     permissions:
       contents: read
       packages: write
@@ -16,7 +19,17 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
+      - if: matrix.chart == 'pocketcoder-stack'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Prepare and check the stack chart
+        if: matrix.chart == 'pocketcoder-stack'
+        run: |
+          bun test deploy/helm/stack-chart.test.ts
+          bun deploy/helm/stack-chart.ts --out deploy/helm/pocketcoder-stack
       - name: Check the chart renders
+        if: matrix.chart == 'pocketcoder'
         run: |
           helm lint deploy/helm/pocketcoder \
             --set image.repository=ghcr.io/${{ github.repository }}/server \
@@ -25,18 +38,18 @@ jobs:
       - name: Package the chart at the release version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          helm package deploy/helm/pocketcoder --version "$version" --app-version "$version" --destination dist
+          helm package deploy/helm/${{ matrix.chart }} --version "$version" --app-version "$version" --destination dist
       - id: push
         name: Publish the chart to the OCI registry
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
-          helm push dist/pocketcoder-*.tgz "oci://ghcr.io/${{ github.repository_owner }}/charts" 2>&1 | tee push.log
+          helm push dist/${{ matrix.chart }}-*.tgz "oci://ghcr.io/${{ github.repository_owner }}/charts" 2>&1 | tee push.log
           echo "digest=$(grep -o 'sha256:[a-f0-9]\{64\}' push.log | head -1)" >> "$GITHUB_OUTPUT"
       - name: Sign the chart with build provenance
         uses: actions/attest-build-provenance@v2
         with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/charts/pocketcoder
+          subject-name: ghcr.io/${{ github.repository_owner }}/charts/${{ matrix.chart }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true

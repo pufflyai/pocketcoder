@@ -1,19 +1,7 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { isIPv4 } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-
-type Options = {
-  chart: string;
-  namespace: string;
-  controlIp: string;
-  agentIp: string;
-  workerCidrs: string[];
-  rivetWorkerImage: string;
-  rivetOperatorImage: string;
-  rivetWorkers: number;
-};
 
 type Resource = {
   apiVersion: string;
@@ -23,8 +11,6 @@ type Resource = {
 };
 
 const ROOT = resolve(import.meta.dir, "..");
-const PINNED_IMAGE = /^[^@\s]+@sha256:[a-f0-9]{64}$/;
-const TEAM_SECRET = "pocketcoder-e2b-team-key";
 const ordinaryNodeAffinity = {
   nodeAffinity: {
     requiredDuringSchedulingIgnoredDuringExecution: {
@@ -33,28 +19,12 @@ const ordinaryNodeAffinity = {
   },
 };
 
-function validate(options: Options) {
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(options.namespace) || options.namespace === "e2b")
-    throw new Error("Provide a controller namespace other than e2b.");
-  if (!isIPv4(options.controlIp) || !isIPv4(options.agentIp) || options.controlIp === options.agentIp)
-    throw new Error("Provide separate IPv4 addresses for the E2B control node and the agent Service.");
-  if (
-    !options.workerCidrs.length ||
-    options.workerCidrs.some((cidr) => {
-      const match = /^(.*)\/([1-9]|[12][0-9]|3[012])$/.exec(cidr);
-      return !isIPv4(match?.[1] ?? "");
-    })
-  )
-    throw new Error("Provide the IPv4 source CIDRs of the E2B workers.");
-  if (![options.rivetWorkerImage, options.rivetOperatorImage].every((image) => PINNED_IMAGE.test(image)))
-    throw new Error("Pin the separately built Rivet worker and operator images by digest.");
-  if (!Number.isSafeInteger(options.rivetWorkers) || options.rivetWorkers < 1)
-    throw new Error("Provide at least one Rivet worker.");
-}
-
-async function rewrite(path: string, changes: readonly [string | RegExp, string][]) {
+async function rewrite(path: string, changes: readonly [string, string][]) {
   let source = await readFile(path, "utf8");
-  for (const [pattern, replacement] of changes) source = source.replaceAll(pattern, replacement);
+  for (const [pattern, replacement] of changes) {
+    if (!source.includes(pattern)) throw new Error(`${path} is missing ${pattern}`);
+    source = source.replaceAll(pattern, replacement);
+  }
   await writeFile(path, source);
 }
 
@@ -70,31 +40,24 @@ async function kustomize(directory: string) {
   return (Array.isArray(parsed) ? parsed : [parsed]).filter((item) => item?.kind !== "Namespace");
 }
 
-async function runtimeResources(root: string, options: Options) {
-  const e2b = join(root, "e2b");
+async function runtimeResources(root: string) {
   const rivet = join(root, "rivet");
+  await cp(join(ROOT, "rivet"), rivet, { recursive: true });
   await Promise.all([
-    cp(join(ROOT, "e2b-kubernetes"), e2b, { recursive: true }),
-    cp(join(ROOT, "rivet"), rivet, { recursive: true }),
-  ]);
-  await Promise.all([
-    rewrite(join(e2b, "kustomization.yaml"), [
-      ["REPLACE_CONTROL_IP", options.controlIp],
-      ["10.43.200.81/32", `${options.agentIp}/32`],
-    ]),
-    rewrite(join(rivet, "smoke/kustomization.yaml"), [[/^namespace: rivet$/gm, `namespace: ${options.namespace}`]]),
+    rewrite(join(rivet, "smoke/kustomization.yaml"), [["namespace: rivet", "namespace: pc247-release-namespace"]]),
     rewrite(join(rivet, "base/network-policy.yaml"), [
-      ["kubernetes.io/metadata.name: pocketcoder", `kubernetes.io/metadata.name: ${options.namespace}`],
+      ["kubernetes.io/metadata.name: pocketcoder", "kubernetes.io/metadata.name: pc247-release-namespace"],
     ]),
     rewrite(join(rivet, "base/worker.yaml"), [
-      ["image: pocketcoder-rivet-worker", `image: ${options.rivetWorkerImage}`],
-      ["env:\n", `env:\n            - { name: POCKETCODER_WORKER_IMAGE, value: "${options.rivetWorkerImage}" }\n`],
+      ["image: pocketcoder-rivet-worker", "image: PC247_WORKER_IMAGE"],
+      ["env:\n", 'env:\n            - { name: POCKETCODER_WORKER_IMAGE, value: "PC247_WORKER_IMAGE" }\n'],
     ]),
-    rewrite(join(rivet, "base/operator.yaml"), [
-      ["image: pocketcoder-rivet-worker", `image: ${options.rivetOperatorImage}`],
-    ]),
+    rewrite(join(rivet, "base/operator.yaml"), [["image: pocketcoder-rivet-worker", "image: PC247_OPERATOR_IMAGE"]]),
   ]);
-  const [e2bResources, rivetResources] = await Promise.all([kustomize(e2b), kustomize(join(rivet, "smoke"))]);
+  const [e2bResources, rivetResources] = await Promise.all([
+    kustomize(join(ROOT, "e2b-kubernetes")),
+    kustomize(join(rivet, "smoke")),
+  ]);
   const worker = rivetResources.find((item) => item.kind === "Deployment" && item.metadata.name === "rivet-worker");
   const engine = rivetResources.find((item) => item.kind === "StatefulSet" && item.metadata.name === "rivet-engine");
   const operator = rivetResources.find((item) => item.kind === "CronJob" && item.metadata.name === "rivet-operator");
@@ -104,96 +67,70 @@ async function runtimeResources(root: string, options: Options) {
     const pod = spec.template as { spec: Record<string, unknown> };
     pod.spec.affinity = ordinaryNodeAffinity;
   }
-  worker.spec.replicas = options.rivetWorkers;
+  const workerPod = worker.spec.template as { spec: Record<string, unknown> };
+  workerPod.spec.topologySpreadConstraints = [
+    {
+      maxSkew: 1,
+      topologyKey: "kubernetes.io/hostname",
+      whenUnsatisfiable: "ScheduleAnyway",
+      labelSelector: { matchLabels: { "app.kubernetes.io/name": "rivet-worker" } },
+    },
+  ];
+  worker.spec.replicas = 919247;
   const bootstrap = {
     apiVersion: "batch/v1",
     kind: "Job",
-    metadata: { namespace: options.namespace, name: "rivet-operator-init-REVISION" },
+    metadata: { namespace: "pc247-release-namespace", name: "rivet-operator-init-PC247_REVISION" },
     spec: { ...job.spec, ttlSecondsAfterFinished: 3600 },
   };
-  return { resources: [...e2bResources, ...rivetResources], bootstrap };
+  return [...e2bResources, ...rivetResources, bootstrap];
 }
 
-async function patchValues(chart: string, { namespace, controlIp, agentIp, workerCidrs }: Options) {
+async function patchValues(chart: string) {
   const path = join(chart, "values.yaml");
   const values = Bun.YAML.parse(await readFile(path, "utf8")) as {
-    networkPolicy: { enabled: boolean };
+    networkPolicy: { enabled: boolean; ingress: unknown[] };
     e2b: Record<string, unknown>;
     rivet: Record<string, unknown>;
   };
-  values.networkPolicy.enabled = true;
-  Object.assign(values.e2b, {
-    apiUrl: `http://${controlIp}:3000`,
-    sandboxUrl: `http://${controlIp}:3002`,
-    namespace,
-    agentClusterIP: agentIp,
-    workerCidrs,
-    apiKeySecret: { name: TEAM_SECRET, key: "team-api-key" },
-  });
+  values.networkPolicy = { enabled: true, ingress: [{ from: [{ podSelector: {} }], ports: [{ port: "http" }] }] };
+  Object.assign(values.e2b, { apiKeySecret: { name: "pocketcoder-e2b-team-key", key: "team-api-key" } });
   Object.assign(values.rivet, {
     enabled: true,
-    endpoint: `http://rivet-engine.${namespace}.svc:6420`,
+    endpoint: "http://rivet-engine:6420",
     namespace: "default",
     pool: "default",
-    workerNamespace: namespace,
     tokenSecret: { name: "rivet-client-token", key: "token" },
   });
-  await writeFile(path, Bun.YAML.stringify({ ...values, driver: "e2b", affinity: ordinaryNodeAffinity }));
+  const stack = { rivetWorkerImage: "", rivetOperatorImage: "", rivetWorkers: 1 };
+  await writeFile(path, Bun.YAML.stringify({ ...values, driver: "e2b", stack, affinity: ordinaryNodeAffinity }));
 }
 
-export async function buildStackChart(options: Options) {
-  validate(options);
+export async function buildStackChart(destination: string) {
   const temporary = await mkdtemp(join(tmpdir(), "pocketcoder-stack-source-"));
   try {
-    const { resources, bootstrap } = await runtimeResources(temporary, options);
+    const resources = await runtimeResources(temporary);
     const chart = join(temporary, "chart");
     await cp(join(import.meta.dir, "pocketcoder"), chart, { recursive: true });
     await mkdir(join(chart, "stack"));
     const documents = resources.map((item) => JSON.stringify(item)).join("\n---\n");
     await Promise.all([
-      patchValues(chart, options),
+      patchValues(chart),
+      rewrite(join(chart, "Chart.yaml"), [["name: pocketcoder\n", "name: pocketcoder-stack\n"]]),
       writeFile(join(chart, "stack/resources.yaml"), documents),
-      writeFile(
-        join(chart, "templates/rivet-init.yaml"),
-        JSON.stringify(bootstrap).replace("REVISION", "{{ .Release.Revision }}"),
-      ),
       cp(join(import.meta.dir, "stack/key-sync.ts"), join(chart, "stack/key-sync.ts")),
-      readFile(join(import.meta.dir, "stack/resources.yaml"), "utf8").then((template) =>
-        writeFile(
-          join(chart, "templates/stack-resources.yaml"),
-          template.replace("STACK_NAMESPACE", JSON.stringify(options.namespace)),
-        ),
-      ),
+      cp(join(import.meta.dir, "stack/resources.yaml"), join(chart, "templates/stack-resources.yaml")),
+      cp(join(import.meta.dir, "stack/smoke.yaml"), join(chart, "templates/stack-smoke.yaml")),
     ]);
-    await mkdir(options.chart);
-    await cp(chart, options.chart, { recursive: true });
+    await mkdir(destination);
+    await cp(chart, destination, { recursive: true });
   } finally {
     await rm(temporary, { force: true, recursive: true });
   }
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({
-    options: {
-      out: { type: "string" },
-      namespace: { type: "string", default: "pocketcoder" },
-      "control-ip": { type: "string" },
-      "agent-ip": { type: "string" },
-      "worker-cidr": { type: "string", multiple: true },
-      "rivet-worker-image": { type: "string" },
-      "rivet-operator-image": { type: "string" },
-      "rivet-workers": { type: "string", default: "1" },
-    },
-  });
+  const { values } = parseArgs({ options: { out: { type: "string" } } });
   if (!values.out) throw new Error("Provide an unused chart path with --out.");
-  await buildStackChart({
-    chart: resolve(values.out),
-    namespace: values.namespace,
-    controlIp: values["control-ip"] ?? "",
-    agentIp: values["agent-ip"] ?? "",
-    workerCidrs: values["worker-cidr"] ?? [],
-    rivetWorkerImage: values["rivet-worker-image"] ?? "",
-    rivetOperatorImage: values["rivet-operator-image"] ?? "",
-    rivetWorkers: Number(values["rivet-workers"]),
-  });
+  await buildStackChart(resolve(values.out));
 }

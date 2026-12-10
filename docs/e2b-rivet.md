@@ -15,6 +15,9 @@ Only the controller holds the E2B team key. Workspaces receive the usual
 expiring registration secret and model gateway lease. Sandbox ports are private:
 E2B's proxy requires a traffic token for every request.
 
+To install both runtimes with the controller, use the
+[combined Helm chart](deployment.md#install-the-controller-rivet-and-e2b-together).
+
 ## What you need
 
 - A self-hosted E2B installation on x86_64 KVM workers, with its control API and

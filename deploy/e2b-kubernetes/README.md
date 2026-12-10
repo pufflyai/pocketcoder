@@ -60,6 +60,11 @@ cannot reach these stores.
 
 ## Install
 
+For the combined PocketCoder, Rivet and E2B chart, follow the
+[single Helm install](../../docs/deployment.md#install-the-controller-rivet-and-e2b-together).
+Prepare the nodes and Secrets below, then install the chart. The chart owns
+the E2B manifests and copies the seeded team key into the controller Secret.
+
 1. Create the VMs on one private network with a firewall that allows traffic
    only between them. Do not give them public addresses.
 
@@ -70,6 +75,10 @@ cannot reach these stores.
    sudo sysctl -p /etc/sysctl.d/90-e2b.conf
    grep HugePages_Total /proc/meminfo   # must say 8192
    ```
+
+   If the host already loads `nbd`, configure `nbds_max=64` before starting
+   the orchestrator. On a fresh worker, load it with `sudo modprobe nbd
+   nbds_max=64`. See [kernel and worker checks](#hosts).
 
 3. Install the k3s server on the control node. Replace the IP with its private IP:
 

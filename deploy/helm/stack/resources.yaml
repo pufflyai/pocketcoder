@@ -1,10 +1,39 @@
-{{- if ne .Release.Namespace STACK_NAMESPACE }}
-{{- fail "Install the stack in the namespace used to build the chart." }}
-{{- end }}
 {{- if or (ne .Values.driver "e2b") (not .Values.rivet.enabled) (ne .Values.store.kind "postgres") }}
 {{- fail "The stack requires PostgreSQL, E2B, and Rivet." }}
 {{- end }}
-{{ .Files.Get "stack/resources.yaml" }}
+{{- if or (eq .Release.Namespace "e2b") (ne .Values.rivet.workerNamespace .Release.Namespace) }}
+{{- fail "Set rivet.workerNamespace to the release namespace. E2B uses its own namespace." }}
+{{- end }}
+{{- $imagePattern := "^[a-z0-9/._:-]+@sha256:[a-f0-9]{64}$" }}
+{{- if or (not (regexMatch $imagePattern .Values.stack.rivetWorkerImage)) (not (regexMatch $imagePattern .Values.stack.rivetOperatorImage)) }}
+{{- fail "Provide digest-pinned images for the Rivet worker and operator." }}
+{{- end }}
+{{- if lt (int .Values.stack.rivetWorkers) 1 }}
+{{- fail "Provide at least one Rivet worker." }}
+{{- end }}
+{{- if or (not .Values.networkPolicy.enabled) (empty .Values.e2b.workerCidrs) }}
+{{- fail "Enable network policy and provide the E2B worker source CIDRs." }}
+{{- end }}
+{{- $octet := "([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])" }}
+{{- $ipv4 := printf "%s\\.%s\\.%s\\.%s" $octet $octet $octet $octet }}
+{{- $api := regexFind (printf "^http://(%s):3000$" $ipv4) .Values.e2b.apiUrl }}
+{{- $controlIP := trimSuffix ":3000" (trimPrefix "http://" $api) }}
+{{- if or (empty $controlIP) (ne .Values.e2b.sandboxUrl (printf "http://%s:3002" $controlIP)) (not (regexMatch (printf "^%s$" $ipv4) .Values.e2b.agentClusterIP)) (eq $controlIP .Values.e2b.agentClusterIP) }}
+{{- fail "Use separate IPv4 addresses for the E2B control node and the agent Service, and control ports 3000 and 3002." }}
+{{- end }}
+{{- range .Values.e2b.workerCidrs }}
+{{- if not (regexMatch (printf "^%s/([1-9]|[12][0-9]|3[012])$" $ipv4) .) }}
+{{- fail "Provide valid IPv4 worker source CIDRs." }}
+{{- end }}
+{{- end }}
+{{ .Files.Get "stack/resources.yaml"
+  | replace "REPLACE_CONTROL_IP" $controlIP
+  | replace "10.43.200.81/32" (printf "%s/32" .Values.e2b.agentClusterIP)
+  | replace "pc247-release-namespace" .Release.Namespace
+  | replace "PC247_WORKER_IMAGE" .Values.stack.rivetWorkerImage
+  | replace "PC247_OPERATOR_IMAGE" .Values.stack.rivetOperatorImage
+  | replace "\"replicas\":919247" (printf "\"replicas\":%d" (int .Values.stack.rivetWorkers))
+  | replace "PC247_REVISION" (toString .Release.Revision) }}
 ---
 apiVersion: v1
 kind: Secret

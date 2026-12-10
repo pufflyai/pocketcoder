@@ -12,21 +12,14 @@ test.skipIf(!Bun.which("helm") || !Bun.which("kubectl"))(
     const root = await mkdtemp(join(tmpdir(), "pocketcoder-stack-chart-"));
     const chart = join(root, "pocketcoder");
     try {
-      await buildStackChart({
-        chart,
-        namespace: "runtime",
-        controlIp: "10.0.0.3",
-        agentIp: "10.43.200.82",
-        workerCidrs: ["10.42.1.0/31", "10.42.2.0/31"],
-        rivetWorkerImage: `registry.example/workspace-worker@${digest}`,
-        rivetOperatorImage: `registry.example/rivet-operator@${digest}`,
-        rivetWorkers: 2,
-      });
-      const output = Bun.spawnSync([
+      await buildStackChart(chart);
+      const packaged = Bun.spawnSync(["helm", "package", chart, "--version", "0.9.0", "--destination", root]);
+      expect(packaged.exitCode, packaged.stderr.toString()).toBe(0);
+      const args = [
         "helm",
         "template",
         "pocketcoder",
-        chart,
+        join(root, "pocketcoder-stack-0.9.0.tgz"),
         "--namespace",
         "runtime",
         "--set",
@@ -35,7 +28,12 @@ test.skipIf(!Bun.which("helm") || !Bun.which("kubectl"))(
         "store.database.urlSecret.name=postgres-url,keys.secretName=controller-keys",
         "--set",
         "e2b.workloadLimits.deadlineSeconds=1800,e2b.inputStorage.root=/var/lib/pocketcoder/data/inputs",
-      ]);
+        "--set",
+        "e2b.apiUrl=http://10.0.0.3:3000,e2b.sandboxUrl=http://10.0.0.3:3002,e2b.namespace=runtime,e2b.agentClusterIP=10.43.200.82,e2b.workerCidrs={10.42.1.0/31,10.42.2.0/31}",
+        "--set",
+        `rivet.workerNamespace=runtime,stack.rivetWorkerImage=registry.example/workspace-worker@${digest},stack.rivetOperatorImage=registry.example/rivet-operator@${digest},stack.rivetWorkers=2`,
+      ];
+      const output = Bun.spawnSync(args);
       expect(output.stderr.toString(), output.stderr.toString()).toBe("");
       expect(output.exitCode).toBe(0);
       const manifests = output.stdout.toString();
@@ -71,6 +69,11 @@ test.skipIf(!Bun.which("helm") || !Bun.which("kubectl"))(
         },
       });
       expect(resource("Job", "rivet-operator-init-1")).toBeDefined();
+      expect(resource("Job", "pocketcoder-stack-smoke")).toBeDefined();
+      expect(resource("NetworkPolicy", "pocketcoder-controller")?.spec?.ingress).toContainEqual({
+        from: [{ podSelector: {} }],
+        ports: [{ port: "http" }],
+      });
       expect(resource("Job", "pocketcoder-e2b-key-sync-1")?.metadata.namespace).toBe("e2b");
       expect(manifests).toContain("name: POCKETCODER_RIVET_TOKEN_FILE");
       expect(manifests).toContain("secretName: pocketcoder-e2b-team-key");
@@ -78,6 +81,9 @@ test.skipIf(!Bun.which("helm") || !Bun.which("kubectl"))(
         (item) => item?.kind === "ConfigMap" && item.metadata.name.startsWith("e2b-cluster-"),
       );
       expect(cluster?.data?.ALLOW_SANDBOX_INTERNAL_CIDRS).toBe("10.43.200.82/32");
+      const wrongNamespace = Bun.spawnSync([...args, "--set", "rivet.workerNamespace=elsewhere"]);
+      expect(wrongNamespace.exitCode).not.toBe(0);
+      expect(wrongNamespace.stderr.toString()).toContain("Set rivet.workerNamespace to the release namespace");
       expect(manifests.includes("REPLACE_CONTROL_IP")).toBe(false);
       expect(manifests.includes("replace-with-digest")).toBe(false);
     } finally {
