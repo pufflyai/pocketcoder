@@ -124,10 +124,19 @@ test.each(["reply", "disconnect"])("a relay settles on %s while an earlier state
     });
     await handling.promise;
     if (event === "disconnect") {
+      const messages: unknown[] = [];
+      const client = { send: (data: string) => messages.push(JSON.parse(data)) } as unknown as WSContext;
+      server.hub.openTerminal(id, randomUUID(), client, false, 24, 80);
       close();
+      expect(messages).toEqual([{ type: "status", state: "reconnecting" }]);
       expect(await Promise.race([result, Bun.sleep(750).then(() => null)])).toMatchObject({
         error_code: "unreachable",
       });
+      release.resolve();
+      const until = Date.now() + 2000;
+      while (server.hub.get(id) && Date.now() < until) await Bun.sleep(10);
+      expect(server.hub.get(id)).toBeUndefined();
+      expect(messages).toHaveLength(1);
       return;
     }
     receive({

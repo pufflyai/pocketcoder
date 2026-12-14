@@ -357,7 +357,9 @@ export class Hub implements ConnectionHub {
 
   disconnectRelays(conn: LiveConnection): void {
     if (this.byWorkspace.get(conn.workspaceId) !== conn) return;
+    const wasRegistered = conn.registered;
     conn.registered = false;
+    if (wasRegistered) this.terminals.disconnect(conn.workspaceId);
     this.previewSockets.drop(conn);
     for (const [id, pending] of conn.inflight) {
       clearTimeout(pending.timer);
@@ -369,7 +371,6 @@ export class Hub implements ConnectionHub {
 
   private dropPending(conn: LiveConnection): void {
     this.disconnectRelays(conn);
-    this.terminals.disconnect(conn.workspaceId);
     for (const pending of conn.checkpoints.values()) {
       clearTimeout(pending.timer);
       pending.resolve(false);

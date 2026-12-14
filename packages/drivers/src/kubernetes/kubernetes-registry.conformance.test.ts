@@ -8,6 +8,7 @@ import { resourceName } from "./kubernetes-command";
 import { KUBERNETES_DIGEST_ANNOTATION, KUBERNETES_WORKSPACE_LABEL } from "./kubernetes-labels";
 import { applyRegistrySecret } from "./kubernetes-registry";
 import {
+  assertRegistryCluster,
   REGISTRY_TERM,
   registryFixture,
   registryShutdownLogs,
@@ -236,3 +237,10 @@ test.each(["before-job", "after-job", "missing-receipt"] as const)(
   },
   15000,
 );
+
+test("a same-named registry node on another API server is rejected", () => {
+  const node = "sample-control-plane";
+  expect(() => assertRegistryCluster(node, "sample", "127.0.0.1:4123", "https://127.0.0.1:4999")).toThrow(
+    "isolated registry test node",
+  );
+});

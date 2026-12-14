@@ -860,6 +860,10 @@ operation's numeric target ID against the original instance, including when
 older records lack that ID. A reused VM name is insufficient. Restart the
 controller after changing the file. Keep the file outside worker mounts.
 
+This evidence can release workspace capacity. The manager's
+[physical account purge](../packages/manager/purge.md) separately requires
+container exits and the original nodes to be available. A deleted VM alone
+cannot authorize account data deletion. Such a purge stays pending.
 
 ### Use both hosted runtimes
 

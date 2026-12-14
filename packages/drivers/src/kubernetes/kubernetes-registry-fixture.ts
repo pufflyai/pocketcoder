@@ -75,10 +75,25 @@ export async function run(command: string[], input?: string) {
   return stdout.trim();
 }
 
+export function assertRegistryCluster(node: string, cluster: string, address: string, server: string) {
+  if (
+    !cluster ||
+    cluster === "<no value>" ||
+    node !== `${cluster}-control-plane` ||
+    !/^127\.0\.0\.1:\d+$/.test(address) ||
+    server !== `https://${address}`
+  )
+    throw new Error("The kubeconfig must point to the isolated registry test node.");
+}
+
 export async function registryTestNode() {
   const node = process.env.POCKETCODER_KIND_NODE;
   if (!node || !process.env.KUBECONFIG)
     throw new Error("Run bun run test:kind:registry with an isolated kind node and kubeconfig.");
+  const cluster = await run(["docker", "inspect", "-f", '{{index .Config.Labels "io.x-k8s.kind.cluster"}}', node]);
+  const address = await run(["docker", "port", node, "6443/tcp"]);
+  const server = await run(["kubectl", "config", "view", "--minify", "-o", "jsonpath={.clusters[0].cluster.server}"]);
+  assertRegistryCluster(node, cluster, address, server);
   if ((await run(["kubectl", "get", "nodes", "-o", "name"])) !== `node/${node}`)
     throw new Error("The kubeconfig must point to the isolated registry test node.");
   return node;
