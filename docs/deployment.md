@@ -852,6 +852,14 @@ The controller needs namespaced Pod patch permission to retain termination evide
 
 For GKE, set `POCKETCODER_GCE_DELETION_ZONE` to `project-id/zone` and grant the controller's workload identity only `compute.zoneOperations.list` for deletion lookup. The controller checks Google Compute operations when a suspended Job has a deleting, failed Pod without a container exit and the original Node is gone. It matches the original numeric GCE instance ID before saving the verified operation with the Job and Pod identities. Missing or incomplete operations keep cleanup pending. Without this setting an operator can still supply the deletion receipt file.
 
+Set `POCKETCODER_GCE_DELETION_RECEIPTS_FILE` to an operator-controlled,
+read-only file on the controller. Use a JSON array with one object per
+verified deletion. Include `namespace`, `jobUid`, `podUid`, `nodeUid`,
+`providerId` and the original Compute Engine `operation` object. Verify the
+operation's numeric target ID against the original instance, including when
+older records lack that ID. A reused VM name is insufficient. Restart the
+controller after changing the file. Keep the file outside worker mounts.
+
 
 ### Use both hosted runtimes
 

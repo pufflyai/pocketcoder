@@ -266,7 +266,7 @@ export function agentWsEvents(deps: WsDeps) {
       if (!frame) return {};
       if (!conn) {
         conn = await registerConnection(deps, auth, ws, frame as RegisteredFrame, closeProtocol);
-        if (closed && conn) conn.registered = false;
+        if (closed && conn) deps.hub.disconnectRelays(conn);
         return {};
       }
       conn.lastSeqIn = frame.seq;
@@ -299,7 +299,7 @@ export function agentWsEvents(deps: WsDeps) {
       onClose: () => {
         if (closed) return;
         closed = true;
-        if (conn) conn.registered = false;
+        if (conn) deps.hub.disconnectRelays(conn);
         // The supervisor can close immediately after its exit frame. Admission schedules
         // ordered handlers, which still need the live connection to record that exit.
         const detach = async () => {

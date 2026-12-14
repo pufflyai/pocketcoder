@@ -65,7 +65,7 @@ export class Hub implements ConnectionHub {
     // A newer connection replaces an older one; the stale socket closes.
     const existing = this.byWorkspace.get(workspaceId);
     if (existing) {
-      this.dropPending(existing, "unreachable");
+      this.dropPending(existing);
       try {
         existing.ws.close(1000, "replaced by newer connection");
       } catch {
@@ -97,7 +97,7 @@ export class Hub implements ConnectionHub {
   detach(conn: LiveConnection): boolean {
     const current = this.byWorkspace.get(conn.workspaceId);
     if (current !== conn) return false;
-    this.dropPending(conn, "unreachable");
+    this.dropPending(conn);
     this.byWorkspace.delete(conn.workspaceId);
     return true;
   }
@@ -154,7 +154,7 @@ export class Hub implements ConnectionHub {
       this.terminals.closeWorkspace(workspaceId);
       return;
     }
-    this.dropPending(conn, "unreachable");
+    this.dropPending(conn);
     this.terminals.closeWorkspace(workspaceId);
     this.byWorkspace.delete(workspaceId);
     try {
@@ -355,14 +355,20 @@ export class Hub implements ConnectionHub {
     pending.resolve(response);
   }
 
-  private dropPending(conn: LiveConnection, errorCode: "unreachable"): void {
+  disconnectRelays(conn: LiveConnection): void {
+    if (this.byWorkspace.get(conn.workspaceId) !== conn) return;
+    conn.registered = false;
     this.previewSockets.drop(conn);
     for (const [id, pending] of conn.inflight) {
       clearTimeout(pending.timer);
-      pending.resolve({ request_id: id, headers: {}, error_code: errorCode });
+      pending.resolve({ request_id: id, headers: {}, error_code: "unreachable" });
     }
     conn.inflight.clear();
     this.relayStreams.drop(conn);
+  }
+
+  private dropPending(conn: LiveConnection): void {
+    this.disconnectRelays(conn);
     this.terminals.disconnect(conn.workspaceId);
     for (const pending of conn.checkpoints.values()) {
       clearTimeout(pending.timer);

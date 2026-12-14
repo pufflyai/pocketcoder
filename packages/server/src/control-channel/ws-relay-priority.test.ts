@@ -86,7 +86,7 @@ test.each([0, 1])("an exit with code %i survives an immediate socket close", asy
   expect(row?.reasonCode).toBe(code === 0 ? "child_exit_success" : "child_exit_failure");
 });
 
-test("a buffered relay reply settles while an earlier state update is waiting", async () => {
+test.each(["reply", "disconnect"])("a relay settles on %s while an earlier state update is waiting", async (event) => {
   const { server, id, close, receive, registration, sent, handling, release } = await connectedAgent();
   try {
     const result = server.hub.relay(id, {
@@ -123,6 +123,13 @@ test("a buffered relay reply settles while an earlier state update is waiting", 
       },
     });
     await handling.promise;
+    if (event === "disconnect") {
+      close();
+      expect(await Promise.race([result, Bun.sleep(750).then(() => null)])).toMatchObject({
+        error_code: "unreachable",
+      });
+      return;
+    }
     receive({
       ...registration,
       type: "proxy_response",
