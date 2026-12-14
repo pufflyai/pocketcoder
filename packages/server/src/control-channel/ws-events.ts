@@ -215,14 +215,18 @@ async function detachConnection(deps: WsDeps, auth: WsAuth, connection: LiveConn
   connection.registered = false;
   if (!wasLive) return;
   const row = await deps.store.getWorkspace(auth.workspaceId);
-  if (row && deps.checkpointTransfers && row.launchMode === "restore" && row.state === "connected") {
+  if (row?.connectionEpoch !== connection.epoch) return;
+  if (deps.checkpointTransfers && row.launchMode === "restore" && row.state === "connected") {
     // Installation cannot be replayed safely over a mount that setup may have changed.
     await deps.scheduler.beginTermination(row, "failed", "restore_failed", new Date());
-    return;
   }
-  if (row && !isTerminal(row.state) && !["terminating", "preserving"].includes(row.state)) {
-    await deps.store.updateWorkspace(row.id, { disconnectedAt: new Date() }, new Date());
-  }
+}
+
+async function startDisconnectGrace(deps: WsDeps, connection: LiveConnection, closedAt: Date) {
+  const row = await activeConnectionWorkspace(deps, connection, ["connected", "ready", "resuming"]);
+  if (!row) return;
+  // A reconnect can advance the epoch between the read and the locked write.
+  await deps.store.updateWorkspace(row.id, { disconnectedAt: closedAt }, new Date(), connection.epoch);
 }
 
 // Admit frames in arrival order. State changes stay ordered, while buffered replies can
@@ -302,10 +306,18 @@ export function agentWsEvents(deps: WsDeps) {
         if (conn) deps.hub.disconnectRelays(conn);
         // The supervisor can close immediately after its exit frame. Admission schedules
         // ordered handlers, which still need the live connection to record that exit.
+        const closedAt = new Date();
         const detach = async () => {
-          await admitted;
-          await handled;
-          await detachConnection(deps, auth, conn);
+          if (!conn) await admitted;
+          if (!conn) return;
+          try {
+            // A stalled handler must not delay the scheduler's disconnect deadline.
+            await startDisconnectGrace(deps, conn, closedAt);
+          } finally {
+            await admitted;
+            await handled;
+            await detachConnection(deps, auth, conn);
+          }
         };
         void (deps.activity ? deps.activity.track(detach) : detach()).catch(() => {});
       },

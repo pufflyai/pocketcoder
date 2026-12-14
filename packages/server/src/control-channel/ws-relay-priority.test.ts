@@ -78,7 +78,7 @@ test.each([0, 1])("an exit with code %i survives an immediate socket close", asy
 
   const deadline = Date.now() + 2000;
   let row = await server.store.getWorkspace(id);
-  while (row && !row.terminalAt && !row.disconnectedAt && Date.now() < deadline) {
+  while (row && !row.terminalAt && Date.now() < deadline) {
     await Bun.sleep(10);
     row = await server.store.getWorkspace(id);
   }
@@ -132,6 +132,9 @@ test.each(["reply", "disconnect"])("a relay settles on %s while an earlier state
       expect(await Promise.race([result, Bun.sleep(750).then(() => null)])).toMatchObject({
         error_code: "unreachable",
       });
+      const deadline = Date.now() + 1000;
+      while (!(await server.store.getWorkspace(id))?.disconnectedAt && Date.now() < deadline) await Bun.sleep(10);
+      expect((await server.store.getWorkspace(id))?.disconnectedAt).toBeInstanceOf(Date);
       release.resolve();
       const until = Date.now() + 2000;
       while (server.hub.get(id) && Date.now() < until) await Bun.sleep(10);
@@ -152,4 +155,14 @@ test.each(["reply", "disconnect"])("a relay settles on %s while an earlier state
     release.resolve();
     expect(connected).toBe(false);
   }
+});
+
+test("a stale close cannot start disconnect grace for a newer epoch", async () => {
+  const { server, id, close } = await connectedAgent();
+  const connection = server.hub.get(id);
+  if (!connection) throw new Error("Missing connection");
+  await server.store.updateWorkspace(id, { connectionEpoch: connection.epoch + 1 }, new Date());
+  await server.store.updateWorkspace(id, { disconnectedAt: new Date() }, new Date(), connection.epoch);
+  expect((await server.store.getWorkspace(id))?.disconnectedAt).toBeNull();
+  close();
 });
