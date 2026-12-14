@@ -1,7 +1,9 @@
 interface Metadata {
   name?: string;
+  namespace?: string;
   uid?: string;
   resourceVersion?: string;
+  creationTimestamp?: string;
   deletionTimestamp?: string;
   annotations?: Record<string, string>;
   labels?: Record<string, string>;
@@ -25,6 +27,8 @@ export interface Resource {
     ephemeralContainers?: { name: string }[];
   };
   status?: {
+    phase?: string;
+    startTime?: string;
     active?: number;
     ready?: number;
     terminating?: number;

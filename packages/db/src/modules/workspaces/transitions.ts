@@ -33,10 +33,11 @@ export function createTransitions(context: DatabaseContext) {
     tables: { workspaces, workspaceStateHistory },
   } = context;
   return {
-    async updateWorkspace(id: string, patch: WorkspacePatch, at: Date) {
+    async updateWorkspace(id: string, patch: WorkspacePatch, at: Date, expectedConnectionEpoch?: number) {
       const bumpsChange = Object.keys(patch).some((key) => CHANGE_PATCH_KEYS.has(key));
-      await db.transaction(async (tx) => {
+      const changed = await db.transaction(async (tx) => {
         const [current] = await tx.select().from(workspaces).where(eq(workspaces.id, id)).for("update");
+        if (expectedConnectionEpoch !== undefined && current?.connectionEpoch !== expectedConnectionEpoch) return false;
         await tx
           .update(workspaces)
           .set({
@@ -46,8 +47,9 @@ export function createTransitions(context: DatabaseContext) {
             ...(bumpsChange ? { changeSeq: sql`${workspaces.changeSeq}+1` } : {}),
           })
           .where(eq(workspaces.id, id));
+        return true;
       });
-      if (bumpsChange) notifyChange(context, id);
+      if (changed && bumpsChange) notifyChange(context, id);
     },
     async transition(id: string, req: TransitionRequest) {
       const workspace = await db.transaction((tx) => transitionWorkspace(context, tx, id, req));

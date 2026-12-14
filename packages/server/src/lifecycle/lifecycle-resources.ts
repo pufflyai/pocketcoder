@@ -39,6 +39,7 @@ import { loadPurgeState } from "../maintenance/purge-state";
 import type { CheckpointTransferService } from "../persistence/checkpoint-transfer";
 import { createIssuerClient } from "../secrets/issuer-client";
 import type { GitRecipeOptions } from "../templates/git-recipe";
+import { gceDeletionLookup } from "./gce-deletion";
 import { hostedWorkspaceDriver, templateProviderKind } from "./hosted-workspace-driver";
 import { dockerInputProjectionOptions, kubernetesInputSource } from "./input-storage-config";
 import type { ServerLog } from "./lifecycle";
@@ -133,6 +134,8 @@ export function createWorkspaceDriver(
       ...egress,
       namespace: config.kubernetesNamespace,
       captureTerminationEvidence: true,
+      lookupGceDeletion: gceDeletionLookup(process.env.POCKETCODER_GCE_DELETION_ZONE),
+      gceDeletionReceiptsFile: process.env.POCKETCODER_GCE_DELETION_RECEIPTS_FILE,
       nodeSelector: config.kubernetesNodeSelector ?? undefined,
       tolerations: config.kubernetesTolerations,
       runtimeClassName: config.kubernetesRuntimeClass ?? undefined,

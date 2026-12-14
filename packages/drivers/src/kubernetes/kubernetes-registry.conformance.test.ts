@@ -7,7 +7,15 @@ import { KubernetesDriver } from "./kubernetes";
 import { resourceName } from "./kubernetes-command";
 import { KUBERNETES_DIGEST_ANNOTATION, KUBERNETES_WORKSPACE_LABEL } from "./kubernetes-labels";
 import { applyRegistrySecret } from "./kubernetes-registry";
-import { REGISTRY_TERM, registryFixture, registryShutdownLogs, run, waitFor } from "./kubernetes-registry-fixture";
+import {
+  assertRegistryCluster,
+  REGISTRY_TERM,
+  registryFixture,
+  registryShutdownLogs,
+  registryTestNode,
+  run,
+  waitFor,
+} from "./kubernetes-registry-fixture";
 import { registryLaunch as launch } from "./kubernetes-registry-launch.test";
 import { KubernetesSecretResolver } from "./kubernetes-secrets";
 import { LAUNCH_PHASE } from "./kubernetes-uncommitted";
@@ -136,6 +144,7 @@ test("live kubelet rejects wrong registry authority, pulls privately and removes
 test.each(["before-job", "after-job", "missing-receipt"] as const)(
   "registration timeout cleans an uncommitted private launch %s",
   async (stage) => {
+    await registryTestNode();
     const namespace = `pc-registry-lost-${randomUUID().slice(0, 8)}`;
     const kubectl = (args: string[]) => run(["kubectl", "--namespace", namespace, ...args]);
     const store = await DatabaseStore.openPGlite();
@@ -228,3 +237,10 @@ test.each(["before-job", "after-job", "missing-receipt"] as const)(
   },
   15000,
 );
+
+test("a same-named registry node on another API server is rejected", () => {
+  const node = "sample-control-plane";
+  expect(() => assertRegistryCluster(node, "sample", "127.0.0.1:4123", "https://127.0.0.1:4999")).toThrow(
+    "isolated registry test node",
+  );
+});
