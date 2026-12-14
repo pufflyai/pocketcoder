@@ -99,6 +99,10 @@ test("an evicted Pod can be released with a completed deletion receipt for its o
   expect(
     await confirmGceDeletions(run, job, [lost], { worker: { ...node, metadata: { uid: "node-uid" } } }, source),
   ).toBeNull();
+  const manual = { receipts: [receipt] };
+  expect(await confirmGceDeletions(run, job, [lost], { worker: replaced }, manual)).toBeNull();
+  const legacy = { ...node, metadata: { uid: "node-uid" } };
+  expect(await confirmGceDeletions(run, job, [lost], { worker: legacy }, manual)).toEqual([receipt]);
   const nodes = { worker: node };
   expect(await confirmGceDeletions(run, job, [lost], nodes, source)).toEqual([receipt]);
   expect(await confirmGceDeletions(async () => JSON.stringify(node), job, [lost], nodes, source)).toBeNull();
@@ -118,6 +122,7 @@ test("an evicted Pod can be released with a completed deletion receipt for its o
 
   for (const invalid of [
     { ...receipt, jobUid: "different-job" },
+    { ...receipt, operation: { ...receipt.operation, targetId: "789" } },
     { ...receipt, podUid: "different-pod" },
     { ...receipt, nodeUid: "different-node" },
     { ...receipt, operation: { ...receipt.operation, status: "RUNNING" } },

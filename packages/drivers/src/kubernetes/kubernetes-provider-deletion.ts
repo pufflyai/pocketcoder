@@ -62,6 +62,7 @@ function receiptMatches(
   )
     return false;
 
+  const instance = node.metadata.annotations?.[GCE_INSTANCE_ID];
   const operation = receipt.operation;
   const target = `https://www.googleapis.com/compute/v1/projects/${provider[1]}/zones/${provider[2]}/instances/${provider[3]}`;
   const boundAt = Date.parse(pod.status.startTime ?? pod.metadata.creationTimestamp ?? "");
@@ -72,6 +73,7 @@ function receiptMatches(
       operation.name &&
       typeof operation.targetId === "string" &&
       /^\d+$/.test(operation.targetId) &&
+      (instance === undefined || operation.targetId === instance) &&
       operation.targetLink === target &&
       operation.operationType === "delete" &&
       operation.status === "DONE" &&

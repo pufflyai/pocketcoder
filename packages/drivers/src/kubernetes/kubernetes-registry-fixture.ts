@@ -75,10 +75,17 @@ export async function run(command: string[], input?: string) {
   return stdout.trim();
 }
 
-export async function registryFixture() {
+export async function registryTestNode() {
   const node = process.env.POCKETCODER_KIND_NODE;
   if (!node || !process.env.KUBECONFIG)
     throw new Error("Run bun run test:kind:registry with an isolated kind node and kubeconfig.");
+  if ((await run(["kubectl", "get", "nodes", "-o", "name"])) !== `node/${node}`)
+    throw new Error("The kubeconfig must point to the isolated registry test node.");
+  return node;
+}
+
+export async function registryFixture() {
+  const node = await registryTestNode();
   const suffix = randomUUID().slice(0, 8);
   const namespace = `pc-registry-${suffix}`;
   const directory = await mkdtemp(join(tmpdir(), "pc-kind-registry-"));
