@@ -112,23 +112,81 @@ export function matchingGceDeletion(
   };
 }
 
+export const GCE_INSTANCE_ID = "container.googleapis.com/instance_id";
+
+export interface GceDeletionSource {
+  receipts: readonly unknown[];
+  lookup?: (providerId: string) => Promise<readonly unknown[]>;
+}
+
+// Cleanup polls Pod status every 100 ms. Refresh provider operations on the
+// next scheduler attempt, not on every poll within a single capture.
+export function perCapture({ receipts, lookup }: GceDeletionSource) {
+  const cache = new Map<string, readonly unknown[]>();
+  if (!lookup) return { receipts };
+  return {
+    receipts,
+    async lookup(providerId: string) {
+      const operations = cache.get(providerId) ?? (await lookup(providerId));
+      cache.set(providerId, operations);
+      return operations;
+    },
+  };
+}
+
 export async function confirmGceDeletions(
   run: KubernetesCommand,
   job: Resource,
   pods: Resource[],
   nodes: Record<string, unknown>,
-  receipts: readonly unknown[],
+  { receipts, lookup }: GceDeletionSource,
 ) {
   const matches = [];
   const absentNodes = new Set<string>();
   for (const pod of pods) {
-    const receipt = matchingGceDeletion(job, pod, nodes, receipts);
+    let receipt = matchingGceDeletion(job, pod, nodes, receipts);
     const nodeName = pod.spec.nodeName;
-    if (!receipt || !nodeName) return null;
+    if (!nodeName) return null;
+    const node = nodes[nodeName] as Resource | undefined;
+    const providerId = node?.spec.providerID;
+    const instance = node?.metadata.annotations?.[GCE_INSTANCE_ID];
+    if (
+      !receipt &&
+      !(
+        instance &&
+        lookup &&
+        providerId &&
+        job.spec.suspend &&
+        pod.metadata.deletionTimestamp &&
+        pod.status?.phase === "Failed"
+      )
+    )
+      return null;
     if (!absentNodes.has(nodeName)) {
       if (await run(["get", "node", nodeName, "--ignore-not-found", "-o", "json"])) return null;
       absentNodes.add(nodeName);
     }
+    if (!receipt && lookup && providerId) {
+      // Only a provider operation can replace missing container exits. Reuse the
+      // same identity and time checks for live and operator-supplied receipts.
+      const operations = await lookup(providerId);
+      receipt = matchingGceDeletion(
+        job,
+        pod,
+        nodes,
+        operations
+          .filter((op) => (op as { targetId?: string } | null)?.targetId === instance)
+          .map((operation) => ({
+            namespace: job.metadata.namespace,
+            jobUid: job.metadata.uid,
+            podUid: pod.metadata.uid,
+            nodeUid: node?.metadata.uid,
+            providerId,
+            operation,
+          })),
+      );
+    }
+    if (!receipt) return null;
     matches.push(receipt);
   }
   return matches;

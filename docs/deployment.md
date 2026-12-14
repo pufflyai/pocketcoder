@@ -850,6 +850,8 @@ for the PVC, network boundary, publisher and cleanup contract. The default
 
 The controller needs namespaced Pod patch permission to retain termination evidence, plus read-only Node identity access. Bind `pocketcoder-node-identity` to the controller ServiceAccount in the deployed namespace. Workspace ServiceAccounts have no API token. Missing evidence keeps cleanup and capacity release pending.
 
+For GKE, set `POCKETCODER_GCE_DELETION_ZONE` to `project-id/zone` and grant the controller's workload identity only `compute.zoneOperations.list` for deletion lookup. The controller checks Google Compute operations when a suspended Job has a deleting, failed Pod without a container exit and the original Node is gone. It matches the original numeric GCE instance ID before saving the verified operation with the Job and Pod identities. Missing or incomplete operations keep cleanup pending. Without this setting an operator can still supply the deletion receipt file.
+
 
 ### Use both hosted runtimes
 

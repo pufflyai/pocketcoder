@@ -1,7 +1,12 @@
 import { ADMISSION_ANNOTATION, hasNoPodAdmission } from "./kubernetes-empty-evidence";
 import type { ContainerStatus, Resource } from "./kubernetes-evidence-types";
 import { deleteResource, type KubernetesCommand } from "./kubernetes-identity";
-import { confirmGceDeletions } from "./kubernetes-provider-deletion";
+import {
+  confirmGceDeletions,
+  GCE_INSTANCE_ID,
+  type GceDeletionSource,
+  perCapture,
+} from "./kubernetes-provider-deletion";
 
 export const EVIDENCE_FINALIZER = "pocketcoder.dev/termination-evidence";
 export const EVIDENCE_ANNOTATION = "pocketcoder.dev/termination-evidence";
@@ -137,8 +142,13 @@ async function retainCurrent(run: Command, pod: Resource) {
     ? (JSON.parse(cached) as Resource)
     : (JSON.parse(await run(["get", "node", pod.spec.nodeName, "-o", "json"])) as Resource);
   if (!node.metadata.uid || !node.spec.providerID) throw new Error("Termination node identity unavailable");
+  const instance = node.metadata.annotations?.[GCE_INSTANCE_ID];
   const identity = {
-    metadata: { uid: node.metadata.uid, deletionTimestamp: node.metadata.deletionTimestamp },
+    metadata: {
+      uid: node.metadata.uid,
+      deletionTimestamp: node.metadata.deletionTimestamp,
+      annotations: instance ? { [GCE_INSTANCE_ID]: instance } : undefined,
+    },
     spec: { providerID: node.spec.providerID },
     status: { conditions: node.status?.conditions?.filter((condition) => condition.type === "Ready") },
   };
@@ -232,7 +242,7 @@ export async function captureTermination(
   graceSeconds: number,
   jobUid: string,
   namespace: string,
-  gceDeletionReceipts: readonly unknown[] = [],
+  gceDeletionReceipts: GceDeletionSource = { receipts: [] },
 ) {
   const output = await run(["get", "job", name, "--ignore-not-found", "-o", "json"]);
   if (!output) throw new Error("Termination evidence unavailable");
@@ -263,8 +273,9 @@ async function captureJobTermination(
   job: Resource,
   jobUid: string,
   namespace: string,
-  gceDeletionReceipts: readonly unknown[],
+  gceDeletionReceipts: GceDeletionSource,
 ) {
+  const source = perCapture(gceDeletionReceipts);
   const initial = await podsFor(run, name);
   if (!initial.length) {
     if (await retainedProof(run, name, jobUid)) return;
@@ -287,7 +298,7 @@ async function captureJobTermination(
     // Binding may have won the race with deletion after the initial snapshot.
     await retainNodes(run, pods, nodes);
     const unconfirmed = pods.filter((pod) => !podHasStopped(pod));
-    const providerDeletions = await confirmGceDeletions(run, confirmed, unconfirmed, nodes, gceDeletionReceipts);
+    const providerDeletions = await confirmGceDeletions(run, confirmed, unconfirmed, nodes, source);
     if (providerDeletions) {
       const proof = {
         job: {

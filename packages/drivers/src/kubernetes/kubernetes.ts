@@ -35,7 +35,7 @@ import { jobState } from "./kubernetes-inspect";
 import { KUBERNETES_DIGEST_ANNOTATION, KUBERNETES_WORKSPACE_LABEL } from "./kubernetes-labels";
 import { legacyKubernetesProvider } from "./kubernetes-legacy";
 import { workspaceJobManifest } from "./kubernetes-manifests";
-import { readGceDeletionReceipts } from "./kubernetes-provider-deletion";
+import { type GceDeletionSource, readGceDeletionReceipts } from "./kubernetes-provider-deletion";
 import { applyRegistrySecret } from "./kubernetes-registry";
 import {
   type KubernetesSchedulingOptions,
@@ -68,6 +68,7 @@ export interface KubernetesDriverOptions extends EgressDriverOptions, Kubernetes
   imagePullPolicy?: "Always" | "IfNotPresent" | "Never";
   captureTerminationEvidence?: boolean;
   gceDeletionReceiptsFile?: string;
+  lookupGceDeletion?: GceDeletionSource["lookup"];
   resolveRegistry?: RegistryResolver;
   sharedStorage?: KubernetesSharedStorage;
   // Canonical upload bytes that published executions copy from.
@@ -89,7 +90,7 @@ export class KubernetesDriver implements WorkspaceDriver {
   private readonly egress: EgressDriverOptions;
   private sidecarsSupported = false;
   private readonly captureEvidence: boolean;
-  private readonly gceDeletionReceipts: readonly unknown[];
+  private readonly gceDeletionReceipts: GceDeletionSource;
   private readonly resolveRegistry?: RegistryResolver;
   private readonly sharedStorage?: KubernetesSharedStorage;
   private readonly workloads: KubernetesWorkloads;
@@ -99,7 +100,10 @@ export class KubernetesDriver implements WorkspaceDriver {
     this.resolveRegistry = options.resolveRegistry;
     this.sharedStorage = options.sharedStorage;
     this.captureEvidence = options.captureTerminationEvidence ?? false;
-    this.gceDeletionReceipts = readGceDeletionReceipts(options.gceDeletionReceiptsFile);
+    this.gceDeletionReceipts = {
+      receipts: readGceDeletionReceipts(options.gceDeletionReceiptsFile),
+      lookup: options.lookupGceDeletion,
+    };
     this.namespace = options.namespace ?? "default";
     if (!isKubernetesName(this.namespace)) {
       throw new Error("namespace must be a Kubernetes resource name");

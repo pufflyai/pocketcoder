@@ -9,7 +9,7 @@ import { agentWsEvents } from "./ws-events";
 
 const createStore = createTestStoreFactory();
 
-test("a buffered relay reply settles while an earlier state update is waiting", async () => {
+async function connectedAgent() {
   const server = await createTestServer(await createStore(), { globalActiveWorkspaces: 0 });
   const created = await server.app.request(
     "/v1/workspaces",
@@ -66,6 +66,28 @@ test("a buffered relay reply settles while an earlier state update is waiting", 
     },
   });
   await registered.promise;
+  const close = () => events.onClose?.(new CloseEvent("close"), socket);
+  return { server, id, close, receive, registration, sent, handling, release };
+}
+
+test.each([0, 1])("an exit with code %i survives an immediate socket close", async (code) => {
+  const { server, id, close, receive, registration } = await connectedAgent();
+  receive({ ...registration, type: "service_health", seq: 2, payload: { service: "agent", health: "healthy" } });
+  receive({ ...registration, type: "process_state", seq: 3, payload: { phase: "exited", exit_code: code } });
+  close();
+
+  const deadline = Date.now() + 2000;
+  let row = await server.store.getWorkspace(id);
+  while (row && !row.terminalAt && !row.disconnectedAt && Date.now() < deadline) {
+    await Bun.sleep(10);
+    row = await server.store.getWorkspace(id);
+  }
+  expect(row?.state).toBe(code === 0 ? "succeeded" : "failed");
+  expect(row?.reasonCode).toBe(code === 0 ? "child_exit_success" : "child_exit_failure");
+});
+
+test("a buffered relay reply settles while an earlier state update is waiting", async () => {
+  const { server, id, close, receive, registration, sent, handling, release } = await connectedAgent();
   try {
     const result = server.hub.relay(id, {
       service: "session",
@@ -109,7 +131,9 @@ test("a buffered relay reply settles while an earlier state update is waiting", 
     });
     expect(await Promise.race([result, Bun.sleep(750).then(() => null)])).toMatchObject({ status: 200 });
   } finally {
+    close();
+    const connected = server.hub.isConnected(id);
     release.resolve();
-    events.onClose?.(new CloseEvent("close"), socket);
+    expect(connected).toBe(false);
   }
 });

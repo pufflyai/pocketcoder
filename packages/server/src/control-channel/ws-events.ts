@@ -241,18 +241,13 @@ export function agentWsEvents(deps: WsDeps) {
       ws.close(1008, message);
     };
 
-    async function handle(connection: LiveConnection, ws: WSContext, frame: AgentFrame) {
-      await handleConnectedFrame(deps, connection, ws, frame, closeProtocol);
-      if (closed) await detachConnection(deps, auth, connection);
-    }
-
     function schedule(connection: LiveConnection, ws: WSContext, frame: AgentFrame) {
-      if (frame.type === "proxy_response") return handle(connection, ws, frame);
+      if (frame.type === "proxy_response") return handleConnectedFrame(deps, connection, ws, frame, closeProtocol);
       const key = credentialRetry(frame);
       if (key && pendingCredentials.has(key)) return;
       if (key) pendingCredentials.add(key);
       handled = handled
-        .then(() => handle(connection, ws, frame))
+        .then(() => handleConnectedFrame(deps, connection, ws, frame, closeProtocol))
         .catch((error) => fail(ws, error))
         .finally(() => {
           if (key) pendingCredentials.delete(key);
@@ -271,7 +266,7 @@ export function agentWsEvents(deps: WsDeps) {
       if (!frame) return {};
       if (!conn) {
         conn = await registerConnection(deps, auth, ws, frame as RegisteredFrame, closeProtocol);
-        if (closed) await detachConnection(deps, auth, conn);
+        if (closed && conn) conn.registered = false;
         return {};
       }
       conn.lastSeqIn = frame.seq;
@@ -302,8 +297,16 @@ export function agentWsEvents(deps: WsDeps) {
           .finally(admission.resolve);
       },
       onClose: () => {
+        if (closed) return;
         closed = true;
-        const detach = () => detachConnection(deps, auth, conn);
+        if (conn) conn.registered = false;
+        // The supervisor can close immediately after its exit frame. Admission schedules
+        // ordered handlers, which still need the live connection to record that exit.
+        const detach = async () => {
+          await admitted;
+          await handled;
+          await detachConnection(deps, auth, conn);
+        };
         void (deps.activity ? deps.activity.track(detach) : detach()).catch(() => {});
       },
     };

@@ -36,7 +36,7 @@ test("an evicted Pod can be released with a completed deletion receipt for its o
       finalizers: [EVIDENCE_FINALIZER],
       annotations: {
         "pocketcoder.dev/termination-node": JSON.stringify({
-          metadata: { uid: "node-uid" },
+          metadata: { uid: "node-uid", annotations: { "container.googleapis.com/instance_id": "12345" } },
           spec: { providerID: providerId },
         }),
       },
@@ -83,9 +83,33 @@ test("an evicted Pod can be released with a completed deletion receipt for its o
 
   const node = JSON.parse(pod.metadata.annotations["pocketcoder.dev/termination-node"]);
   await expect(
-    confirmGceDeletions(async () => JSON.stringify(node), job, [pod], { worker: node }, [receipt]),
+    confirmGceDeletions(async () => JSON.stringify(node), job, [pod], { worker: node }, { receipts: [receipt] }),
   ).resolves.toBeNull();
-  await captureTermination(run, "job", 0, "job-uid", "workspaces", [receipt]);
+  const lookup = async (id: string) => {
+    expect(id).toBe(providerId);
+    return [receipt.operation];
+  };
+  const lost = { ...pod, metadata: { ...pod.metadata, deletionTimestamp: "2026-12-09T12:01:00Z" } };
+  const source = { receipts: [], lookup };
+  const replaced = {
+    ...node,
+    metadata: { ...node.metadata, annotations: { "container.googleapis.com/instance_id": "789" } },
+  };
+  expect(await confirmGceDeletions(run, job, [lost], { worker: replaced }, source)).toBeNull();
+  expect(
+    await confirmGceDeletions(run, job, [lost], { worker: { ...node, metadata: { uid: "node-uid" } } }, source),
+  ).toBeNull();
+  const nodes = { worker: node };
+  expect(await confirmGceDeletions(run, job, [lost], nodes, source)).toEqual([receipt]);
+  expect(await confirmGceDeletions(async () => JSON.stringify(node), job, [lost], nodes, source)).toBeNull();
+  expect(await confirmGceDeletions(run, job, [pod], nodes, source)).toBeNull();
+  expect(
+    await confirmGceDeletions(run, job, [lost], nodes, {
+      receipts: [],
+      lookup: async () => [{ ...receipt.operation, status: "RUNNING" }],
+    }),
+  ).toBeNull();
+  await captureTermination(run, "job", 0, "job-uid", "workspaces", { receipts: [receipt] });
   expect(pod.metadata.finalizers).not.toContain(EVIDENCE_FINALIZER);
   const proof = JSON.parse(job.metadata.annotations[EVIDENCE_ANNOTATION] ?? "null");
   expect(proof.pods[0].status.containerStatuses[0].state.terminated.reason).toBe("ContainerStatusUnknown");
