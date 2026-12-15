@@ -76,7 +76,9 @@ export class PreviewSessions {
     session.expires = Math.min(session.expires, workspace.deadlineAt.getTime(), key.expiresAt?.getTime() ?? Infinity);
     session.incarnationId = previewIncarnation(workspace);
     const token = randomBytes(32).toString("base64url");
-    this.tokens.set(digest(token), { session, expires: Math.min(session.expires, Date.now() + 60_000) });
+    // A grant already bounds access, so its one-use link can wait for a reviewer until that bound.
+    const linkExpires = grantId ? session.expires : Math.min(session.expires, Date.now() + 60_000);
+    this.tokens.set(digest(token), { session, expires: linkExpires });
     return { token, expires: session.expires };
   }
 

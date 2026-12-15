@@ -23,7 +23,7 @@ revoke and create a new ID. Concurrent renew/revoke writes serialize in the stor
 Pass `grantId` to `POST /v1/workspaces/{id}/previews/{name}` with the existing
 `session.mode` of `top_level` or `embedded`. The SDK's `previews.open` takes the
 same option. The one-use exchange token, cookie, isolated origin and live streams
-all stay bound to this grant. The one-use link must be exchanged within 60 seconds. This does not shorten the cookie lifetime. Exchange never extends the grant lease. Renewal requires a
+all stay bound to this grant. The one-use link stays valid until the same bound as its cookie, so a reviewer can open it later. It works only once. Exchange never extends the grant lease. Renewal requires a
 fresh open/exchange for a browser to use the longer lease; old cookies retain
 their earlier bound. Local loopback preview mode retains its existing behavior.
 

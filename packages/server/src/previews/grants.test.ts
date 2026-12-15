@@ -91,10 +91,13 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
   const unused = (await (await open()).json()) as { url: string };
   try {
     setSystemTime(deadline.getTime() - 1000);
-    expect((await server.app.request(unused.url)).status).toBe(401);
     expect((await server.app.request(check, { headers })).status).toBe(204);
+    expect((await server.app.request(unused.url)).status).toBe(303);
+    expect((await server.app.request(unused.url)).status).toBe(401);
+    const late = (await (await open()).json()) as { url: string };
     setSystemTime(deadline);
     expect((await server.app.request(check, { headers })).status).toBe(401);
+    expect((await server.app.request(late.url)).status).toBe(401);
   } finally {
     setSystemTime();
   }
