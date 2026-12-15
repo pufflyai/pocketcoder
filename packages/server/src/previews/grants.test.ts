@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
 import { authed, createTestBody, createTestServer } from "../testing/test-server.test";
@@ -68,4 +68,34 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
   expect((await post(`/preview-grants/${grantId}/revoke`, {})).status).toBe(200);
   expect((await server.app.request(check, { headers: { cookie } })).status).toBe(401);
   expect((await post(`/preview-grants/${grantId}/renew`, { accessRevision: "r1" })).status).toBe(401);
+  const longId = randomUUID();
+  const deadline = workspace.deadlineAt;
+  expect(deadline.getTime() - Date.now()).toBeGreaterThan(3_600_000);
+  const extended = await post("/preview-grants", {
+    ...input,
+    id: longId,
+    lifetime: "ceiling",
+    ceilingAt: deadline.toISOString(),
+  });
+  expect(extended.status).toBe(201);
+  const open = () => post("/previews/web", { grantId: longId, session: { mode: "top_level" } });
+  const link = await (await open()).json();
+  expect(link.expires_at).toBe(deadline.toISOString());
+  const view = await server.app.request(link.url);
+  expect(view.status).toBe(303);
+  const header = view.headers.get("set-cookie") ?? "";
+  expect(Number(header.match(/Max-Age=(\d+)/)?.[1])).toBeGreaterThanOrEqual(
+    Math.floor((deadline.getTime() - Date.now()) / 1000),
+  );
+  const headers = { cookie: header.split(";")[0] ?? "" };
+  const unused = await (await open()).json();
+  try {
+    setSystemTime(deadline.getTime() - 1000);
+    expect((await server.app.request(unused.url)).status).toBe(401);
+    expect((await server.app.request(check, { headers })).status).toBe(204);
+    setSystemTime(deadline);
+    expect((await server.app.request(check, { headers })).status).toBe(401);
+  } finally {
+    setSystemTime();
+  }
 });

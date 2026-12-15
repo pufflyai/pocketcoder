@@ -15,7 +15,7 @@ All routes below are under `/v1/workspaces/{id}/preview-grants` and require
 | `POST /{grantId}/revoke` | Durable revoke, then stream closure; 200 completed or 202 with pending closure count |
 
 Each grant is bound to one principal, issuing key, workspace and incarnation.
-Creation rejects a ceiling beyond workspace or key authority. Initial expiry is
+Creation rejects a ceiling beyond workspace or key authority. Set `lifetime` to `"ceiling"` to authorize through that deadline. Otherwise initial expiry is
 at most 60 seconds. Renewal cannot change subject, scope, access revision,
 incarnation or ceiling. Expired and revoked IDs cannot revive. To change authority,
 revoke and create a new ID. Concurrent renew/revoke writes serialize in the store.
@@ -23,7 +23,7 @@ revoke and create a new ID. Concurrent renew/revoke writes serialize in the stor
 Pass `grantId` to `POST /v1/workspaces/{id}/previews/{name}` with the existing
 `session.mode` of `top_level` or `embedded`. The SDK's `previews.open` takes the
 same option. The one-use exchange token, cookie, isolated origin and live streams
-all stay bound to this grant. Exchange never extends its lease. Renewal requires a
+all stay bound to this grant. The one-use link must be exchanged within 60 seconds. This does not shorten the cookie lifetime. Exchange never extends the grant lease. Renewal requires a
 fresh open/exchange for a browser to use the longer lease; old cookies retain
 their earlier bound. Local loopback preview mode retains its existing behavior.
 

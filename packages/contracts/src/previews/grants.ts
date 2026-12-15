@@ -11,6 +11,7 @@ export const PreviewGrantCreateSchema = z.strictObject({
     .max(16)
     .refine((names) => new Set(names).size === names.length, "Preview names must be unique"),
   ceilingAt: z.iso.datetime(),
+  lifetime: z.literal("ceiling").optional(),
 });
 export const PreviewGrantRenewSchema = z.strictObject({ accessRevision: z.string().min(1).max(256) });
 export const PREVIEW_AUTHORIZATION_CHECK_MS = 250;

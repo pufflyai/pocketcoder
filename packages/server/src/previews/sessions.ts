@@ -19,7 +19,7 @@ export interface PreviewSession {
 }
 
 export class PreviewSessions {
-  private readonly tokens = new Map<string, PreviewSession>();
+  private readonly tokens = new Map<string, { session: PreviewSession; expires: number }>();
   private readonly sessions = new Map<string, PreviewSession>();
   private readonly embeds = new Map<string, PreviewSession>();
   private readonly streams = new Map<string, Set<() => void>>();
@@ -70,19 +70,20 @@ export class PreviewSessions {
       control,
       ...options,
       ...(grantId ? { grantId } : {}),
-      expires: Date.now() + 60 * 60_000,
+      expires: grantId ? Infinity : Date.now() + 60 * 60_000,
     };
     const { workspace, key } = await this.authorize(session);
     session.expires = Math.min(session.expires, workspace.deadlineAt.getTime(), key.expiresAt?.getTime() ?? Infinity);
     session.incarnationId = previewIncarnation(workspace);
     const token = randomBytes(32).toString("base64url");
-    this.tokens.set(digest(token), { ...session, expires: Math.min(session.expires, Date.now() + 60_000) });
+    this.tokens.set(digest(token), { session, expires: Math.min(session.expires, Date.now() + 60_000) });
     return { token, expires: session.expires };
   }
 
   async exchange(token: string, origin: string) {
     const tokenId = digest(token);
-    const session = this.tokens.get(tokenId);
+    const invitation = this.tokens.get(tokenId);
+    const session = invitation && invitation.expires > Date.now() ? invitation.session : undefined;
     if (!session || session.origin !== origin) throw new ApiError("auth.invalid_key", "Invalid preview token.");
     // Consume before awaiting authority, so concurrent exchanges cannot replay it.
     this.tokens.delete(tokenId);
