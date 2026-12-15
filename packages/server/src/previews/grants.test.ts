@@ -79,7 +79,7 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
   });
   expect(extended.status).toBe(201);
   const open = () => post("/previews/web", { grantId: longId, session: { mode: "top_level" } });
-  const link = await (await open()).json();
+  const link = (await (await open()).json()) as { url: string; expires_at: string };
   expect(link.expires_at).toBe(deadline.toISOString());
   const view = await server.app.request(link.url);
   expect(view.status).toBe(303);
@@ -88,7 +88,7 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
     Math.floor((deadline.getTime() - Date.now()) / 1000),
   );
   const headers = { cookie: header.split(";")[0] ?? "" };
-  const unused = await (await open()).json();
+  const unused = (await (await open()).json()) as { url: string };
   try {
     setSystemTime(deadline.getTime() - 1000);
     expect((await server.app.request(unused.url)).status).toBe(401);
