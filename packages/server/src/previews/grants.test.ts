@@ -112,7 +112,7 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
       { mode: "embedded", parentOrigin: "https://parent.example" },
       grant,
     );
-  const invite = await mint(longId);
+  const invite = await mint(longId.toUpperCase());
   const active = await sessions.exchange((await mint(longId)).token, base);
   const other = await mint(short.id);
   sessions.closeGrant(longId);
@@ -147,7 +147,10 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
 
   const limited = new PreviewSessions(server.store, server.service, 1);
   const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
-  await issue();
+  await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, short.id);
+  await server.store.previewGrants.revoke(short.id, new Date());
+  const attempts = await Promise.allSettled([issue(), issue()]);
+  expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
   await expect(issue()).rejects.toThrow("Preview session limit reached");
   await server.store.transition(id, { from: ["ready"], to: "failed", at: new Date() });
   await expect(issue()).rejects.toThrow("Workspace preview is not active");

@@ -1,12 +1,32 @@
+import { TERMINAL_STATES } from "@pstdio/pocketcoder-contracts";
 import type { PreviewGrantStore } from "@pstdio/pocketcoder-runtime-contracts";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
 import type { DatabaseContext } from "../../database/context";
 
-export function createPreviewGrants({ db, tables: { previewGrants: grants } }: DatabaseContext): PreviewGrantStore {
+export function createPreviewGrants({
+  db,
+  tables: { previewGrants: grants, workspaces },
+}: DatabaseContext): PreviewGrantStore {
   return {
     async create(grant) {
       const [row] = await db.insert(grants).values(grant).onConflictDoNothing().returning();
       return row ?? null;
+    },
+    async activeIds(ids, now) {
+      const rows = await db
+        .select({ id: grants.id })
+        .from(grants)
+        .innerJoin(workspaces, eq(grants.workspaceId, workspaces.id))
+        .where(
+          and(
+            inArray(grants.id, ids),
+            isNull(grants.revokedAt),
+            gt(grants.expiresAt, now),
+            isNull(workspaces.purgeRequestedAt),
+            notInArray(workspaces.state, [...TERMINAL_STATES]),
+          ),
+        );
+      return rows.map(({ id }) => id);
     },
     async get(id) {
       const [row] = await db.select().from(grants).where(eq(grants.id, id));

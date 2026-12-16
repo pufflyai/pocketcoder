@@ -64,7 +64,7 @@ export class PreviewSessions {
     grantId?: string,
   ) {
     this.sweep();
-    if (this.full()) await this.reclaimStopped();
+    if (this.full()) await this.reclaimInactiveGrants();
     if (this.full()) throw new ApiError("operation.conflict", "Preview session limit reached.");
     const hostedGrant = grantId && options.mode !== "local";
     const session: PreviewSession = {
@@ -74,10 +74,11 @@ export class PreviewSessions {
       keyId,
       control,
       ...options,
-      ...(grantId ? { grantId } : {}),
+      ...(grantId ? { grantId: grantId.toLowerCase() } : {}),
       expires: hostedGrant ? Infinity : Date.now() + 60 * 60_000,
     };
     const { workspace, key } = await this.authorize(session);
+    if (this.full()) throw new ApiError("operation.conflict", "Preview session limit reached.");
     session.expires = Math.min(session.expires, workspace.deadlineAt.getTime(), key.expiresAt?.getTime() ?? Infinity);
     session.incarnationId = previewIncarnation(workspace);
     const token = randomBytes(32).toString("base64url");
@@ -177,17 +178,17 @@ export class PreviewSessions {
     return this.tokens.size + this.sessions.size + this.embeds.size >= this.capacity;
   }
 
-  // A workspace can end long before its preview deadline. Only query the store under pressure.
-  private async reclaimStopped() {
+  // Another controller can revoke a grant or stop a workspace before the link expires.
+  // Query only the grants present at capacity, leaving concurrent additions alone.
+  private async reclaimInactiveGrants() {
     const candidates = new Set<string>();
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
-      for (const session of entries.values()) candidates.add(session.workspaceId);
+      for (const { grantId } of entries.values()) if (grantId) candidates.add(grantId);
     }
-    for (const row of await this.store.listNonterminal()) {
-      if (!row.purgeRequestedAt) candidates.delete(row.id);
-    }
+    if (!candidates.size) return;
+    for (const id of await this.store.previewGrants.activeIds([...candidates], new Date())) candidates.delete(id);
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
-      for (const [id, session] of entries) if (candidates.has(session.workspaceId)) entries.delete(id);
+      for (const [id, session] of entries) if (session.grantId && candidates.has(session.grantId)) entries.delete(id);
     }
   }
 
