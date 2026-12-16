@@ -14,6 +14,12 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Isolate public image pulls from hosted runner credentials
+      if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        config=$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")
+        echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
     - uses: oven-sh/setup-bun@v2
       with:
         bun-version-file: package.json
