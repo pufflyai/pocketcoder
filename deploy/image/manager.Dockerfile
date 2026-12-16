@@ -9,13 +9,13 @@ RUN bun install --frozen-lockfile \
   && chmod 0700 /private/manager_data
 
 # Rebuild kubectl with the Go, HTTP/2 and HTML parser security fixes.
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine3.24@sha256:a2012b4a1d1f9f7e9f44e0d39b805a901e856b1dd80b4e6ee4338db547050308 AS kubectl
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS kubectl
 ARG TARGETARCH
 ENV GOWORK=off
 WORKDIR /src
 ADD --checksum=sha256:b390f0c5446a9414e8f0a7019ca54f858251187d193217a8051687bf7a960d01 https://github.com/kubernetes/kubernetes/archive/refs/tags/v1.35.9.tar.gz /tmp/kubernetes.tar.gz
 RUN tar -xzf /tmp/kubernetes.tar.gz --strip-components=1 \
-  && GOFLAGS=-mod=mod go get golang.org/x/net@v0.62.0 \
+  && GOFLAGS=-mod=mod go get golang.org/x/net@v0.64.0 \
   && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-mod=mod go build -trimpath \
     -ldflags='-s -w -X k8s.io/component-base/version.gitVersion=v1.35.9 -X k8s.io/component-base/version.gitMajor=1 -X k8s.io/component-base/version.gitMinor=35' \
     -o /out/kubectl ./cmd/kubectl
@@ -41,8 +41,8 @@ LABEL org.opencontainers.image.base.name="gcr.io/distroless/cc-debian13:nonroot"
   dev.pstdio.pocketcoder.libc="glibc" \
   dev.pstdio.pocketcoder.bun.version="1.4.4" \
   dev.pstdio.pocketcoder.kubectl.version="1.35.9" \
-  dev.pstdio.pocketcoder.kubectl.go.version="1.26.10" \
-  dev.pstdio.pocketcoder.kubectl.x-net.version="0.62.0"
+  dev.pstdio.pocketcoder.kubectl.go.version="1.26.12" \
+  dev.pstdio.pocketcoder.kubectl.x-net.version="0.64.0"
 COPY --from=build /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=kubectl /out/kubectl /usr/local/bin/kubectl
 COPY --from=build /out /opt/pocketcoder/manager
