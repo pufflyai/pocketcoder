@@ -16,7 +16,10 @@ All routes below are under `/v1/workspaces/{id}/preview-grants` and require
 
 Each grant is bound to one principal, issuing key, workspace and incarnation.
 Creation rejects a ceiling beyond workspace or key authority. Set `lifetime` to `"ceiling"` to authorize through that deadline. Otherwise initial expiry is
-at most 60 seconds. Renewal cannot change subject, scope, access revision,
+at most 60 seconds. The first successful creation sets the lifetime for that ID.
+Replaying the same grant with a different `lifetime` returns the stored grant
+with its current expiry. To switch in either direction, revoke it and use a new ID.
+Renewal cannot change subject, scope, access revision,
 incarnation or ceiling. Expired and revoked IDs cannot revive. To change authority,
 revoke and create a new ID. Concurrent renew/revoke writes serialize in the store.
 

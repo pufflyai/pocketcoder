@@ -53,9 +53,11 @@ Supply `session` with one of these modes:
 The SDK accepts `{ session }` in `client.previews.open(id, name, options)` and
 `client.displays.open(id, control, options)`. Mint on your application's backend;
 keep its finite machine key there. Do not put a machine key in an iframe or a
-workspace. The one-time URL expires after 60 seconds and exchanges its token
-before any view content loads. The session ends within one hour, key expiry or
-the workspace deadline. Revoke, disable and grant loss close active streams;
+workspace. A hosted preview with a [grant](preview-grants.md) uses the grant's
+expiry for both the one-use URL and the browser session. Other links expire
+after 60 seconds and their sessions last at most one hour. All views exchange
+the token before loading content and end by key expiry or the workspace deadline.
+Revoke, disable and grant loss close active streams;
 reconnect checks current authority.
 
 A preview carries ordinary HTTP and WebSocket traffic, such as a development

@@ -222,9 +222,10 @@ its port in `previews`:
 ```
 
 The service starts with the VM. `required: false` keeps the workspace usable
-while the app starts or after it stops. Access ends when the opening key
-expires, after one hour, at the workspace deadline, on grant revocation and
-when the workspace or its VM ends. A replacement VM is a new workspace
+while the app starts or after it stops. Local sessions last at most one
+hour. Hosted links and sessions last up to their [grant expiry](preview-grants.md).
+Access ends on key expiry, grant revocation, the workspace deadline or when
+the workspace or VM ends. A replacement VM is a new workspace
 generation: open a new preview for it.
 
 `bun run example:e2e:e2b-preview --image <Rivet image@sha256:...>` checks this on

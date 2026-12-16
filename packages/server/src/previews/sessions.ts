@@ -19,7 +19,7 @@ export interface PreviewSession {
 }
 
 export class PreviewSessions {
-  private readonly tokens = new Map<string, { session: PreviewSession; expires: number }>();
+  private readonly tokens = new Map<string, PreviewSession>();
   private readonly sessions = new Map<string, PreviewSession>();
   private readonly embeds = new Map<string, PreviewSession>();
   private readonly streams = new Map<string, Set<() => void>>();
@@ -42,6 +42,9 @@ export class PreviewSessions {
     return this.streams.get(grantId)?.size ?? 0;
   }
   closeGrant(grantId: string) {
+    for (const entries of [this.tokens, this.sessions, this.embeds]) {
+      for (const [id, session] of entries) if (session.grantId === grantId) entries.delete(id);
+    }
     for (const close of this.streams.get(grantId) ?? []) close();
   }
 
@@ -62,6 +65,7 @@ export class PreviewSessions {
     this.sweep();
     if (this.tokens.size + this.sessions.size + this.embeds.size >= 4096)
       throw new ApiError("operation.conflict", "Preview session limit reached.");
+    const hostedGrant = grantId && options.mode !== "local";
     const session: PreviewSession = {
       workspaceId,
       name,
@@ -70,23 +74,23 @@ export class PreviewSessions {
       control,
       ...options,
       ...(grantId ? { grantId } : {}),
-      expires: grantId ? Infinity : Date.now() + 60 * 60_000,
+      expires: hostedGrant ? Infinity : Date.now() + 60 * 60_000,
     };
     const { workspace, key } = await this.authorize(session);
     session.expires = Math.min(session.expires, workspace.deadlineAt.getTime(), key.expiresAt?.getTime() ?? Infinity);
     session.incarnationId = previewIncarnation(workspace);
     const token = randomBytes(32).toString("base64url");
     // A grant already bounds access, so its one-use link can wait for a reviewer until that bound.
-    const linkExpires = grantId ? session.expires : Math.min(session.expires, Date.now() + 60_000);
-    this.tokens.set(digest(token), { session, expires: linkExpires });
+    const linkExpires = hostedGrant ? session.expires : Math.min(session.expires, Date.now() + 60_000);
+    this.tokens.set(digest(token), { ...session, expires: linkExpires });
     return { token, expires: session.expires };
   }
 
   async exchange(token: string, origin: string) {
     const tokenId = digest(token);
-    const invitation = this.tokens.get(tokenId);
-    const session = invitation && invitation.expires > Date.now() ? invitation.session : undefined;
-    if (!session || session.origin !== origin) throw new ApiError("auth.invalid_key", "Invalid preview token.");
+    const session = this.tokens.get(tokenId);
+    if (!session || session.expires <= Date.now() || session.origin !== origin)
+      throw new ApiError("auth.invalid_key", "Invalid preview token.");
     // Consume before awaiting authority, so concurrent exchanges cannot replay it.
     this.tokens.delete(tokenId);
     const { workspace, key } = await this.authorize(session);

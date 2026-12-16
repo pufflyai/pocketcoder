@@ -282,8 +282,10 @@ installed. See
 
 The consumer authorizes its users and supplies opaque subject/access-revision
 values. A cloud browser session requires a durable grant bound to the issuing key,
-principal, exact workspace/incarnation and declared preview names. Its initial
-lease is at most 60 seconds. Renewal cannot widen scope or revive an expired or
+principal, exact workspace/incarnation and declared preview names. By default the initial
+lease lasts at most 60 seconds. With `lifetime: "ceiling"`, the one-use URL
+and browser session can last until the grant ceiling, bounded by key and
+workspace expiry. Renewal cannot widen scope or revive an expired or
 revoked ID. Revocation commits before active stream closure; pending closure is
 reported until local tracked streams end. HTTP and WebSocket authority checks run
 every 250 ms, with separate expiry timers when authority reads stall. See

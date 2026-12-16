@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
 import { authed, createTestBody, createTestServer } from "../testing/test-server.test";
 import { PreviewGrants } from "./grants";
+import { PreviewSessions } from "./sessions";
 
 const createStore = createTestStoreFactory();
 test("cloud opens require durable per-user grants, enforce revisions and reject revoked cookies", async () => {
@@ -78,6 +79,48 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
     ceilingAt: deadline.toISOString(),
   });
   expect(extended.status).toBe(201);
+  const same = { ...input, id: longId, ceilingAt: deadline.toISOString() };
+  const replay = await post("/preview-grants", same);
+  expect(replay.status).toBe(200);
+  expect(((await replay.json()) as { expiresAt: string }).expiresAt).toBe(deadline.toISOString());
+  const short = { ...same, id: randomUUID() };
+  const lease = await post("/preview-grants", short);
+  const retry = await post("/preview-grants", { ...short, lifetime: "ceiling" });
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toEqual(await lease.json());
+
+  const sessions = new PreviewSessions(server.store, server.service);
+  const localStart = Date.now();
+  const loopback = () => sessions.mint(id, "web", base, server.keyId, false, { mode: "local" }, longId);
+  const local = await loopback();
+  const opened = await sessions.exchange(local.token, base);
+  expect(opened.session.expires).toBeLessThanOrEqual(Date.now() + 60_000);
+  const unopened = await loopback();
+  try {
+    setSystemTime(localStart + 70_000);
+    await expect(sessions.exchange(unopened.token, base)).rejects.toThrow("Invalid preview token");
+  } finally {
+    setSystemTime();
+  }
+  const mint = (grant: string) =>
+    sessions.mint(
+      id,
+      "web",
+      base,
+      server.keyId,
+      false,
+      { mode: "embedded", parentOrigin: "https://parent.example" },
+      grant,
+    );
+  const invite = await mint(longId);
+  const active = await sessions.exchange((await mint(longId)).token, base);
+  const other = await mint(short.id);
+  sessions.closeGrant(longId);
+  await expect(sessions.exchange(invite.token, base)).rejects.toThrow("Invalid preview token");
+  await expect(sessions.lookup(active.secret, base)).rejects.toThrow("Invalid preview session");
+  if (!active.embedded) throw new Error("Missing embedded reference");
+  await expect(sessions.embedded(active.embedded, base)).rejects.toThrow("Invalid embedded view");
+  expect((await sessions.exchange(other.token, base)).session.grantId).toBe(short.id);
   const open = () => post("/previews/web", { grantId: longId, session: { mode: "top_level" } });
   const link = (await (await open()).json()) as { url: string; expires_at: string };
   expect(link.expires_at).toBe(deadline.toISOString());
