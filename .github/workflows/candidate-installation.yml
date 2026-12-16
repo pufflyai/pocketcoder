@@ -104,6 +104,12 @@ jobs:
         with:
           name: pocketcoder-fixture-${{ env.CANDIDATE_COMMIT }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/fixture
+      - name: Isolate public image pulls from hosted runner credentials
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          config=$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")
+          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
       - name: Run downloaded Docker workspace, preserve and resume
         if: matrix.platform == 'linux'
         run: >
