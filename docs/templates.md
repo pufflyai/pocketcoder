@@ -702,11 +702,12 @@ Local previews require an HTTP controller on loopback. Hosted top-level and
 embedded views use the configured isolated public-view origin. Cloud opens
 require a durable grant; see [preview grants](preview-grants.md).
 
-The one-time URL expires after 60 seconds. Opening it creates a host-only,
-HttpOnly, SameSite=Lax cookie and redirects to `/` before serving workspace HTML.
-Local browser sessions last at most one hour, the issuing key's remaining
-lifetime, and the workspace deadline. Cloud sessions are also capped by their
-grant, initially at most 60 seconds. Permission loss, revocation or workspace shutdown
+Local one-use URLs expire after 60 seconds and sessions last at most one hour.
+Hosted links and sessions expire with their grant. The initial lease defaults
+to at most 60 seconds or can extend to the grant ceiling. Opening a link sets
+a host-only HttpOnly cookie and redirects to `/` before serving workspace HTML.
+The workspace deadline and key expiry limit every session.
+Permission loss, revocation or workspace shutdown
 closes active streams. A controller restart requires a fresh URL.
 
 HTTP assets, relative redirects and WebSockets use the supervisor's existing

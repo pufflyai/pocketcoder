@@ -17,7 +17,7 @@ export class PreviewGrants {
   async create(workspace: WorkspaceRow, keyId: string, input: unknown) {
     const parsed = PreviewGrantCreateSchema.safeParse(input);
     if (!parsed.success) throw new ApiError("validation.invalid", "Invalid preview grant.");
-    const value = parsed.data;
+    const { lifetime, ...value } = parsed.data;
     const at = new Date();
     const key = await this.store.getMachineKeyWithPrincipal(keyId);
     const ceilingAt = new Date(value.ceilingAt);
@@ -38,7 +38,10 @@ export class PreviewGrants {
       principalId: workspace.principalId,
       keyId,
       createdAt: at,
-      expiresAt: new Date(Math.min(at.getTime() + PREVIEW_GRANT_LEASE_MS, ceilingAt.getTime())),
+      expiresAt:
+        lifetime === "ceiling"
+          ? ceilingAt
+          : new Date(Math.min(at.getTime() + PREVIEW_GRANT_LEASE_MS, ceilingAt.getTime())),
       revokedAt: null,
     };
     const existing = await this.store.previewGrants.create(row);
@@ -80,7 +83,7 @@ export class PreviewGrants {
     const key = await this.store.getMachineKeyWithPrincipal(keyId);
     const expires = new Date(
       Math.min(
-        now.getTime() + PREVIEW_GRANT_LEASE_MS,
+        Math.max(grant.expiresAt.getTime(), now.getTime() + PREVIEW_GRANT_LEASE_MS),
         grant.ceilingAt.getTime(),
         workspace.deadlineAt.getTime(),
         key?.key.expiresAt?.getTime() ?? Infinity,

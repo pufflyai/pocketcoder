@@ -71,7 +71,7 @@ export class ViewPolicy {
     let attributes = "SameSite=Lax";
     if (session.mode === "embedded") attributes = "Secure; SameSite=None; Partitioned";
     if (session.mode === "top_level") attributes = "Secure; SameSite=Lax";
-    return `${name}=${secret}; Path=/; HttpOnly; ${attributes}; Max-Age=${Math.max(0, Math.floor((session.expires - Date.now()) / 1000))}`;
+    return `${name}=${secret}; Path=/; HttpOnly; ${attributes}; Max-Age=${Math.max(0, Math.ceil((session.expires - Date.now()) / 1000))}`;
   }
 
   secret(raw: string | undefined, url: URL) {

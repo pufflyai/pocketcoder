@@ -8,15 +8,19 @@ export function intersectTemplateGrants(principal: string[], key: string[] | nul
   return key.filter((name) => principal.includes(name));
 }
 
+export function effectiveKeyScopes(principalScopes: string[], keyScopes: string[]) {
+  const scopes = keyScopes.length ? keyScopes : principalScopes;
+  return scopes.filter((scope) => principalScopes.includes("admin") || principalScopes.includes(scope));
+}
+
 export function keyAuthority(principal: PrincipalRow, key: MachineKeyRow, at: Date) {
   if (key.revokedAt || (key.expiresAt && key.expiresAt <= at)) {
     throw new ApiError("auth.invalid_key", "This key is revoked or expired.");
   }
   if (principal.disabledAt) throw new ApiError("auth.disabled_principal", "This principal is disabled.");
-  const scopes = key.scopes.length ? key.scopes : principal.scopes;
   return {
     principalId: principal.id,
-    scopes: scopes.filter((scope) => principal.scopes.includes("admin") || principal.scopes.includes(scope)),
+    scopes: effectiveKeyScopes(principal.scopes, key.scopes),
     templateNames: intersectTemplateGrants(principal.templateNames, key.templateNames),
     expiresAt: key.expiresAt,
   };

@@ -1,17 +1,16 @@
 import { issueMachineKey } from "@pstdio/pocketcoder-auth";
 import { ApiError, digestOf, type KeyIssueRequest } from "@pstdio/pocketcoder-contracts";
 import type { AuthStore, MachineKeyRow, PrincipalRow } from "../types";
-import { intersectTemplateGrants } from "./principal-authority";
+import { effectiveKeyScopes, intersectTemplateGrants } from "./principal-authority";
 
 export function keyResource(key: MachineKeyRow, principal: PrincipalRow) {
-  const scopes = key.scopes.length ? key.scopes : principal.scopes;
   return {
     id: key.id,
     principal_id: key.principalId,
     scopes: key.scopes,
     templates: key.templateNames,
     effective_templates: intersectTemplateGrants(principal.templateNames, key.templateNames),
-    effective_scopes: scopes.filter((scope) => principal.scopes.includes("admin") || principal.scopes.includes(scope)),
+    effective_scopes: effectiveKeyScopes(principal.scopes, key.scopes),
     managed_principal_ids: key.managedPrincipalIds,
     issuance_request_id: key.issuanceRequestId,
     created_at: key.createdAt.toISOString(),

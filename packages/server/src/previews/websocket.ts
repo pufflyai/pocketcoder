@@ -8,6 +8,9 @@ import type { Hub, LiveConnection } from "../control-channel/hub";
 import type { AppEnv } from "../http/middleware";
 import type { PreviewSession, PreviewSessions } from "./sessions";
 
+// Timers above the signed 32-bit limit fire almost immediately.
+export const previewExpiryDelay = (expires: number, now: number) => Math.min(2_147_483_647, Math.max(0, expires - now));
+
 export async function previewWebSocket(
   c: Context<AppEnv>,
   session: PreviewSession,
@@ -54,8 +57,13 @@ export async function previewWebSocket(
           void sessions.authorize(session).catch(() => hub.previewSockets.close(prepared.id));
         }, PREVIEW_AUTHORIZATION_CHECK_MS);
         timer.unref();
-        expiry = setTimeout(() => hub.previewSockets.close(prepared.id), Math.max(0, session.expires - Date.now()));
-        expiry.unref();
+        const armExpiry = () => {
+          const delay = previewExpiryDelay(session.expires, Date.now());
+          if (!delay) return hub.previewSockets.close(prepared.id);
+          expiry = setTimeout(armExpiry, delay);
+          expiry.unref();
+        };
+        armExpiry();
       },
       onMessage: (event) => {
         if (input) {

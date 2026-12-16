@@ -149,7 +149,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18-alpine
+        # Services start before setup can isolate Docker configuration.
+        image: public.ecr.aws/docker/library/postgres:18-alpine
         env:
           POSTGRES_USER: pocketcoder
           POSTGRES_PASSWORD: pocketcoder

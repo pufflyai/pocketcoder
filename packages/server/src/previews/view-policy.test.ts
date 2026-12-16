@@ -107,3 +107,9 @@ test("HTTPS minting replaces the API port with the configured view port", () => 
   expect(minted.origin).toBe(`https://${"b".repeat(32)}-display.views.example.net`);
   expect(policy.host(minted)).toEqual({ name: "display" });
 });
+
+test("cookies keep a session that has less than a second left", () => {
+  const policy = new ViewPolicy(config);
+  const session = { workspaceId: "w", name: "web", origin: config.origin, keyId: "k", mode: "top_level" as const };
+  expect(policy.cookie("secret", { ...session, expires: Date.now() + 900 })).toEndWith("Max-Age=1");
+});

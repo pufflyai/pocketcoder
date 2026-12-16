@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { issueMachineKey } from "@pstdio/pocketcoder-auth";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
 import { authed, createTestBody, createTestServer } from "../testing/test-server.test";
 import { PreviewGrants } from "./grants";
+import { PreviewSessions } from "./sessions";
 
 const createStore = createTestStoreFactory();
 test("cloud opens require durable per-user grants, enforce revisions and reject revoked cookies", async () => {
@@ -68,4 +70,111 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
   expect((await post(`/preview-grants/${grantId}/revoke`, {})).status).toBe(200);
   expect((await server.app.request(check, { headers: { cookie } })).status).toBe(401);
   expect((await post(`/preview-grants/${grantId}/renew`, { accessRevision: "r1" })).status).toBe(401);
+  const longId = randomUUID();
+  const deadline = workspace.deadlineAt;
+  expect(deadline.getTime() - Date.now()).toBeGreaterThan(3_600_000);
+  const extended = await post("/preview-grants", {
+    ...input,
+    id: longId,
+    lifetime: "ceiling",
+    ceilingAt: deadline.toISOString(),
+  });
+  expect(extended.status).toBe(201);
+  const same = { ...input, id: longId, ceilingAt: deadline.toISOString() };
+  const replay = await post("/preview-grants", same);
+  expect(replay.status).toBe(200);
+  expect(((await replay.json()) as { expiresAt: string }).expiresAt).toBe(deadline.toISOString());
+  const short = { ...same, id: randomUUID() };
+  const lease = await post("/preview-grants", short);
+  const retry = await post("/preview-grants", { ...short, lifetime: "ceiling" });
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).toEqual(await lease.json());
+
+  const sessions = new PreviewSessions(server.store, server.service);
+  const localStart = Date.now();
+  const loopback = () => sessions.mint(id, "web", base, server.keyId, false, { mode: "local" }, longId);
+  const local = await loopback();
+  const opened = await sessions.exchange(local.token, base);
+  expect(opened.session.expires).toBeLessThanOrEqual(Date.now() + 60_000);
+  const unopened = await loopback();
+  try {
+    setSystemTime(localStart + 70_000);
+    await expect(sessions.exchange(unopened.token, base)).rejects.toThrow("Invalid preview token");
+  } finally {
+    setSystemTime();
+  }
+  const mint = (grant: string) =>
+    sessions.mint(
+      id,
+      "web",
+      base,
+      server.keyId,
+      false,
+      { mode: "embedded", parentOrigin: "https://parent.example" },
+      grant,
+    );
+  const invite = await mint(longId.toUpperCase());
+  const active = await sessions.exchange((await mint(longId)).token, base);
+  const other = await mint(short.id);
+  sessions.closeGrant(longId);
+  await expect(sessions.exchange(invite.token, base)).rejects.toThrow("Invalid preview token");
+  await expect(sessions.lookup(active.secret, base)).rejects.toThrow("Invalid preview session");
+  if (!active.embedded) throw new Error("Missing embedded reference");
+  await expect(sessions.embedded(active.embedded, base)).rejects.toThrow("Invalid embedded view");
+  expect((await sessions.exchange(other.token, base)).session.grantId).toBe(short.id);
+  const open = () => post("/previews/web", { grantId: longId, session: { mode: "top_level" } });
+  const link = (await (await open()).json()) as { url: string; expires_at: string };
+  expect(link.expires_at).toBe(deadline.toISOString());
+  const view = await server.app.request(link.url);
+  expect(view.status).toBe(303);
+  const header = view.headers.get("set-cookie") ?? "";
+  expect(Number(header.match(/Max-Age=(\d+)/)?.[1])).toBeGreaterThanOrEqual(
+    Math.floor((deadline.getTime() - Date.now()) / 1000),
+  );
+  const headers = { cookie: header.split(";")[0] ?? "" };
+  const unused = (await (await open()).json()) as { url: string };
+  try {
+    setSystemTime(deadline.getTime() - 1000);
+    expect((await server.app.request(check, { headers })).status).toBe(204);
+    expect((await server.app.request(unused.url)).status).toBe(303);
+    expect((await server.app.request(unused.url)).status).toBe(401);
+    const late = (await (await open()).json()) as { url: string };
+    setSystemTime(deadline);
+    expect((await server.app.request(check, { headers })).status).toBe(401);
+    expect((await server.app.request(late.url)).status).toBe(401);
+  } finally {
+    setSystemTime();
+  }
+
+  const durable = await server.store.previewGrants.get(longId);
+  if (!durable) throw new Error("Missing durable grant");
+  const issued = issueMachineKey("preview-test");
+  const otherKey = issued.id;
+  await server.store.insertMachineKey({
+    ...owner.key,
+    id: otherKey,
+    scopes: ["previews:open"],
+    secretDigest: issued.secretDigest,
+  });
+  const sibling = randomUUID();
+  await server.store.previewGrants.create({ ...durable, id: sibling, keyId: otherKey });
+  const retained = () => server.store.previewGrants.activeIds([longId, sibling], new Date());
+  expect((await retained()).sort()).toEqual([longId, sibling].sort());
+  await server.store.updatePrincipal(owner.principal.id, owner.principal.scopes, ["*"]);
+  expect(await retained()).toEqual([]);
+  await server.store.updatePrincipal(owner.principal.id, ["admin"], ["*"]);
+  expect((await retained()).sort()).toEqual([longId, sibling].sort());
+  await server.store.updatePrincipal(owner.principal.id, [...owner.principal.scopes, "previews:open"], ["*"]);
+  await server.store.revokeMachineKey(otherKey, new Date());
+  expect(await retained()).toEqual([longId]);
+
+  const limited = new PreviewSessions(server.store, server.service, 1);
+  const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
+  await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, short.id);
+  await server.store.previewGrants.revoke(short.id, new Date());
+  const attempts = await Promise.allSettled([issue(), issue()]);
+  expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+  await expect(issue()).rejects.toThrow("Preview session limit reached");
+  await server.store.transition(id, { from: ["ready"], to: "failed", at: new Date() });
+  await expect(issue()).rejects.toThrow("Workspace preview is not active");
 });
