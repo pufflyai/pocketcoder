@@ -144,4 +144,11 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
   } finally {
     setSystemTime();
   }
+
+  const limited = new PreviewSessions(server.store, server.service, 1);
+  const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
+  await issue();
+  await expect(issue()).rejects.toThrow("Preview session limit reached");
+  await server.store.transition(id, { from: ["ready"], to: "failed", at: new Date() });
+  await expect(issue()).rejects.toThrow("Workspace preview is not active");
 });

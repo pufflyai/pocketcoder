@@ -51,6 +51,7 @@ export class PreviewSessions {
   constructor(
     private readonly store: Store,
     private readonly service: WorkspaceService,
+    private readonly capacity = 4096,
   ) {}
 
   async mint(
@@ -63,8 +64,8 @@ export class PreviewSessions {
     grantId?: string,
   ) {
     this.sweep();
-    if (this.tokens.size + this.sessions.size + this.embeds.size >= 4096)
-      throw new ApiError("operation.conflict", "Preview session limit reached.");
+    if (this.full()) await this.reclaimStopped();
+    if (this.full()) throw new ApiError("operation.conflict", "Preview session limit reached.");
     const hostedGrant = grantId && options.mode !== "local";
     const session: PreviewSession = {
       workspaceId,
@@ -169,6 +170,24 @@ export class PreviewSessions {
       )
         throw new ApiError("auth.invalid_key", "Preview grant is unavailable.");
       session.expires = Math.min(session.expires, grant.expiresAt.getTime());
+    }
+  }
+
+  private full() {
+    return this.tokens.size + this.sessions.size + this.embeds.size >= this.capacity;
+  }
+
+  // A workspace can end long before its preview deadline. Only query the store under pressure.
+  private async reclaimStopped() {
+    const candidates = new Set<string>();
+    for (const entries of [this.tokens, this.sessions, this.embeds]) {
+      for (const session of entries.values()) candidates.add(session.workspaceId);
+    }
+    for (const row of await this.store.listNonterminal()) {
+      if (!row.purgeRequestedAt) candidates.delete(row.id);
+    }
+    for (const entries of [this.tokens, this.sessions, this.embeds]) {
+      for (const [id, session] of entries) if (candidates.has(session.workspaceId)) entries.delete(id);
     }
   }
 
