@@ -1,11 +1,11 @@
 import { TERMINAL_STATES } from "@pstdio/pocketcoder-contracts";
 import type { PreviewGrantStore } from "@pstdio/pocketcoder-runtime-contracts";
-import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, notInArray, or } from "drizzle-orm";
 import type { DatabaseContext } from "../../database/context";
 
 export function createPreviewGrants({
   db,
-  tables: { previewGrants: grants, workspaces },
+  tables: { previewGrants: grants, workspaces, machineKeys, principals },
 }: DatabaseContext): PreviewGrantStore {
   return {
     async create(grant) {
@@ -17,9 +17,14 @@ export function createPreviewGrants({
         .select({ id: grants.id })
         .from(grants)
         .innerJoin(workspaces, eq(grants.workspaceId, workspaces.id))
+        .innerJoin(machineKeys, eq(grants.keyId, machineKeys.id))
+        .innerJoin(principals, eq(machineKeys.principalId, principals.id))
         .where(
           and(
             inArray(grants.id, ids),
+            isNull(machineKeys.revokedAt),
+            or(isNull(machineKeys.expiresAt), gt(machineKeys.expiresAt, now)),
+            isNull(principals.disabledAt),
             isNull(grants.revokedAt),
             gt(grants.expiresAt, now),
             isNull(workspaces.purgeRequestedAt),

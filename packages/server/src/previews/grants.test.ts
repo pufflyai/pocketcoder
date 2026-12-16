@@ -145,6 +145,16 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
     setSystemTime();
   }
 
+  const durable = await server.store.previewGrants.get(longId);
+  if (!durable) throw new Error("Missing durable grant");
+  const otherKey = server.limitedToken.split("_")[1]!;
+  const sibling = randomUUID();
+  await server.store.previewGrants.create({ ...durable, id: sibling, keyId: otherKey });
+  const retained = () => server.store.previewGrants.activeIds([longId, sibling], new Date());
+  expect((await retained()).sort()).toEqual([longId, sibling].sort());
+  await server.store.revokeMachineKey(otherKey, new Date());
+  expect(await retained()).toEqual([longId]);
+
   const limited = new PreviewSessions(server.store, server.service, 1);
   const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
   await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, short.id);
