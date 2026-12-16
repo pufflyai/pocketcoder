@@ -1,5 +1,6 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { issueMachineKey } from "@pstdio/pocketcoder-auth";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
 import { authed, createTestBody, createTestServer } from "../testing/test-server.test";
 import { PreviewGrants } from "./grants";
@@ -147,11 +148,23 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
 
   const durable = await server.store.previewGrants.get(longId);
   if (!durable) throw new Error("Missing durable grant");
-  const otherKey = server.limitedToken.split("_")[1]!;
+  const issued = issueMachineKey("preview-test");
+  const otherKey = issued.id;
+  await server.store.insertMachineKey({
+    ...owner.key,
+    id: otherKey,
+    scopes: ["previews:open"],
+    secretDigest: issued.secretDigest,
+  });
   const sibling = randomUUID();
   await server.store.previewGrants.create({ ...durable, id: sibling, keyId: otherKey });
   const retained = () => server.store.previewGrants.activeIds([longId, sibling], new Date());
   expect((await retained()).sort()).toEqual([longId, sibling].sort());
+  await server.store.updatePrincipal(owner.principal.id, owner.principal.scopes, ["*"]);
+  expect(await retained()).toEqual([]);
+  await server.store.updatePrincipal(owner.principal.id, ["admin"], ["*"]);
+  expect((await retained()).sort()).toEqual([longId, sibling].sort());
+  await server.store.updatePrincipal(owner.principal.id, [...owner.principal.scopes, "previews:open"], ["*"]);
   await server.store.revokeMachineKey(otherKey, new Date());
   expect(await retained()).toEqual([longId]);
 

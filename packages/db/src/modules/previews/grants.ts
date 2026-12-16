@@ -1,5 +1,6 @@
-import { TERMINAL_STATES } from "@pstdio/pocketcoder-contracts";
+import { hasScope, TERMINAL_STATES } from "@pstdio/pocketcoder-contracts";
 import type { PreviewGrantStore } from "@pstdio/pocketcoder-runtime-contracts";
+import { effectiveKeyScopes } from "@pstdio/pocketcoder-runtime-core";
 import { and, eq, gt, inArray, isNull, notInArray, or } from "drizzle-orm";
 import type { DatabaseContext } from "../../database/context";
 
@@ -14,7 +15,7 @@ export function createPreviewGrants({
     },
     async activeIds(ids, now) {
       const rows = await db
-        .select({ id: grants.id })
+        .select({ id: grants.id, keyScopes: machineKeys.scopes, principalScopes: principals.scopes })
         .from(grants)
         .innerJoin(workspaces, eq(grants.workspaceId, workspaces.id))
         .innerJoin(machineKeys, eq(grants.keyId, machineKeys.id))
@@ -31,7 +32,11 @@ export function createPreviewGrants({
             notInArray(workspaces.state, [...TERMINAL_STATES]),
           ),
         );
-      return rows.map(({ id }) => id);
+      return rows
+        .filter(({ keyScopes, principalScopes }) =>
+          hasScope(effectiveKeyScopes(principalScopes, keyScopes), "previews:open"),
+        )
+        .map(({ id }) => id);
     },
     async get(id) {
       const [row] = await db.select().from(grants).where(eq(grants.id, id));

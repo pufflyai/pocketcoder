@@ -122,6 +122,7 @@ export {
   assertAuthorityScope,
   assertKeyIssueAuthority,
   assertPrincipalWithinAuthority,
+  effectiveKeyScopes,
   intersectTemplateGrants,
   keyAuthority,
   principalWithinAuthority,
