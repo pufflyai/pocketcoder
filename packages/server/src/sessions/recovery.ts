@@ -118,6 +118,7 @@ export function createSessionRecovery(deps: {
 
   async function replace(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
     const workspace = await store.getWorkspace(binding.workspaceId);
+    if (candidate.session.reasonCode === "yielding_slot") return releaseSlot(candidate, binding);
     if (candidate.session.reasonCode === "credentials_refused") return;
     const reason = candidate.session.reasonCode;
     const draining =
@@ -205,6 +206,10 @@ export function createSessionRecovery(deps: {
     }
     const binding = candidate.binding;
     if (!binding || candidate.ownedWorkspaceIds.includes(binding.workspaceId) || candidate.openRequests) return;
+    await releaseSlot(candidate, binding);
+  }
+
+  async function releaseSlot(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
     await deps.credentials?.revoke(binding.workspaceId, candidate.id.sessionId);
     const identity = { ...candidate.id, workspaceId: binding.workspaceId, generation: binding.generation };
     await store.managed.capacity.processStopped(identity, binding.incarnationId, now());

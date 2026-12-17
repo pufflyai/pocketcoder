@@ -66,3 +66,26 @@ test("a session of a workload template receives a lease for its credential slot"
     await f.close();
   }
 });
+
+test("a yielding chat cannot renew or release its slot before the workspace removes its lease", async () => {
+  const f = await leaseServiceFixture("memory", undefined, undefined, true);
+  try {
+    const profile = await credentialedProfile(f, { credentialPlacement: "shared" });
+    const id = await profile.session();
+    const slot = { ...id, workspaceId: f.workspace.id, generation: 1 };
+    const { sessions, capacity } = f.store.managed;
+    await sessions.bind(id, 0, { workspaceId: slot.workspaceId, incarnationId: profile.incarnationId, generation: 1 });
+    const issued = await f.service.issueManaged(id, slot.workspaceId, 1, "runtime");
+    const current = await sessions.get(f.key.id, id.sessionId);
+    await sessions.appendObservation(id, current.revision, "suspended", "yielding_slot");
+    await expect(f.service.renew(slot.workspaceId, issued.lease.id)).rejects.toThrow();
+    await f.service.revokeSession(slot.workspaceId, id.sessionId);
+    await capacity.processStopped(slot, profile.incarnationId, new Date());
+    expect(await sessions.binding(f.key.id, id.sessionId)).toMatchObject({ generation: 1 });
+    await f.service.removed(slot.workspaceId, id.sessionId);
+    await capacity.processStopped(slot, profile.incarnationId, new Date());
+    expect(await sessions.binding(f.key.id, id.sessionId)).toBeNull();
+  } finally {
+    await f.close();
+  }
+});

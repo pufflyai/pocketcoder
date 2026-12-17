@@ -67,22 +67,14 @@ export async function placeManagedCapacity(context: DatabaseContext, tx: Transac
     lastUsedAt: new Date().toISOString(),
     cleanup: null,
   };
+  // A resumed session may return to this same workspace with a new generation.
+  const sessions = [
+    ...record.sessions.filter((slot) => slot.sessionId !== id.sessionId),
+    { sessionId: id.sessionId, generation: id.generation, stoppedAt: null },
+  ];
+  const next = { ...record, sessions };
   await tx
     .insert(table)
-    .values({
-      workspaceId: id.workspaceId,
-      record: {
-        ...record,
-        sessions: [...record.sessions, { sessionId: id.sessionId, generation: id.generation, stoppedAt: null }],
-      },
-    })
-    .onConflictDoUpdate({
-      target: table.workspaceId,
-      set: {
-        record: {
-          ...record,
-          sessions: [...record.sessions, { sessionId: id.sessionId, generation: id.generation, stoppedAt: null }],
-        },
-      },
-    });
+    .values({ workspaceId: id.workspaceId, record: next })
+    .onConflictDoUpdate({ target: table.workspaceId, set: { record: next } });
 }

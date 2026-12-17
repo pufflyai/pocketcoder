@@ -21,6 +21,7 @@ export function createManagedRecovery(context: DatabaseContext): ManagedRecovery
   const transition = (id: ManagedSessionIdentity, state: managed.Session["state"], reason: string | null) =>
     db.transaction(async (tx) => {
       const row = await writer.read(tx, id);
+      if (row.session.reasonCode === "yielding_slot") return row.session;
       if (state === "ready" && row.binding && row.resumeRequestedAt)
         await tx.update(sessions).set({ resumeRequestedAt: null }).where(writer.where(id));
       if ((row.session.state === state && row.session.reasonCode === reason) || row.session.state === "closed")

@@ -11,6 +11,7 @@ import { lockCapacityOwner } from "./capacity-locks";
 import { placeManagedCapacity } from "./capacity-placement";
 import { reserveManagedPlacement } from "./capacity-reservation";
 import { retireManagedWorkspace } from "./capacity-retirement";
+import { detachIdleSession } from "./idle-slot";
 
 export function createManagedCapacity(context: DatabaseContext): ManagedCapacityStore {
   const { db, tables } = context;
@@ -175,6 +176,7 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
           throw new ApiError("revision.stale", "Process evidence targets a stale generation.");
         const participant = record.sessions.find((s) => s.sessionId === id.sessionId);
         if (!participant || participant.generation !== id.generation) throw unavailable();
+        if (session.session.reasonCode === "yielding_slot" && !(await detachIdleSession(context, tx, session))) return;
         await write(tx, id.workspaceId, {
           ...record,
           sessions: record.sessions.map((s) =>

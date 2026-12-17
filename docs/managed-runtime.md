@@ -39,7 +39,15 @@ A durable reservation precedes workspace creation. Other sessions wait while a
 compatible workspace launches, then join after its capabilities are known. A
 restart continues the recorded placement with the same workspace ID.
 
-When an owner has no room, PocketCoder drains an idle workspace: other template
+When the owner has reached the workspace limit and a compatible shared workspace
+is full, a waiting chat can take one idle chat's slot. The idle chat must have
+finished its requests and cleanup. It becomes `suspended` with reason
+`yielding_slot` while PocketCoder revokes its credentials. The slot stays
+reserved until those credentials have been removed or expired. Other chats keep
+running. The suspended chat stays open and can resume with its history on its
+next message. Cancel still ends the current requests and leaves the chat open.
+
+If a shared slot cannot serve the request, PocketCoder can drain an idle workspace: other template
 releases first, then other groups, then least recent use. Draining blocks joins
 and new turns. Running turns prevent a drain. Capacity is released only after
 cleanup evidence for that workspace generation. Its sessions become suspended

@@ -10,7 +10,7 @@ import { createSessionRecovery, type PlacementLauncher } from "./recovery";
 // stops are only recorded, and credential delivery is recorded (it is tested on its own).
 async function sharedPlacement(run: (p: Awaited<ReturnType<typeof placementFixture>>) => Promise<void>) {
   const producer = fakeProducer();
-  const p = await placementFixture(producer.server.port);
+  const p = await placementFixture(producer);
   try {
     await run(p);
   } finally {
@@ -20,8 +20,8 @@ async function sharedPlacement(run: (p: Awaited<ReturnType<typeof placementFixtu
   }
 }
 
-async function placementFixture(port: number | undefined) {
-  const m = await managedFixture(port);
+async function placementFixture(producer: ReturnType<typeof fakeProducer>) {
+  const m = await managedFixture(producer.server.port);
   const launched: Awaited<ReturnType<typeof m.launch>>[] = [];
   const stopped: string[] = [];
   const credentials: string[] = [];
@@ -58,10 +58,10 @@ async function placementFixture(port: number | undefined) {
       },
     },
   });
-  async function placedSession() {
+  async function placedSession(message = "complete") {
     const sessionId = randomUUID();
     await m.f.store.managed.sessions.create(m.keyId, { sessionId, profile: m.profileId, owner: "test-owner" });
-    await m.submit(sessionId, "complete");
+    await m.submit(sessionId, message);
     return sessionId;
   }
   const ticks = async (count: number) => {
@@ -87,6 +87,7 @@ async function placementFixture(port: number | undefined) {
     );
   return {
     m,
+    producer,
     launched,
     stopped,
     credentials,
@@ -243,5 +244,76 @@ test("queued work and profiles without a warm period keep idle compute", async (
     await p.ticks(2);
     expect(p.stopped).toEqual([]);
     expect(await p.state(quiet)).toBe("ready");
+  });
+});
+
+test("a sixth chat borrows one idle slot and the displaced chat resumes with its history", async () => {
+  await sharedPlacement(async (p) => {
+    await p.configure({ limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 5 } });
+    const first = await p.placedSession();
+    await p.ticks(3);
+    const chats = [first];
+    for (let i = 1; i < 5; i++) chats.push(await p.placedSession());
+    await p.ticks(3);
+    await p.m.settle();
+    expect(p.producer.sent("complete")).toHaveLength(5);
+
+    await p.placedSession("complete sixth");
+    await p.ticks(5);
+    await p.m.settle();
+    expect(p.producer.sent("complete sixth")).toHaveLength(1);
+    const suspended = (await Promise.all(chats.map(p.session))).filter((s) => s.state === "suspended");
+    expect(suspended).toHaveLength(1);
+    const displaced = suspended[0]?.sessionId;
+    if (!displaced) throw new Error("Missing displaced session");
+    expect(p.credentials.filter((action) => action.startsWith("revoke:"))).toEqual([`revoke:${displaced}`]);
+
+    await p.m.submit(displaced, "complete again");
+    await p.ticks(5);
+    await p.m.settle();
+    expect(p.producer.sent("complete again")).toHaveLength(1);
+    expect(p.producer.sent("complete again")[0]?.priorMessages).toEqual([
+      { role: "user", content: "complete" },
+      { role: "assistant", content: "done:complete" },
+    ]);
+    expect(p.launched).toHaveLength(1);
+    expect(p.stopped).toEqual([]);
+  });
+});
+
+test("a full workspace waits for cancel, then reuses only the canceled chat's slot", async () => {
+  await sharedPlacement(async (p) => {
+    await p.configure({ limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 2 } });
+    const running = await p.placedSession("keep running");
+    await p.ticks(3);
+    const canceling = await p.placedSession("cancel me");
+    await p.ticks(3);
+    await p.m.settle();
+    const waiting = await p.placedSession("waiting");
+    await p.ticks(3);
+    await p.m.settle();
+    expect(p.producer.sent("waiting")).toHaveLength(0);
+    expect(p.credentials.filter((action) => action.startsWith("revoke:"))).toEqual([]);
+
+    await p.m.f.store.managed.sessions.cancel(p.m.keyId, canceling, new Date());
+    await p.m.settle();
+    await p.ticks(5);
+    await p.m.settle();
+    expect(p.producer.sent("waiting")).toHaveLength(1);
+    expect(await p.state(waiting)).toBe("ready");
+    expect(await p.state(canceling)).toBe("suspended");
+    expect(await p.state(running)).toBe("ready");
+    expect(p.producer.sent("keep running")).toHaveLength(1);
+
+    await p.m.submit(canceling, "complete after cancel");
+    await p.ticks(3);
+    await p.m.settle();
+    expect(p.producer.sent("complete after cancel")).toHaveLength(0);
+    await p.m.f.store.managed.sessions.cancel(p.m.keyId, waiting, new Date());
+    await p.m.settle();
+    await p.ticks(5);
+    await p.m.settle();
+    expect(p.producer.sent("complete after cancel")).toHaveLength(1);
+    expect(p.stopped).toEqual([]);
   });
 });
