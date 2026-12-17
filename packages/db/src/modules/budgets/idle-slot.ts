@@ -43,9 +43,9 @@ export async function yieldIdleSlot(
   return true;
 }
 
-// Keep the binding until removal is confirmed. A restart can retry the same
-// revocation without ever giving a second process the slot.
-export async function detachIdleSession(context: DatabaseContext, tx: Transaction, row: Session) {
+// A pending issuer notice outlives the credential. Leave its row in revoking
+// for the reconciler, but never let a still-valid credential outlive the slot.
+export async function detachIdleSession(context: DatabaseContext, tx: Transaction, row: Session, at: Date) {
   const { tables } = context;
   if (!row.binding) return false;
   // Lease admission locks the workspace before checking session authority.
@@ -59,7 +59,12 @@ export async function detachIdleSession(context: DatabaseContext, tx: Transactio
     .select()
     .from(tables.workspaceLeases)
     .where(pendingWorkspaceLeases(tables, row.binding.workspaceId));
-  if (leases.some((lease) => lease.managedAuthority?.sessionId === row.sessionId)) return false;
+  const blocked = leases.some(
+    (lease) =>
+      lease.managedAuthority?.sessionId === row.sessionId &&
+      (lease.state !== "revoking" || (lease.issuerExpiresAt ?? lease.requestExpiresAt) > at),
+  );
+  if (blocked) return false;
   const writer = sessionWriter(context);
   await tx
     .update(tables.managedSessions)

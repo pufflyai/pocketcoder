@@ -49,7 +49,9 @@ that retain processes between turns keep the workspace drain behavior.
 PocketCoder chooses the chat with the oldest activity after its requests and
 cleanup finish. It becomes `suspended` with reason `yielding_slot` while
 PocketCoder revokes its credentials. The slot stays reserved until the
-credentials are removed or expire. After 30 seconds without confirmation,
+credentials are removed or expire. If the issuer is unavailable, the controller
+keeps retrying revocation even after expiry lets the chat release its slot.
+After 30 seconds without confirmation,
 placement can try another idle slot or drain idle compute. Other chats keep
 running. Once the slot is released, the reason clears and the chat stays
 suspended until it resumes with its history. Cancel still ends the current

@@ -210,7 +210,19 @@ export function createSessionRecovery(deps: {
   }
 
   async function releaseSlot(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
-    await deps.credentials?.revoke(binding.workspaceId, candidate.id.sessionId);
+    try {
+      await deps.credentials?.revoke(binding.workspaceId, candidate.id.sessionId);
+    } catch (error) {
+      // Only a yield can proceed on verified expiry. The store checks every
+      // lease under lock and reconciliation keeps retrying the issuer notice.
+      if (
+        candidate.session.reasonCode !== "yielding_slot" ||
+        !(error instanceof ApiError) ||
+        error.code !== "secret.unavailable"
+      )
+        throw error;
+      deps.onError?.(error);
+    }
     const identity = { ...candidate.id, workspaceId: binding.workspaceId, generation: binding.generation };
     await store.managed.capacity.processStopped(identity, binding.incarnationId, now());
   }

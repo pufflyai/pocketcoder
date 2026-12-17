@@ -176,7 +176,8 @@ export function createManagedCapacity(context: DatabaseContext): ManagedCapacity
           throw new ApiError("revision.stale", "Process evidence targets a stale generation.");
         const participant = record.sessions.find((s) => s.sessionId === id.sessionId);
         if (!participant || participant.generation !== id.generation) throw unavailable();
-        if (session.session.reasonCode === "yielding_slot" && !(await detachIdleSession(context, tx, session))) return;
+        if (session.session.reasonCode === "yielding_slot" && !(await detachIdleSession(context, tx, session, at)))
+          return;
         await write(tx, id.workspaceId, {
           ...record,
           sessions: record.sessions.map((s) =>
