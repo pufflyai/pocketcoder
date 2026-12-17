@@ -317,3 +317,23 @@ test("a full workspace waits for cancel, then reuses only the canceled chat's sl
     expect(p.stopped).toEqual([]);
   });
 });
+
+test("a message during slot handoff waits for a new binding", async () => {
+  await sharedPlacement(async (p) => {
+    await p.configure({ limits: { workspacesPerOwner: 1, sessionsPerWorkspace: 1 } });
+    const first = await p.placedSession();
+    await p.ticks(3);
+    await p.m.settle();
+    const id = { principalId: p.m.f.principal.id, sessionId: first };
+    const { sessions } = p.m.f.store.managed;
+    await sessions.appendObservation(id, (await p.session(first)).revision, "suspended", "yielding_slot");
+
+    await p.m.submit(first, "complete after handoff");
+    await p.m.settle();
+    expect(p.producer.sent("complete after handoff")).toHaveLength(0);
+    await p.ticks(5);
+    await p.m.settle();
+    expect(p.producer.sent("complete after handoff")).toHaveLength(1);
+    expect(await sessions.binding(p.m.keyId, first)).toMatchObject({ generation: 2 });
+  });
+});
