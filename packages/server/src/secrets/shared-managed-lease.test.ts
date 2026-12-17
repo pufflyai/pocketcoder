@@ -85,6 +85,11 @@ test("a yielding chat cannot renew or release its slot before the workspace remo
     await f.service.removed(slot.workspaceId, id.sessionId);
     await capacity.processStopped(slot, profile.incarnationId, new Date());
     expect(await sessions.binding(f.key.id, id.sessionId)).toBeNull();
+
+    await sessions.bind(id, 2, { workspaceId: slot.workspaceId, incarnationId: profile.incarnationId, generation: 2 });
+    const next = await f.service.issueManaged(id, slot.workspaceId, 2, "runtime");
+    await f.service.removed(slot.workspaceId, id.sessionId);
+    expect(await f.store.getWorkspaceLease(next.lease.id)).toMatchObject({ state: "delivered", removedAt: null });
   } finally {
     await f.close();
   }

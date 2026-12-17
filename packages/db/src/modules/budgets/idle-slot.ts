@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import type { DatabaseContext, Transaction } from "../../database/context";
 import { pendingWorkspaceLeases } from "../secrets/lease-fence";
 import { sessionWriter } from "../sessions/observations";
@@ -58,6 +59,13 @@ export async function yieldIdleSlot(
 export async function detachIdleSession(context: DatabaseContext, tx: Transaction, row: Session) {
   const { tables } = context;
   if (!row.binding) return false;
+  // Lease admission locks the workspace before checking session authority.
+  // Wait for any admission that read the binding before suspension.
+  await tx
+    .select({ id: tables.workspaces.id })
+    .from(tables.workspaces)
+    .where(eq(tables.workspaces.id, row.binding.workspaceId))
+    .for("update");
   const leases = await tx
     .select()
     .from(tables.workspaceLeases)

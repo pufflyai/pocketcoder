@@ -43,7 +43,13 @@ export function createWorkspaceLeases(context: DatabaseContext) {
       await db
         .update(leases)
         .set({ removedAt: at })
-        .where(and(eq(leases.workspaceId, workspaceId), sql`${leases.managedAuthority}->>'sessionId' = ${sessionId}`));
+        .where(
+          and(
+            eq(leases.workspaceId, workspaceId),
+            eq(leases.state, "revoking"),
+            sql`${leases.managedAuthority}->>'sessionId' = ${sessionId}`,
+          ),
+        );
     },
     async acknowledgeLeaseRevocation(id: string, at: Date) {
       const [row] = await db.select().from(leases).where(eq(leases.id, id));

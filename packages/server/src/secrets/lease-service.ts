@@ -271,10 +271,11 @@ export function createWorkspaceLeaseService({
       );
     },
     async removed(workspaceId: string, sessionId: string) {
+      // A repeated removal can arrive after this chat has acquired fresh credentials.
       await store.acknowledgeSessionLeaseRemoval(workspaceId, sessionId, now());
       await revokeAll(
         (await store.listPendingWorkspaceLeases(workspaceId)).filter(
-          (r) => r.managedAuthority?.sessionId === sessionId,
+          (r) => r.managedAuthority?.sessionId === sessionId && r.state === "revoking" && r.removedAt,
         ),
       );
     },
