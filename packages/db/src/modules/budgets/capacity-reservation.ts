@@ -9,6 +9,7 @@ import { lockStorageCapacity } from "../persistence/reservation-capacity";
 import { sessionWriter } from "../sessions/observations";
 import { placeManagedCapacity } from "./capacity-placement";
 import { idleVictim, launchingCandidate, sharedCandidate } from "./capacity-selection";
+import { yieldIdleSlot } from "./idle-slot";
 
 // The reservation and placement intent commit together, before any provider work. A restart
 // creates the same workspace ID; concurrent sessions see this reservation and wait for it.
@@ -47,19 +48,13 @@ export async function reserveManagedPlacement(
       .select()
       .from(tables.workspaces)
       .where(eq(tables.workspaces.principalId, id.principalId));
-    const available = owned.filter((r) => !r.record.drainingAt && r.record.placementKey === placement.key);
-    const workspaceId =
-      placement.mode === "shared"
-        ? sharedCandidate(available, workspaces, profile.limits.sessionsPerWorkspace)
-        : undefined;
-    if (
-      !workspaceId &&
-      placement.mode === "shared" &&
-      profile.limits.sessionsPerWorkspace > 1 &&
-      launchingCandidate(available, workspaces)
-    )
+    const shared = placement.mode === "shared";
+    const available = owned.filter((r) => shared && !r.record.drainingAt && r.record.placementKey === placement.key);
+    const workspaceId = sharedCandidate(available, workspaces, profile.limits.sessionsPerWorkspace);
+    if (!workspaceId && profile.limits.sessionsPerWorkspace > 1 && launchingCandidate(available, workspaces))
       return null;
     if (!workspaceId && owned.length >= profile.limits.workspacesPerOwner) {
+      if (await yieldIdleSlot(context, tx, available, workspaces, session, at)) return null;
       await beginOwnerDrain(context, tx, id, owned, workspaces, profile.templateDigest, session.session.group, at);
       return null;
     }

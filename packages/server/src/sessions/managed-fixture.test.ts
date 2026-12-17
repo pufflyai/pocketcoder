@@ -115,6 +115,7 @@ const CAPABILITIES: WorkloadCapability[] = [
 export async function managedFixture(
   port: number | undefined,
   options: {
+    processPerTurn?: boolean;
     outputRoots?: string[];
     recovery?: (store: Store) => RecoveryArchives;
     targets?: (store: Store) => import("../attach/session-targets").SessionTargets;
@@ -122,6 +123,7 @@ export async function managedFixture(
 ) {
   const capabilities: WorkloadCapability[] = [
     ...CAPABILITIES,
+    ...(options.processPerTurn ? ["process-per-turn" as const] : []),
     ...(options.outputRoots ? ["explicit-publication" as const] : []),
     ...(options.recovery ? ["recovery-points" as const] : []),
   ];

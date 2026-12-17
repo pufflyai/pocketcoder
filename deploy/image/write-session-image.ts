@@ -63,6 +63,7 @@ const descriptor = {
         "parallel-conversations",
         "immutable-inputs",
         ...(mode === "pi" || mode === "rivet" ? ["history-seed"] : []),
+        ...(mode === "pi" ? ["process-per-turn"] : []),
         ...(mode === "pi" || mode === "rivet" ? ["explicit-publication"] : []),
         // Rivet works in one directory per conversation, which it can save after each turn.
         ...(mode === "rivet" ? ["recovery-points"] : []),

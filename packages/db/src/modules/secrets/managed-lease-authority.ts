@@ -34,6 +34,7 @@ export async function managedLeaseActive(
       session &&
       !session.close &&
       session.session.reasonCode !== "credentials_refused" &&
+      session.session.reasonCode !== "yielding_slot" &&
       session.session.state !== "closed" &&
       session.binding?.workspaceId === owner.id &&
       session.binding.generation === authority.generation &&

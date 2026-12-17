@@ -117,6 +117,7 @@ export function createSessionRecovery(deps: {
   }
 
   async function replace(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
+    if (candidate.session.reasonCode === "yielding_slot") return releaseSlot(candidate, binding);
     const workspace = await store.getWorkspace(binding.workspaceId);
     if (candidate.session.reasonCode === "credentials_refused") return;
     const reason = candidate.session.reasonCode;
@@ -205,7 +206,23 @@ export function createSessionRecovery(deps: {
     }
     const binding = candidate.binding;
     if (!binding || candidate.ownedWorkspaceIds.includes(binding.workspaceId) || candidate.openRequests) return;
-    await deps.credentials?.revoke(binding.workspaceId, candidate.id.sessionId);
+    await releaseSlot(candidate, binding);
+  }
+
+  async function releaseSlot(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
+    try {
+      await deps.credentials?.revoke(binding.workspaceId, candidate.id.sessionId);
+    } catch (error) {
+      // Only a yield can proceed on verified expiry. The store checks every
+      // lease under lock and reconciliation keeps retrying the issuer notice.
+      if (
+        candidate.session.reasonCode !== "yielding_slot" ||
+        !(error instanceof ApiError) ||
+        error.code !== "secret.unavailable"
+      )
+        throw error;
+      deps.onError?.(error);
+    }
     const identity = { ...candidate.id, workspaceId: binding.workspaceId, generation: binding.generation };
     await store.managed.capacity.processStopped(identity, binding.incarnationId, now());
   }

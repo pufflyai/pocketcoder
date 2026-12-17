@@ -30,7 +30,7 @@ export function createManagedRequests(context: DatabaseContext): ManagedRequestS
           session.binding.incarnationId !== authority.incarnationId
         )
           return;
-        if (session.close) return;
+        if (session.close || session.session.reasonCode === "yielding_slot") return;
         await writer.update(tx, id, session.session.revision, "suspended", "credentials_refused");
         const rows = await tx
           .select()

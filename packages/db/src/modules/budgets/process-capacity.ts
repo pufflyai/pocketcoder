@@ -18,6 +18,7 @@ export async function requireProcessCapacity(
   const { profile } = await authorityContext(context).profile(tx, identity.principalId, session.session.profile);
   const participant = row?.record.sessions.find((session) => session.sessionId === identity.sessionId);
   if (
+    session.session.reasonCode === "yielding_slot" ||
     !row ||
     row.record.state === "released" ||
     row.record.drainingAt ||
