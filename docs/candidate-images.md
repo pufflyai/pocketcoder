@@ -103,14 +103,15 @@ and hashes each command log. A role is `scanned` after a passing scan and
 
 Pinned Bun, base-image and Kubernetes source references are in the recipes. Native producer descriptors pin the installed runtime and adapter artifacts. kubectl is rebuilt from its pinned source with the reviewed Go toolchain.
 
-Desktop and browser recipes copy signed Alpine indexes from
+Workspace, egress, desktop and browser recipes use signed Alpine indexes from
 [`deploy/image/apk-indexes`](../deploy/image/apk-indexes/README.md). They check
 their SHA-256 hashes before installation. Refreshing only their cache timestamps
 keeps apk from replacing the reviewed bytes with a newer live index. apk still
 checks index signatures and package hashes against the pinned base's trusted
 keys. An unrelated repository update cannot change the build's dependency set.
 If an indexed package is removed upstream, installation fails and requires a
-reviewed index update and fresh scans.
+reviewed index update and fresh scans. The index README lists temporary
+package pins for fixes that have yet to reach the arm64 index.
 
 LibVNCServer 0.9.15 scans up to its process file-descriptor limit before accepting
 a viewer. Kind can supply a limit above one billion. The desktop harness bounds
