@@ -35,8 +35,9 @@ COPY apk-indexes/$TARGETARCH/ /var/cache/apk/
 RUN cd /var/cache/apk \
   && sha256sum -c SHA256SUMS \
   && touch APKINDEX.*.tar.gz \
+  && busybox_version="$(cat busybox.version)" \
   && apk add libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 \
-    busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
+    busybox="${busybox_version}" busybox-binsh="${busybox_version}" ssl_client="${busybox_version}" \
   && rm -rf /var/cache/apk/*
 # Openbox needs a passwd record for the UID enforced by the workspace driver.
 RUN addgroup -g 10001 pocketcoder \
