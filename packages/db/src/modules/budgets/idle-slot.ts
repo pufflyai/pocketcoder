@@ -3,54 +3,43 @@ import type { DatabaseContext, Transaction } from "../../database/context";
 import { pendingWorkspaceLeases } from "../secrets/lease-fence";
 import { sessionWriter } from "../sessions/observations";
 import { parallel } from "./capacity-capabilities";
+import { idleSlotCandidate } from "./idle-slot-selection";
 
 type Tables = DatabaseContext["tables"];
 type Session = Tables["managedSessions"]["$inferSelect"];
 
-function canYield(row: Session, workspaceId: string, incarnationId: string, generation: number) {
-  return (
-    row.binding?.workspaceId === workspaceId &&
-    row.binding.incarnationId === incarnationId &&
-    row.binding.generation === generation &&
-    !row.close &&
-    !row.placement &&
-    !row.resumeRequestedAt &&
-    row.queueCount === 0 &&
-    row.session.state === "ready"
-  );
-}
-
 function readyRuntime(workspace: Tables["workspaces"]["$inferSelect"] | undefined) {
   if (workspace?.state !== "ready" || workspace.purgeRequestedAt || workspace.terminalAt) return;
   const runtime = workspace.runtimeRegistration;
-  if (runtime && !runtime.endedAt && parallel(runtime.producer)) return runtime;
+  const producer = runtime?.producer;
+  if (!runtime || runtime.endedAt || !producer || !parallel(producer)) return;
+  // A persistent agent can still be running after the request is terminal.
+  const operation = runtime.template?.manifest.spec.operations.message;
+  const adapter = operation && producer.adapters[operation.adapter];
+  if (adapter?.capabilities.includes("process-per-turn") && adapter.capabilities.includes("history-seed"))
+    return runtime;
 }
 
-// Queue count stays positive through execution, finalization and input cleanup.
-// Hold the session lock until the suspension commits so a racing submit either
-// protects its slot or waits for a new binding.
 export async function yieldIdleSlot(
   context: DatabaseContext,
   tx: Transaction,
   available: Tables["managedCapacity"]["$inferSelect"][],
   workspaces: Tables["workspaces"]["$inferSelect"][],
   waiting: Session,
+  at: Date,
 ) {
   if (!waiting.queueCount && !waiting.resumeRequestedAt) return false;
-  const writer = sessionWriter(context);
-  let idle: Session | undefined;
-  for (const { workspaceId, record } of available) {
-    const runtime = readyRuntime(workspaces.find((w) => w.id === workspaceId));
+  let idle: { row: Session; lastUse: string } | undefined;
+  let pending = false;
+  for (const capacity of available) {
+    const runtime = readyRuntime(workspaces.find((w) => w.id === capacity.workspaceId));
     if (!runtime) continue;
-    for (const slot of record.sessions.filter((s) => !s.stoppedAt)) {
-      const row = await writer.read(tx, { principalId: record.principalId, sessionId: slot.sessionId });
-      if (row.session.reasonCode === "yielding_slot") return true;
-      if (!canYield(row, workspaceId, runtime.incarnationId, slot.generation)) continue;
-      if (!idle || row.session.updatedAt < idle.session.updatedAt) idle = row;
-    }
+    const candidate = await idleSlotCandidate(context, tx, capacity, runtime.incarnationId, at);
+    if (candidate === "pending") pending = true;
+    else if (candidate && (!idle || candidate.lastUse < idle.lastUse)) idle = candidate;
   }
-  if (!idle) return false;
-  await writer.update(tx, idle, idle.session.revision, "suspended", "yielding_slot");
+  if (!idle) return pending;
+  await sessionWriter(context).update(tx, idle.row, idle.row.session.revision, "suspended", "yielding_slot");
   return true;
 }
 

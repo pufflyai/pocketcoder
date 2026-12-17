@@ -117,8 +117,8 @@ export function createSessionRecovery(deps: {
   }
 
   async function replace(candidate: Candidate, binding: NonNullable<Candidate["binding"]>) {
-    const workspace = await store.getWorkspace(binding.workspaceId);
     if (candidate.session.reasonCode === "yielding_slot") return releaseSlot(candidate, binding);
+    const workspace = await store.getWorkspace(binding.workspaceId);
     if (candidate.session.reasonCode === "credentials_refused") return;
     const reason = candidate.session.reasonCode;
     const draining =

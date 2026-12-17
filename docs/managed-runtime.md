@@ -40,12 +40,20 @@ compatible workspace launches, then join after its capabilities are known. A
 restart continues the recorded placement with the same workspace ID.
 
 When the owner has reached the workspace limit and a compatible shared workspace
-is full, a waiting chat can take one idle chat's slot. The idle chat must have
-finished its requests and cleanup. It becomes `suspended` with reason
-`yielding_slot` while PocketCoder revokes its credentials. The slot stays
-reserved until those credentials have been removed or expired. Other chats keep
-running. The suspended chat stays open and can resume with its history on its
-next message. Cancel still ends the current requests and leaves the chat open.
+is full, a waiting chat can take one idle chat's slot. The message adapter must
+advertise both `history-seed` and `process-per-turn`. The latter guarantees the
+agent process exits before the adapter reports a terminal result. Rebuild the
+Pi image after updating the controller to enable this. Older images and adapters
+that retain processes between turns keep the workspace drain behavior.
+
+PocketCoder chooses the chat with the oldest activity after its requests and
+cleanup finish. It becomes `suspended` with reason `yielding_slot` while
+PocketCoder revokes its credentials. The slot stays reserved until the
+credentials are removed or expire. After 30 seconds without confirmation,
+placement can try another idle slot or drain idle compute. Other chats keep
+running. Once the slot is released, the reason clears and the chat stays
+suspended until it resumes with its history. Cancel still ends the current
+requests and leaves the chat open.
 
 If a shared slot cannot serve the request, PocketCoder can drain an idle workspace: other template
 releases first, then other groups, then least recent use. Draining blocks joins

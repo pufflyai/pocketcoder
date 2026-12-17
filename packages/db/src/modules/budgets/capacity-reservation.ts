@@ -54,7 +54,7 @@ export async function reserveManagedPlacement(
     if (!workspaceId && profile.limits.sessionsPerWorkspace > 1 && launchingCandidate(available, workspaces))
       return null;
     if (!workspaceId && owned.length >= profile.limits.workspacesPerOwner) {
-      if (await yieldIdleSlot(context, tx, available, workspaces, session)) return null;
+      if (await yieldIdleSlot(context, tx, available, workspaces, session, at)) return null;
       await beginOwnerDrain(context, tx, id, owned, workspaces, profile.templateDigest, session.session.group, at);
       return null;
     }
