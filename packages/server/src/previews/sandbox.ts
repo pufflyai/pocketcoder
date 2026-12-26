@@ -43,7 +43,7 @@ export async function previewRoute(request: Request, url: URL, sessions: Preview
   const token = path.slice(0, path.indexOf("/"));
   const publicPath = `${prefix}${token}/`;
   if (!/^[\w-]{43}$/.test(token) || !url.pathname.startsWith(publicPath)) throw denied();
-  const { session, scope } = await sessions.frame(token, url.origin);
+  const { session, scope } = sessions.resolveFrame(token, url.origin);
   const upstream = `${prefix}${scope}/`;
   return {
     session,

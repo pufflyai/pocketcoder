@@ -187,7 +187,17 @@ async function checkFrameLimits(
   const current = await connect(longId);
   await shared.frameToken(old.session, old.secret, "old");
   const allocate = () => shared.frameToken(current.session, current.secret, "new");
-  await expect(allocate()).rejects.toThrow("frame limit");
+  const initialChecks = spyOn(server.store.previewGrants, "activeIds");
+  const now = Date.now();
+  try {
+    setSystemTime(now);
+    await expect(allocate()).rejects.toThrow("frame limit");
+    await expect(allocate()).rejects.toThrow("frame limit");
+    expect(initialChecks).toHaveBeenCalledTimes(1);
+  } finally {
+    initialChecks.mockRestore();
+    setSystemTime();
+  }
 
   const limited = new PreviewSessions(server.store, server.service, 1);
   const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
@@ -197,6 +207,7 @@ async function checkFrameLimits(
   await server.store.previewGrants.revoke(shortId, new Date());
   const scans = spyOn(server.store.previewGrants, "activeIds");
   try {
+    setSystemTime(now + 1001);
     const [first, second] = await Promise.all([allocate(), allocate()]);
     expect(first).toBe(second);
     expect(scans).toHaveBeenCalledTimes(1);
@@ -208,6 +219,7 @@ async function checkFrameLimits(
     await expect(full.frameToken(client.session, client.secret, "overflow")).rejects.toThrow("frame limit");
     expect(scans).toHaveBeenCalledTimes(1);
   } finally {
+    setSystemTime();
     scans.mockRestore();
   }
   const attempts = await Promise.allSettled([issue(), issue()]);

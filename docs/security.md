@@ -414,7 +414,10 @@ workspace and stream checks still apply. Repeated requests for a scope reuse
 its path. A session can hold 128 scopes, a workspace can hold 512 across all its
 sessions, and a controller can hold 4096.
 Sessions at their limit cannot issue new scopes. At the workspace or controller
-limit, concurrent requests share a check of the grants holding those slots. The entire
+limit, concurrent requests share a check of the grants holding those slots.
+If no slot can be reclaimed, the controller returns HTTP 409 for new scopes
+at that limit for one second before checking again. Local revocation
+still frees slots immediately. The entire
 `/.pc/frames/` prefix is reserved. Local, display and embedded views cannot
 issue paths. Direct browser document navigations are denied, but a client
 with the URL can still read the scoped files without a cookie.
@@ -427,6 +430,8 @@ is the earlier of five minutes and grant expiry. The controller restores
 the 35-second socket idle limit before sending the body or returning an
 error. This also bounds stalled readers and idle pooled connections.
 
-Each workspace can run eight frame reads at once. Up to 256 additional
+The controller matches frame paths in memory. It checks the key, workspace and
+grant after admission and before relaying each read. Each workspace can run
+eight frame reads at once. Up to 256 additional
 requests wait for at most 30 seconds. A full queue or wait timeout returns
 HTTP 409. Redact the private path in ingress logs as well as application logs.

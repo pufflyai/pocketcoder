@@ -12,6 +12,9 @@ export async function createPreviewFlow(
   handle?: (request: Request) => Response | Promise<Response> | undefined,
   idleTimeout?: number,
 ) {
+  // Transfer ownership only after all setup succeeds. A thrown setup step
+  // releases the resources acquired so far in reverse order.
+  await using setup = new AsyncDisposableStack();
   const captured: Headers[] = [];
   const socketOrigins: (string | null)[] = [];
   let uploadRequests = 0;
@@ -57,8 +60,11 @@ export async function createPreviewFlow(
       },
     },
   });
+  setup.defer(() => webapp.stop(true));
   const health = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ status: "stable" }) });
+  setup.defer(() => health.stop(true));
   const directory = await mkdtemp(join(tmpdir(), "pc-preview-"));
+  setup.defer(() => rm(directory, { recursive: true, force: true }));
   const publicViews = {
     apiOrigin: "https://api.example.org",
     origin: "https://views.example.net",
@@ -67,6 +73,7 @@ export async function createPreviewFlow(
   };
   // This helper is shared by multiple test files. File-level cleanup hooks only run for its first importer.
   const database = await createTestStore();
+  setup.defer(() => database.dispose());
   const server = await createTestServer(database.store, {}, undefined, { publicViews });
   const listener = Bun.serve({
     idleTimeout,
@@ -78,6 +85,7 @@ export async function createPreviewFlow(
         : server.app.fetch(request, socketServer),
     websocket: server.websocket,
   });
+  setup.defer(() => listener.stop(true));
   const baseUrl = `http://127.0.0.1:${listener.port}`;
   const client = new PocketCoderClient({ baseUrl, apiKey: server.token });
   const found = await server.store.getMachineKeyWithPrincipal(server.keyId);
@@ -116,6 +124,11 @@ export async function createPreviewFlow(
   const path = join(directory, "input.json");
   await Bun.write(path, JSON.stringify({ ...input, server_url: baseUrl }));
   const done = supervise(path);
+  setup.defer(async () => {
+    server.hub.shutdown(workspace.id, "test complete");
+    await done;
+  });
+  const resources = setup.move();
   return {
     captured,
     listener,
@@ -152,17 +165,6 @@ export async function createPreviewFlow(
       apiKey: server.token,
       fetch: (async (input, init) => server.app.fetch(new Request(String(input), init))) as typeof fetch,
     }),
-    async close() {
-      try {
-        server.hub.shutdown(workspace.id, "test complete");
-        await done;
-        await listener.stop(true);
-        await webapp.stop(true);
-        await health.stop(true);
-        await rm(directory, { recursive: true, force: true });
-      } finally {
-        await database.dispose();
-      }
-    },
+    close: () => resources.disposeAsync(),
   };
 }

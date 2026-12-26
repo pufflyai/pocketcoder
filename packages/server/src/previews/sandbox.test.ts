@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { waitFor } from "../testing/e2e-test-support";
 import { createPreviewFlow } from "./preview-flow-fixture";
 
@@ -80,6 +80,25 @@ test("a top-level view delegates only an opted-in sandbox subtree until its gran
     expect((await request(asset, {}, "HEAD")).status).toBe(200);
     const foreign = url.host.replace("-web.", "-other.");
     expect((await request(asset, { host: foreign, "x-forwarded-host": foreign })).status).toBe(401);
+    // While the first wave is stalled, queued frame reads must not touch the store.
+    const store = f.server.store;
+    const lookup = store.getMachineKeyWithPrincipal.bind(store);
+    const gate = Promise.withResolvers<void>();
+    let pending = 0;
+    const query = spyOn(store, "getMachineKeyWithPrincipal").mockImplementation(async (id) => {
+      pending++;
+      await gate.promise;
+      return lookup(id);
+    });
+    const reads = Array.from({ length: 16 }, () => request(asset));
+    try {
+      await waitFor(async () => pending >= 8, 2000, "frame authorization");
+      expect(pending).toBe(8);
+    } finally {
+      query.mockRestore();
+      gate.resolve();
+      for (const response of await Promise.all(reads)) await response.arrayBuffer();
+    }
     const burst = await Promise.all(
       Array.from({ length: 40 }, async () => {
         const file = await request(asset);
