@@ -168,12 +168,25 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
   await server.store.revokeMachineKey(otherKey, new Date());
   expect(await retained()).toEqual([longId]);
 
+  const shared = new PreviewSessions(server.store, server.service, 2);
+  const connect = async (grant: string) => {
+    const link = await shared.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, grant);
+    return shared.exchange(link.token, base);
+  };
+  const old = await connect(short.id);
+  const current = await connect(longId);
+  await shared.frameToken(old.session, old.secret, "old");
+  const allocate = () => shared.frameToken(current.session, current.secret, "new");
+  await expect(allocate()).rejects.toThrow("frame limit");
+
   const limited = new PreviewSessions(server.store, server.service, 1);
   const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
   const initialLink = await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, short.id);
   const initial = await limited.exchange(initialLink.token, base);
   await limited.frameToken(initial.session, initial.secret, "first");
   await server.store.previewGrants.revoke(short.id, new Date());
+  const [first, second] = await Promise.all([allocate(), allocate()]);
+  expect(first).toBe(second);
   const attempts = await Promise.allSettled([issue(), issue()]);
   expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
   await expect(issue()).rejects.toThrow("Preview session limit reached");

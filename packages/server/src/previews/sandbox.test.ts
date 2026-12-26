@@ -16,6 +16,10 @@ test("a top-level view delegates only an opted-in sandbox subtree until its gran
           }),
           { headers },
         );
+      if (path.endsWith("/relative")) {
+        const location = new URL(request.url).searchParams.get("to") ?? "../asset.css?q=1#part";
+        return new Response(null, { status: 307, headers: { ...headers, location } });
+      }
       if (path.endsWith("/style") || path.endsWith("/outside")) {
         const location = path.endsWith("/style") ? "/.pc/frames/docs/assets/style.css" : "/api";
         return new Response(null, { status: 307, headers: { ...headers, location } });
@@ -60,6 +64,11 @@ test("a top-level view delegates only an opted-in sandbox subtree until its gran
     );
     expect(module.headers.get("cache-control")).toBe("no-store");
     expect((await request(`${path}style`)).headers.get("location")).toBe(`${path}assets/style.css`);
+    const relative = `${path}nested/relative`;
+    expect((await request(relative)).headers.get("location")).toBe(`${path}asset.css?q=1#part`);
+    for (const to of ["../../other/private", "//other.example/", "https://other.example/", "../%2fother"]) {
+      expect((await request(`${relative}?to=${encodeURIComponent(to)}`)).headers.get("location")).toBeNull();
+    }
     expect((await request(`${path}outside`)).headers.get("location")).toBeNull();
     expect((await request(`${path}fallback`)).ok).toBe(false);
     expect((await request(asset, { origin: "https://foreign.example" })).ok).toBe(false);

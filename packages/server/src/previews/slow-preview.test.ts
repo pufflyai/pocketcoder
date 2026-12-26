@@ -52,3 +52,44 @@ test("the relay deadline governs a cold preview build that outlasts the controll
     await f.close();
   }
 }, 10000);
+
+test.each(["before relay", "error cleanup"])(
+  "a stalled authorization %s releases the request by its deadline",
+  async (phase) => {
+    const f = await createPreviewFlow();
+    try {
+      await waitFor(async () => (await f.server.store.getWorkspace(f.workspace.id))?.state === "ready", 5000, "ready");
+      const grantId = await f.grant("slow", 800);
+      const url = new URL(
+        (await f.publicClient.previews.open(f.workspace.id, "web", { session: { mode: "top_level" }, grantId })).url,
+      );
+      const ingress = { host: url.host, "x-forwarded-host": url.host, "x-forwarded-proto": "https" };
+      const exchange = await fetch(f.baseUrl + url.pathname + url.search, { headers: ingress, redirect: "manual" });
+      const cookie = exchange.headers.get("set-cookie")?.split(";")[0] ?? "";
+      const timeout = spyOn(f.listener, "timeout");
+      const store = f.server.store;
+      const lookup = store.getMachineKeyWithPrincipal.bind(store);
+      const stalled = Promise.withResolvers<Awaited<ReturnType<typeof lookup>>>();
+      const query = spyOn(store, "getMachineKeyWithPrincipal")
+        .mockImplementationOnce(lookup)
+        .mockImplementation(() => stalled.promise);
+      try {
+        const response = await fetch(`${f.baseUrl}/stall`, {
+          headers: { ...ingress, cookie, origin: url.origin },
+          ...(phase === "error cleanup" && { method: "POST", body: new Uint8Array(70_000) }),
+          signal: AbortSignal.timeout(2000),
+        });
+        expect([401, 504]).toContain(response.status);
+        expect(timeout.mock.calls.map(([, seconds]) => seconds)).toEqual([0, SERVER_IDLE_TIMEOUT_SECONDS]);
+        expect(f.captured).toHaveLength(0);
+        expect(query.mock.calls.length).toBeGreaterThan(1);
+      } finally {
+        query.mockRestore();
+        stalled.resolve(await lookup(f.server.keyId));
+        timeout.mockRestore();
+      }
+    } finally {
+      await f.close();
+    }
+  },
+);

@@ -87,7 +87,7 @@ export class ProxyStreamCoordinator {
           request_id: request.request_id,
           status: response.status,
           headers: request.service.startsWith("pc-preview:")
-            ? previewResponseHeaders(response.headers)
+            ? previewResponseHeaders(response.headers, request.path)
             : responseHeaders(response),
           ...(request.service.startsWith("pc-preview:") ? { cookies: previewCookies(response.headers) } : {}),
         })

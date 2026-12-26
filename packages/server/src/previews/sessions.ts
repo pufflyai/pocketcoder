@@ -134,13 +134,24 @@ export class PreviewSessions {
     const id = digest(token);
     if (this.frames.has(id)) return token;
     this.sweep();
-    if (this.frames.size >= this.capacity) await this.reclaimInactiveGrants();
+    if (this.frameLimitReached(session)) await this.reclaimInactiveGrants();
     if (this.sessions.get(digest(secret)) !== session) throw new ApiError("auth.invalid_key", "Preview session ended.");
-    const count = [...this.frames.values()].filter((frame) => frame.session === session).length;
-    if (count >= 128 || this.frames.size >= this.capacity)
-      throw new ApiError("operation.conflict", "Preview frame limit reached.");
+    // Another mount may have issued this exact path during reclamation.
+    if (this.frames.has(id)) return token;
+    if (this.frameLimitReached(session)) throw new ApiError("operation.conflict", "Preview frame limit reached.");
     this.frames.set(id, { session, scope });
     return token;
+  }
+
+  private frameLimitReached(session: PreviewSession) {
+    if (this.frames.size >= this.capacity) return true;
+    let workspaceCount = 0;
+    let sessionCount = 0;
+    for (const frame of this.frames.values()) {
+      if (frame.session.workspaceId === session.workspaceId) workspaceCount++;
+      if (frame.session === session) sessionCount++;
+    }
+    return sessionCount >= 128 || workspaceCount >= Math.max(1, Math.floor(this.capacity / 8));
   }
 
   private sweepFrames() {
