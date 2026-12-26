@@ -92,26 +92,26 @@ test("publication refuses scan-only evidence before writing to the registry", as
 });
 
 test("GNU runtime coverage rejects Alpine-only results and omitted native libraries", async () => {
-  const { assertGlibcCoverage } = await import("./image-rootfs");
-  const report = {
-    SchemaVersion: 2,
-    Metadata: { OS: { Family: "debian" } },
-    Results: [
-      {
-        Target: "GNU runtime",
-        Type: "debian",
-        Packages: ["libc6", "libstdc++6", "libgcc-s1", "libgomp1", "libzstd1"].map((Name) => ({
-          Name,
-          Version: "patched",
-          Arch: "arm64",
-        })),
-      },
-    ],
-  };
+  const { assertGlibcCoverage, assertPrimaryScan } = await import("./image-rootfs");
+  const packages = ["libc6", "libstdc++6", "libgcc-s1", "libgomp1", "libzstd1", "ca-certificates", "tzdata"].map(
+    (Name) => ({ Name, Version: "patched", Arch: "arm64" }),
+  );
+  const runtime = { Target: "GNU runtime", Type: "ubuntu", Packages: packages };
+  const report = { SchemaVersion: 2, Metadata: { OS: { Family: "ubuntu" } }, Results: [runtime] };
+  for (const role of ["server", "manager", "gateway", "rivet-worker"] as const) {
+    expect(() => assertPrimaryScan(role, { ...report, Metadata: {} })).toThrow("Ubuntu matching");
+  }
+  expect(() => assertPrimaryScan("server", report)).toThrow("coreutils");
+  for (const name of ["ca-certificates", "tzdata"]) {
+    const incomplete = { ...runtime, Packages: packages.filter((p) => p.Name !== name) };
+    expect(() => assertGlibcCoverage({ ...report, Results: [incomplete] })).toThrow(name);
+  }
+  packages.push({ Name: "coreutils", Version: "9.4", Arch: "arm64" });
+  expect(() => assertPrimaryScan("server", report)).not.toThrow();
   expect(() => assertGlibcCoverage(report)).not.toThrow();
-  expect(() => assertGlibcCoverage({ ...report, Metadata: { OS: { Family: "alpine" } } })).toThrow("Debian matching");
+  expect(() => assertGlibcCoverage({ ...report, Metadata: { OS: { Family: "alpine" } } })).toThrow("Ubuntu matching");
   expect(() =>
-    assertGlibcCoverage({ ...report, Results: [{ Target: "GNU runtime", Type: "debian", Packages: [] }] }),
+    assertGlibcCoverage({ ...report, Results: [{ Target: "GNU runtime", Type: "ubuntu", Packages: [] }] }),
   ).toThrow("libc6");
 });
 

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { assertImageScan } from "./image-policy";
+import { assertImageScan, type imageRoles } from "./image-policy";
 import { scanRootfs } from "./image-scan";
 import { imageCommand, imageFileHash, imageIdentity } from "./image-tools";
 
-// Trivy selects one OS for an image. Scan the exact added Debian tree separately
+// Trivy selects one OS for an image. Scan the exact added Ubuntu tree separately
 // so an Alpine package result cannot hide the supervisor's GNU libc libraries.
 export async function scanGlibcImage(directory: string, image: string, name: string) {
   const identity = await imageIdentity(image);
@@ -29,15 +29,32 @@ export async function scanGlibcImage(directory: string, image: string, name: str
   }
 }
 
-export function assertGlibcCoverage(report: {
+type ScanReport = {
   SchemaVersion: number;
   Metadata?: { OS?: { Family?: string } };
   Results?: { Target: string; Type?: string; Packages?: { Name: string; Version: string; Arch: string }[] }[];
-}) {
+};
+
+export function assertPrimaryScan(role: (typeof imageRoles)[number], report: ScanReport) {
+  if (["server", "manager", "gateway", "rivet-worker"].includes(role))
+    return assertGlibcCoverage(report, role === "server" ? ["coreutils"] : []);
   assertImageScan(report);
-  if (report.Metadata?.OS?.Family !== "debian") throw new Error("GNU runtime scan must use Debian matching");
-  const packages = report.Results?.filter((r) => r.Type === "debian").flatMap((r) => r.Packages ?? []) ?? [];
-  for (const name of ["libc6", "libstdc++6", "libgcc-s1", "libgomp1", "libzstd1"])
+}
+
+export function assertGlibcCoverage(report: ScanReport, extra: string[] = []) {
+  assertImageScan(report);
+  if (report.Metadata?.OS?.Family !== "ubuntu") throw new Error("GNU runtime scan must use Ubuntu matching");
+  const packages = report.Results?.filter((r) => r.Type === "ubuntu").flatMap((r) => r.Packages ?? []) ?? [];
+  for (const name of [
+    "libc6",
+    "libstdc++6",
+    "libgcc-s1",
+    "libgomp1",
+    "libzstd1",
+    "ca-certificates",
+    "tzdata",
+    ...extra,
+  ])
     if (!packages.some((p) => p.Name === name && p.Version && p.Arch))
       throw new Error(`GNU runtime package coverage is missing: ${name}`);
 }

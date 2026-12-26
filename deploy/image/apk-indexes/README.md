@@ -8,19 +8,12 @@ The cache filenames come from apk and depend on the repository URL and architect
 
 | Architecture | Main | Community | BusyBox |
 | --- | --- | --- | --- |
-| amd64 | `v3.24.4-348-g6886ccb041f` | `v3.24.4-347-ge46a92982a2` | `1.37.0-r35` |
-| arm64 | `v3.24.4-334-ge8fbe7cf23f` | `v3.24.4-333-g0e2628e9da9` | `1.38.0-r9` |
+| amd64 | `v3.24.4-418-gfadb9acd04e` | `v3.24.4-421-g3d420d0d5e8` | `1.37.0-r35` |
+| arm64 | `v3.24.4-418-gfadb9acd04e` | `v3.24.4-421-g3d420d0d5e8` | `1.37.0-r35` |
 
 Alpine publishes packages for each architecture independently. Both the workspace
 and egress recipes read the exact BusyBox pin from the architecture's
 `busybox.version` file. Check it against `apk policy busybox` on each refresh.
-
-The arm64 v3.24 index still lists BusyBox 1.37.0-r32 and cups-libs 2.4.19-r1.
-To fix CVE-2026-38754 and CVE-2026-55453, `install.sh` uses only the three
-BusyBox packages from Alpine v3.25 on arm64, and the browser recipe pins its
-cups-libs package from the same release. The BusyBox hashes are in
-`arm64/busybox.sha256`. Once v3.24 offers patched packages on arm64, return to
-the signed indexes for these packages and remove the extra downloads.
 
 `SHA256SUMS` binds the copied bytes. Installation still verifies the signed
 indexes and each downloaded package against the base image's trusted keys.

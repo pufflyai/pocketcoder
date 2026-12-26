@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { imageBuildCommand } from "./ci/image-cache";
 import { imageArchiveConfigDigest } from "./image-config";
 import { imageArchitectures, imageRoles } from "./image-policy";
-import { scanGlibcImage } from "./image-rootfs";
+import { assertPrimaryScan, scanGlibcImage } from "./image-rootfs";
 import { scanImageArchive } from "./image-scan";
 import { imageCommand, imageFileHash, imageIdentity } from "./image-tools";
 
@@ -107,6 +107,7 @@ export async function buildCandidateImages(directory: string, commit: string, ar
     const archive = `${name}.tar`;
     await imageCommand(["docker", "save", "--output", join(directory, archive), tag]);
     const scan = await scanImageArchive(directory, join(directory, archive), name);
+    assertPrimaryScan(role, await Bun.file(join(directory, `${name}.scan.json`)).json());
     if (["workspace", "desktop", "browser"].includes(role))
       scan.evidence.push(...(await scanGlibcImage(directory, tag, name)));
     const record: CandidateImageRecord = {

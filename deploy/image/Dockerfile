@@ -6,21 +6,13 @@
 #   bun build packages/supervisor/src/index.ts --target bun --outdir deploy/image/dist
 #   docker build -t pocketcoder-workspace:dev deploy/image
 
-# Bun embeds TLS and compression. Drop unused system OpenSSL and its zlib
-# dependency rather than carrying their vulnerable code into the runtime.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS glibc-base
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS glibc-runtime
-COPY --from=glibc-base / /rootfs/
-RUN rm /rootfs/usr/lib/*/libz.so.* \
-    /rootfs/usr/lib/*/libcrypto.so.* /rootfs/usr/lib/*/libssl.so.* \
-    /rootfs/var/lib/dpkg/status.d/zlib1g* /rootfs/var/lib/dpkg/status.d/libssl3t64* \
-  && rm -rf /rootfs/usr/lib/*/engines-3 /rootfs/usr/lib/*/ossl-modules \
-    /rootfs/usr/share/doc/zlib1g /rootfs/usr/share/doc/libssl3t64 \
-    /rootfs/usr/share/lintian/overrides/libssl3t64
+FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS bun-glibc
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS glibc-runtime
+COPY --from=bun-glibc /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN --mount=type=bind,source=glibc-root.sh,target=/glibc-root.sh sh /glibc-root.sh workspace
 
 FROM scratch AS glibc
 COPY --from=glibc-runtime /rootfs/ /
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS bun-glibc
 
 FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
 ARG TARGETARCH
@@ -29,13 +21,13 @@ LABEL org.opencontainers.image.title="PocketCoder workspace" \
   io.pstdio.pocketcoder.bun.version="1.4.4" \
   dev.pstdio.pocketcoder.libc="glibc" \
   dev.pstdio.pocketcoder.glibc.root="/opt/glibc" \
-  dev.pstdio.pocketcoder.glibc.base.digest="sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd"
+  dev.pstdio.pocketcoder.glibc.base.digest="sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
 # Apply Alpine security fixes while keeping the Bun base pinned.
 RUN --mount=type=bind,source=apk-indexes,target=/indexes sh /indexes/install.sh
 # Openbox needs a passwd record for the UID enforced by the workspace driver.
 RUN addgroup -g 10001 pocketcoder \
   && adduser -D -H -u 10001 -G pocketcoder -h /tmp pocketcoder
-# Checkpoint FFI needs glibc's real directory ABI. Keep Debian metadata with
+# Checkpoint FFI needs glibc's real directory ABI. Keep Ubuntu metadata with
 # its exact runtime bytes so the release gate can scan this root separately.
 # Alpine desktop/browser programs keep their musl library search paths.
 COPY --from=glibc / /opt/glibc/
