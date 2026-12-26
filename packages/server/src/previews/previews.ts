@@ -8,6 +8,7 @@ import {
 } from "@pstdio/pocketcoder-contracts";
 import type { Store } from "@pstdio/pocketcoder-runtime-core";
 import type { Server } from "bun";
+import type { Context } from "hono";
 import { getBunServer } from "hono/bun";
 import type { Hub } from "../control-channel/hub";
 import { type AppEnv, requireScope } from "../http/middleware";
@@ -18,7 +19,7 @@ import { registerGrantRoutes } from "./grant-routes";
 import { PreviewGrants } from "./grants";
 import { previewHttp } from "./http";
 import { previewRoute } from "./sandbox";
-import { PreviewSessions } from "./sessions";
+import { type PreviewSession, PreviewSessions } from "./sessions";
 import { viewExchange } from "./view-exchange";
 import type { ViewPolicy } from "./view-policy";
 import { previewWebSocket } from "./websocket";
@@ -56,9 +57,7 @@ export function composePreviews(deps: {
       : deps.views.reserve(session.workspaceId, session.name);
     if (!websocket) {
       try {
-        // Cold builds can take longer than the API socket idle limit. The relay enforces
-        // its own deadline, browser disconnect, grant expiry and revocation throughout.
-        if (c.env && session.mode === "top_level") getBunServer<Server<unknown>>(c)?.timeout?.(c.req.raw, 0);
+        useRelayDeadline(c, session);
         return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session), frame);
       } catch (error) {
         release();
@@ -129,4 +128,10 @@ function validatePreviewRequest(request: Request, url: URL) {
     throw new ApiError("validation.invalid", "Unsupported preview method.");
 
   return websocket;
+}
+
+function useRelayDeadline(c: Context<AppEnv>, session: PreviewSession) {
+  // Cold builds can take longer than the API socket idle limit. The relay enforces
+  // its own deadline, browser disconnect, grant expiry and revocation throughout.
+  if (c.env && session.mode === "top_level") getBunServer<Server<unknown>>(c)?.timeout?.(c.req.raw, 0);
 }
