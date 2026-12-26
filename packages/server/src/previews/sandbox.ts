@@ -11,7 +11,15 @@ export interface FrameRoute {
 }
 
 function safePath(path: string) {
-  return path.split("/").every((part) => part !== "." && part !== ".." && /^[\w.~-]+$/.test(part));
+  try {
+    return path.split("/").every((part, index, parts) => {
+      if (!part) return index === parts.length - 1;
+      const decoded = decodeURIComponent(part);
+      return decoded !== "." && decoded !== ".." && /^[\p{L}\p{M}\p{N}_.~@ +()-]+$/u.test(decoded);
+    });
+  } catch {
+    return false;
+  }
 }
 
 export async function previewRoute(request: Request, url: URL, sessions: PreviewSessions, secret: string) {
@@ -24,19 +32,19 @@ export async function previewRoute(request: Request, url: URL, sessions: Preview
     if (origin !== url.origin || !/^[\w-]{1,128}$/.test(path)) throw denied();
     const session = await ordinary();
     if (session.mode !== "top_level" || session.name === "display") throw denied();
-    return { issued: `${prefix + sessions.frameToken(session, path)}/` };
+    return { issued: `${prefix}${await sessions.frameToken(session, secret, path)}/` };
   }
   if (
     !["GET", "HEAD"].includes(request.method) ||
     (origin !== null && origin !== "null") ||
-    request.headers.get("sec-fetch-dest") === "serviceworker"
+    ["document", "serviceworker"].includes(request.headers.get("sec-fetch-dest") ?? "")
   )
     throw denied();
-  const token = path.split("/", 1)[0]!;
-  const publicPath = `${prefix + token}/`;
-  if (!url.pathname.startsWith(publicPath)) throw denied();
+  const token = path.slice(0, path.indexOf("/"));
+  const publicPath = `${prefix}${token}/`;
+  if (!/^[\w-]{43}$/.test(token) || !url.pathname.startsWith(publicPath)) throw denied();
   const { session, scope } = await sessions.frame(token, url.origin);
-  const upstream = `${prefix + scope}/`;
+  const upstream = `${prefix}${scope}/`;
   return {
     session,
     frame: { publicPath, upstream, path: upstream + url.pathname.slice(publicPath.length) + url.search },
@@ -56,5 +64,5 @@ export function sandboxHeaders(headers: Headers, frame: FrameRoute, request: Req
   headers.delete("location");
   if (!location.startsWith(frame.upstream)) return;
   const target = location.slice(frame.upstream.length);
-  if (safePath(target.split("?", 1)[0]!)) headers.set("location", frame.publicPath + target);
+  if (safePath(target.split(/[?#]/, 1)[0] ?? "")) headers.set("location", frame.publicPath + target);
 }

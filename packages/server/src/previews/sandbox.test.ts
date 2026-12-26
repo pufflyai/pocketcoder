@@ -7,6 +7,15 @@ test("a top-level view delegates only an opted-in sandbox subtree until its gran
     const path = new URL(request.url).pathname;
     if (path.startsWith("/.pc/frames/docs/") && !path.endsWith("/fallback")) {
       const headers = { "content-security-policy": "sandbox allow-scripts", "set-cookie": "app=test" };
+      if (path.endsWith("/slow"))
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(65536));
+            },
+          }),
+          { headers },
+        );
       if (path.endsWith("/style") || path.endsWith("/outside")) {
         const location = path.endsWith("/style") ? "/.pc/frames/docs/assets/style.css" : "/api";
         return new Response(null, { status: 307, headers: { ...headers, location } });
@@ -46,7 +55,9 @@ test("a top-level view delegates only an opted-in sandbox subtree until its gran
     expect(module.headers.get("access-control-allow-origin")).toBe("null");
     expect(module.headers.get("access-control-allow-credentials")).toBeNull();
     expect(module.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
-    expect(module.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
+    expect(module.headers.get("content-security-policy")).toContain(
+      "sandbox allow-scripts allow-forms allow-popups; frame-ancestors 'self'",
+    );
     expect(module.headers.get("cache-control")).toBe("no-store");
     expect((await request(`${path}style`)).headers.get("location")).toBe(`${path}assets/style.css`);
     expect((await request(`${path}outside`)).headers.get("location")).toBeNull();
@@ -56,6 +67,10 @@ test("a top-level view delegates only an opted-in sandbox subtree until its gran
     expect((await request(`${path}%252e%252e%252fapi`)).ok).toBe(false);
     expect((await request(asset, { "sec-fetch-dest": "serviceworker" })).ok).toBe(false);
     expect((await request("/style.css", { origin: "null" })).status).toBe(401);
+    expect((await request(asset, { "sec-fetch-dest": "document" })).status).toBe(401);
+    expect((await request(asset, {}, "HEAD")).status).toBe(200);
+    const foreign = url.host.replace("-web.", "-other.");
+    expect((await request(asset, { host: foreign, "x-forwarded-host": foreign })).status).toBe(401);
     const burst = await Promise.all(
       Array.from({ length: 40 }, async () => {
         const file = await request(asset);
@@ -64,8 +79,14 @@ test("a top-level view delegates only an opted-in sandbox subtree until its gran
       }),
     );
     expect(new Set(burst)).toEqual(new Set([200]));
+    const stream = await request(`${path}slow`);
+    const closed = stream.arrayBuffer().then(
+      () => false,
+      () => true,
+    );
     await f.server.store.previewGrants.revoke(grantId, new Date());
     expect((await request(asset)).status).toBe(401);
+    expect(await closed).toBe(true);
   } finally {
     await f.close();
   }

@@ -402,11 +402,19 @@ contains a private `path` ending in a slash. Append the document path to it.
 Keep these URLs out of logs. Anyone with one can read that scope until access ends.
 
 The controller maps GET and HEAD under that path to `/.pc/frames/<scope>/` in
-the application. Use plain file names with letters, digits, dots, underscores,
-hyphens or tildes. The app must validate the scope and return a Content Security
+the application. File names can include Unicode letters, digits, spaces,
+dots and common punctuation. Encoded separators and traversal are rejected. The app must validate the scope and return a Content Security
 Policy with a sandbox directive on every response, including redirects. Only
 redirects inside the same scope survive. The controller excludes cookies, adds
 a sandbox without same-origin access, restricts framing to the preview and
 allows credentialless requests from the opaque origin. The original grant,
 workspace and stream checks still apply. Repeated requests for a scope reuse
-its path. A session can hold 128 scopes.
+its path. A session can hold 128 scopes and a controller can hold 4096.
+The controller reclaims expired and inactive grants at capacity. The entire
+`/.pc/frames/` prefix is reserved. Local, display and embedded views cannot
+issue paths. Direct browser document navigations are denied, but a client
+with the URL can still read the scoped files without a cookie.
+
+Each workspace can run eight frame reads at once. Up to 256 additional
+requests wait for at most 30 seconds. A full queue or wait timeout returns
+HTTP 409. Redact the private path in ingress logs as well as application logs.

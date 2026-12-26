@@ -43,6 +43,9 @@ for (const mode of ["local", "embedded"] as const)
       const exchange = await request(preview.pathname + preview.search);
       expect(exchange.status).toBe(303);
       const cookie = exchange.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+      expect(
+        (await request("/.pc/frames/docs", { method: "POST", headers: { cookie, origin: preview.origin } })).status,
+      ).toBe(401);
       const page = await request("/", {
         headers: { cookie, authorization: `Bearer ${server.token}`, "x-pocketcoder-registration": "standing-secret" },
       });

@@ -170,11 +170,18 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
 
   const limited = new PreviewSessions(server.store, server.service, 1);
   const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
-  await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, short.id);
+  const initialLink = await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, short.id);
+  const initial = await limited.exchange(initialLink.token, base);
+  await limited.frameToken(initial.session, initial.secret, "first");
   await server.store.previewGrants.revoke(short.id, new Date());
   const attempts = await Promise.allSettled([issue(), issue()]);
   expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
   await expect(issue()).rejects.toThrow("Preview session limit reached");
+  const issuedLink = attempts.find((attempt) => attempt.status === "fulfilled");
+  if (issuedLink?.status !== "fulfilled") throw new Error("Missing replacement grant");
+  const replacement = await limited.exchange(issuedLink.value.token, base);
+  await limited.frameToken(replacement.session, replacement.secret, "second");
+  await expect(limited.frameToken(replacement.session, replacement.secret, "extra")).rejects.toThrow("frame limit");
   await server.store.transition(id, { from: ["ready"], to: "failed", at: new Date() });
   await expect(issue()).rejects.toThrow("Workspace preview is not active");
 });

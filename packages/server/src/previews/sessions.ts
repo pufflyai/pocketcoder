@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { ApiError, hasScope, type ViewSessionOptions } from "@pstdio/pocketcoder-contracts";
 import { keyAuthority, type Store } from "@pstdio/pocketcoder-runtime-core";
 import { templateAuthorized, type WorkspaceService } from "../workspaces/service";
@@ -46,7 +46,7 @@ export class PreviewSessions {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const [id, session] of entries) if (session.grantId === grantId) entries.delete(id);
     }
-    for (const [token, frame] of this.frames) if (frame.session.grantId === grantId) this.frames.delete(token);
+    this.sweepFrames();
     for (const close of this.streams.get(grantId) ?? []) close();
   }
 
@@ -128,24 +128,28 @@ export class PreviewSessions {
     return session;
   }
 
-  frameToken(session: PreviewSession, scope: string) {
-    let count = 0;
-    for (const [token, frame] of this.frames) {
-      if (frame.session.expires <= Date.now()) this.frames.delete(token);
-      else if (frame.session === session) {
-        if (frame.scope === scope) return token;
-        count++;
-      }
-    }
+  async frameToken(session: PreviewSession, secret: string, scope: string) {
+    // Repeated mounts reuse a path without keeping the browser's bearer token in memory.
+    const token = createHmac("sha256", secret).update(`preview-frame:${scope}`).digest("base64url");
+    const id = digest(token);
+    if (this.frames.has(id)) return token;
+    this.sweep();
+    if (this.frames.size >= this.capacity) await this.reclaimInactiveGrants();
+    if (this.sessions.get(digest(secret)) !== session) throw new ApiError("auth.invalid_key", "Preview session ended.");
+    const count = [...this.frames.values()].filter((frame) => frame.session === session).length;
     if (count >= 128 || this.frames.size >= this.capacity)
       throw new ApiError("operation.conflict", "Preview frame limit reached.");
-    const token = randomBytes(32).toString("base64url");
-    this.frames.set(token, { session, scope });
+    this.frames.set(id, { session, scope });
     return token;
   }
 
+  private sweepFrames() {
+    const active = new Set(this.sessions.values());
+    for (const [id, frame] of this.frames) if (!active.has(frame.session)) this.frames.delete(id);
+  }
+
   async frame(token: string, origin: string) {
-    const frame = this.frames.get(token);
+    const frame = this.frames.get(digest(token));
     if (!frame || frame.session.origin !== origin) throw new ApiError("auth.invalid_key", "Invalid preview frame.");
     await this.authorize(frame.session);
     return frame;
@@ -215,11 +219,13 @@ export class PreviewSessions {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const [id, session] of entries) if (session.grantId && candidates.has(session.grantId)) entries.delete(id);
     }
+    this.sweepFrames();
   }
 
   private sweep() {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const [id, session] of entries) if (session.expires <= Date.now()) entries.delete(id);
     }
+    this.sweepFrames();
   }
 }
