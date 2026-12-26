@@ -8,6 +8,7 @@ import {
   previewResponseHeaders,
 } from "@pstdio/pocketcoder-contracts";
 import type { Hub } from "../control-channel/hub";
+import { type FrameRoute, sandboxHeaders } from "./sandbox";
 import type { PreviewSession, PreviewSessions } from "./sessions";
 
 async function boundedBody(request: Request, signal: AbortSignal) {
@@ -47,6 +48,7 @@ export async function previewHttp(
   hub: Hub,
   release: () => void,
   framing = "frame-ancestors 'none'",
+  frame?: FrameRoute,
 ) {
   const url = new URL(request.url);
   const deadline = Math.max(1, Math.min(300_000, session.expires - Date.now()));
@@ -71,14 +73,16 @@ export async function previewHttp(
     // Permission can change while the body arrives, before the next periodic check.
     await sessions.authorize(session);
     abort.signal.throwIfAborted();
+    const requestHeaders = previewRequestHeaders(request.headers);
+    if (frame) delete requestHeaders.cookie;
     const response = await hub.relayStream(
       session.workspaceId,
       {
         service: `pc-preview:${session.name}`,
         method: request.method as ProxyRequest["method"],
-        path: url.pathname + url.search,
+        path: frame?.path ?? url.pathname + url.search,
         query: {},
-        headers: previewRequestHeaders(request.headers),
+        headers: requestHeaders,
         body_b64: bodyB64,
         deadline_ms: deadline,
       },
@@ -113,10 +117,13 @@ export async function previewHttp(
       { highWaterMark: 0 },
     );
     const headers = new Headers(previewResponseHeaders(new Headers(response.headers)));
-    for (const cookie of previewCookies(new Headers((response.cookies ?? []).map((value) => ["set-cookie", value]))))
-      headers.append("set-cookie", cookie);
-    // Separate CSP policies intersect, so the app's restrictions cannot be weakened.
-    headers.append("content-security-policy", framing);
+    if (frame) sandboxHeaders(headers, frame, request);
+    else {
+      for (const cookie of previewCookies(new Headers((response.cookies ?? []).map((value) => ["set-cookie", value]))))
+        headers.append("set-cookie", cookie);
+      // Separate CSP policies intersect, so the app's restrictions cannot be weakened.
+      headers.append("content-security-policy", framing);
+    }
     const frameOptions = headers.get("x-frame-options")?.trim().toUpperCase();
     if (frameOptions === "DENY") headers.append("content-security-policy", "frame-ancestors 'none'");
     if (frameOptions === "SAMEORIGIN") headers.append("content-security-policy", "frame-ancestors 'self'");

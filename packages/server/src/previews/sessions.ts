@@ -22,6 +22,7 @@ export class PreviewSessions {
   private readonly tokens = new Map<string, PreviewSession>();
   private readonly sessions = new Map<string, PreviewSession>();
   private readonly embeds = new Map<string, PreviewSession>();
+  private readonly frames = new Map<string, { session: PreviewSession; scope: string }>();
   private readonly streams = new Map<string, Set<() => void>>();
 
   track(session: PreviewSession, close: () => void) {
@@ -45,6 +46,7 @@ export class PreviewSessions {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const [id, session] of entries) if (session.grantId === grantId) entries.delete(id);
     }
+    for (const [token, frame] of this.frames) if (frame.session.grantId === grantId) this.frames.delete(token);
     for (const close of this.streams.get(grantId) ?? []) close();
   }
 
@@ -124,6 +126,29 @@ export class PreviewSessions {
     if (!session || session.origin !== origin) throw new ApiError("auth.invalid_key", "Invalid preview session.");
     await this.authorize(session);
     return session;
+  }
+
+  frameToken(session: PreviewSession, scope: string) {
+    let count = 0;
+    for (const [token, frame] of this.frames) {
+      if (frame.session.expires <= Date.now()) this.frames.delete(token);
+      else if (frame.session === session) {
+        if (frame.scope === scope) return token;
+        count++;
+      }
+    }
+    if (count >= 128 || this.frames.size >= this.capacity)
+      throw new ApiError("operation.conflict", "Preview frame limit reached.");
+    const token = randomBytes(32).toString("base64url");
+    this.frames.set(token, { session, scope });
+    return token;
+  }
+
+  async frame(token: string, origin: string) {
+    const frame = this.frames.get(token);
+    if (!frame || frame.session.origin !== origin) throw new ApiError("auth.invalid_key", "Invalid preview frame.");
+    await this.authorize(frame.session);
+    return frame;
   }
 
   async authorize(session: PreviewSession) {

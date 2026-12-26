@@ -391,3 +391,22 @@ revoke) cuts off the old key on its next request.
 a live E2B installation. It runs two tenants, tries every session operation
 across them, scans each guest's VM data, writable paths and container
 configuration for long-lived credentials, replaces a key, and loses a VM.
+
+## Sandboxed frames inside a private preview
+
+A top-level preview can load a document and its relative files without giving an
+opaque iframe the preview cookie. The parent sends a same-origin POST to
+`/.pc/frames/<scope>` with its session cookie. The scope is a single application
+identifier of up to 128 letters, digits, underscores or hyphens. The response
+contains a private `path` ending in a slash. Append the document path to it.
+Keep these URLs out of logs. Anyone with one can read that scope until access ends.
+
+The controller maps GET and HEAD under that path to `/.pc/frames/<scope>/` in
+the application. Use plain file names with letters, digits, dots, underscores,
+hyphens or tildes. The app must validate the scope and return a Content Security
+Policy with a sandbox directive on every response, including redirects. Only
+redirects inside the same scope survive. The controller excludes cookies, adds
+a sandbox without same-origin access, restricts framing to the preview and
+allows credentialless requests from the opaque origin. The original grant,
+workspace and stream checks still apply. Repeated requests for a scope reuse
+its path. A session can hold 128 scopes.

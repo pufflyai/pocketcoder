@@ -10,7 +10,7 @@ import { authed, createTestServer } from "../testing/test-server.test";
 
 const createStore = createTestStoreFactory();
 
-export async function createPreviewFlow() {
+export async function createPreviewFlow(handle?: (request: Request) => Response | undefined) {
   const captured: Headers[] = [];
   const socketOrigins: (string | null)[] = [];
   let uploadRequests = 0;
@@ -24,6 +24,8 @@ export async function createPreviewFlow() {
         return;
       }
       const path = new URL(request.url).pathname;
+      const response = handle?.(request);
+      if (response) return response;
       if (path === "/framing")
         return new Response("protected", {
           headers: {

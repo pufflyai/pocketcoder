@@ -15,6 +15,7 @@ import type { ViewAdmission } from "./admission";
 import { registerGrantRoutes } from "./grant-routes";
 import { PreviewGrants } from "./grants";
 import { previewHttp } from "./http";
+import { previewRoute } from "./sandbox";
 import { PreviewSessions } from "./sessions";
 import { viewExchange } from "./view-exchange";
 import type { ViewPolicy } from "./view-policy";
@@ -40,16 +41,20 @@ export function composePreviews(deps: {
     c.header("cache-control", "no-store");
     const exchanged = await viewExchange(c, url, deps.policy, sessions);
     if (exchanged) return exchanged;
-    const session = await sessions.lookup(deps.policy.secret(c.req.header("cookie"), url), url.origin);
+    const route = await previewRoute(c.req.raw, url, sessions, deps.policy.secret(c.req.header("cookie"), url));
+    if (route.issued !== undefined) return c.json({ path: route.issued }, 201);
+    const { session, frame } = route;
     const websocket = validatePreviewRequest(c.req.raw, url);
     const connection = deps.hub.get(session.workspaceId);
     if (!connection?.registered) throw new ApiError("workspace.disconnected", "Workspace supervisor is unavailable.");
     if (connection.protocolVersion < PREVIEW_MIN_PROTOCOL_VERSION)
       throw new ApiError("relay.streaming_unsupported", "Previews require supervisor protocol v10.");
-    const release = deps.views.reserve(session.workspaceId, session.name);
+    const release = frame
+      ? await deps.views.reserveFrame(session.workspaceId, session.name, c.req.raw.signal)
+      : deps.views.reserve(session.workspaceId, session.name);
     if (!websocket) {
       try {
-        return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session));
+        return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session), frame);
       } catch (error) {
         release();
         throw error;
