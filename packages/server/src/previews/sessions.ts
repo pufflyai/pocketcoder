@@ -23,6 +23,7 @@ export class PreviewSessions {
   private readonly sessions = new Map<string, PreviewSession>();
   private readonly embeds = new Map<string, PreviewSession>();
   private readonly frames = new Map<string, { session: PreviewSession; scope: string }>();
+  private readonly frameReclamations = new Map<string | undefined, Promise<void>>();
   private readonly streams = new Map<string, Set<() => void>>();
 
   track(session: PreviewSession, close: () => void) {
@@ -134,24 +135,41 @@ export class PreviewSessions {
     const id = digest(token);
     if (this.frames.has(id)) return token;
     this.sweep();
-    if (this.frameLimitReached(session)) await this.reclaimInactiveGrants();
+    const limit = this.frameLimit(session);
+    if (limit === "workspace") await this.reclaimFrames(session.workspaceId);
+    if (limit === "controller") await this.reclaimFrames();
     if (this.sessions.get(digest(secret)) !== session) throw new ApiError("auth.invalid_key", "Preview session ended.");
     // Another mount may have issued this exact path during reclamation.
     if (this.frames.has(id)) return token;
-    if (this.frameLimitReached(session)) throw new ApiError("operation.conflict", "Preview frame limit reached.");
+    if (limit && this.frameLimit(session)) throw new ApiError("operation.conflict", "Preview frame limit reached.");
     this.frames.set(id, { session, scope });
     return token;
   }
 
-  private frameLimitReached(session: PreviewSession) {
-    if (this.frames.size >= this.capacity) return true;
+  private frameLimit(session: PreviewSession) {
     let workspaceCount = 0;
     let sessionCount = 0;
     for (const frame of this.frames.values()) {
       if (frame.session.workspaceId === session.workspaceId) workspaceCount++;
       if (frame.session === session) sessionCount++;
     }
-    return sessionCount >= 128 || workspaceCount >= Math.max(1, Math.floor(this.capacity / 8));
+    if (sessionCount >= 128) return "session";
+    if (workspaceCount >= Math.max(1, Math.floor(this.capacity / 8))) return "workspace";
+    if (this.frames.size >= this.capacity) return "controller";
+  }
+
+  // A full workspace only needs to check grants holding its own frame slots.
+  private reclaimFrames(workspaceId?: string) {
+    const pending = this.frameReclamations.get(workspaceId);
+    if (pending) return pending;
+    const grants = new Set<string>();
+    for (const { session } of this.frames.values()) {
+      if (workspaceId && session.workspaceId !== workspaceId) continue;
+      if (session.grantId) grants.add(session.grantId);
+    }
+    const reclaim = this.removeInactive(grants).finally(() => this.frameReclamations.delete(workspaceId));
+    this.frameReclamations.set(workspaceId, reclaim);
+    return reclaim;
   }
 
   private sweepFrames() {
@@ -225,6 +243,10 @@ export class PreviewSessions {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const { grantId } of entries.values()) if (grantId) candidates.add(grantId);
     }
+    await this.removeInactive(candidates);
+  }
+
+  private async removeInactive(candidates: Set<string>) {
     if (!candidates.size) return;
     for (const id of await this.store.previewGrants.activeIds([...candidates], new Date())) candidates.delete(id);
     for (const entries of [this.tokens, this.sessions, this.embeds]) {

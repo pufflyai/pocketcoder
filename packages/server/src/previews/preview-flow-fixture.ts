@@ -3,12 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseTemplateManifest } from "@pstdio/pocketcoder-contracts";
-import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
+import { createTestStore } from "@pstdio/pocketcoder-db/testing";
 import { PocketCoderClient } from "@pstdio/pocketcoder-sdk";
 import { supervise } from "@pstdio/pocketcoder-supervisor";
 import { authed, createTestServer } from "../testing/test-server.test";
-
-const createStore = createTestStoreFactory();
 
 export async function createPreviewFlow(
   handle?: (request: Request) => Response | Promise<Response> | undefined,
@@ -67,7 +65,9 @@ export async function createPreviewFlow(
     parents: ["https://app.example.org"],
     trustedIngress: ["127.0.0.1"],
   };
-  const server = await createTestServer(await createStore(), {}, undefined, { publicViews });
+  // This helper is shared by multiple test files. File-level cleanup hooks only run for its first importer.
+  const database = await createTestStore();
+  const server = await createTestServer(database.store, {}, undefined, { publicViews });
   const listener = Bun.serve({
     idleTimeout,
     hostname: "127.0.0.1",
@@ -153,12 +153,16 @@ export async function createPreviewFlow(
       fetch: (async (input, init) => server.app.fetch(new Request(String(input), init))) as typeof fetch,
     }),
     async close() {
-      server.hub.shutdown(workspace.id, "test complete");
-      await done;
-      await listener.stop(true);
-      await webapp.stop(true);
-      await health.stop(true);
-      await rm(directory, { recursive: true, force: true });
+      try {
+        server.hub.shutdown(workspace.id, "test complete");
+        await done;
+        await listener.stop(true);
+        await webapp.stop(true);
+        await health.stop(true);
+        await rm(directory, { recursive: true, force: true });
+      } finally {
+        await database.dispose();
+      }
     },
   };
 }

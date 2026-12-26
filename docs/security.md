@@ -413,16 +413,19 @@ allows credentialless requests from the opaque origin. The original grant,
 workspace and stream checks still apply. Repeated requests for a scope reuse
 its path. A session can hold 128 scopes, a workspace can hold 512 across all its
 sessions, and a controller can hold 4096.
-The controller reclaims expired and inactive grants at capacity. The entire
+Sessions at their limit cannot issue new scopes. At the workspace or controller
+limit, concurrent requests share a check of the grants holding those slots. The entire
 `/.pc/frames/` prefix is reserved. Local, display and embedded views cannot
 issue paths. Direct browser document navigations are denied, but a client
 with the URL can still read the scoped files without a cookie.
 
-Cold builds can delay response headers. For authenticated top-level HTTP
-requests the relay deadline (at most five minutes or the remaining grant
-lifetime) governs this wait, including authorization checks. The
-controller restores the normal 35-second socket idle limit before sending the response body or returning an error.
-This also bounds stalled readers and idle pooled connections.
+Cold builds can delay response headers. The normal socket idle limit applies
+during the initial session lookup and admission. Once the controller admits
+an authenticated top-level HTTP request, the relay deadline bounds the wait
+for headers, including authorization checks inside the relay. The deadline
+is the earlier of five minutes and grant expiry. The controller restores
+the 35-second socket idle limit before sending the body or returning an
+error. This also bounds stalled readers and idle pooled connections.
 
 Each workspace can run eight frame reads at once. Up to 256 additional
 requests wait for at most 30 seconds. A full queue or wait timeout returns
