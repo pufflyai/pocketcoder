@@ -10,7 +10,10 @@ import { authed, createTestServer } from "../testing/test-server.test";
 
 const createStore = createTestStoreFactory();
 
-export async function createPreviewFlow(handle?: (request: Request) => Response | undefined) {
+export async function createPreviewFlow(
+  handle?: (request: Request) => Response | Promise<Response> | undefined,
+  idleTimeout?: number,
+) {
   const captured: Headers[] = [];
   const socketOrigins: (string | null)[] = [];
   let uploadRequests = 0;
@@ -66,6 +69,7 @@ export async function createPreviewFlow(handle?: (request: Request) => Response 
   };
   const server = await createTestServer(await createStore(), {}, undefined, { publicViews });
   const listener = Bun.serve({
+    idleTimeout,
     hostname: "127.0.0.1",
     port: 0,
     fetch: (request, socketServer) =>

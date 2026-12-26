@@ -7,6 +7,8 @@ import {
   type ViewSessionOptions,
 } from "@pstdio/pocketcoder-contracts";
 import type { Store } from "@pstdio/pocketcoder-runtime-core";
+import type { Server } from "bun";
+import { getBunServer } from "hono/bun";
 import type { Hub } from "../control-channel/hub";
 import { type AppEnv, requireScope } from "../http/middleware";
 import type { WorkspaceProvider } from "../workspaces/provider-operations";
@@ -54,6 +56,9 @@ export function composePreviews(deps: {
       : deps.views.reserve(session.workspaceId, session.name);
     if (!websocket) {
       try {
+        // Cold builds can take longer than the API socket idle limit. The relay enforces
+        // its own deadline, browser disconnect, grant expiry and revocation throughout.
+        if (c.env && session.mode === "top_level") getBunServer<Server<unknown>>(c)?.timeout?.(c.req.raw, 0);
         return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session), frame);
       } catch (error) {
         release();
