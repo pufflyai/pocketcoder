@@ -415,6 +415,12 @@ The controller reclaims expired and inactive grants at capacity. The entire
 issue paths. Direct browser document navigations are denied, but a client
 with the URL can still read the scoped files without a cookie.
 
+Cold builds can delay response headers. For authenticated top-level HTTP
+requests the relay deadline (at most five minutes or the remaining grant
+lifetime) governs this wait. The controller restores the normal 35-second
+socket idle limit before sending the response body or returning an error.
+This also bounds stalled readers and idle pooled connections.
+
 Each workspace can run eight frame reads at once. Up to 256 additional
 requests wait for at most 30 seconds. A full queue or wait timeout returns
 HTTP 409. Redact the private path in ingress logs as well as application logs.

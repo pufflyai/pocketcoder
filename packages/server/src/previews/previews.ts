@@ -12,6 +12,7 @@ import type { Context } from "hono";
 import { getBunServer } from "hono/bun";
 import type { Hub } from "../control-channel/hub";
 import { type AppEnv, requireScope } from "../http/middleware";
+import { SERVER_IDLE_TIMEOUT_SECONDS } from "../observability/server-timing";
 import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import type { WorkspaceService } from "../workspaces/service";
 import type { ViewAdmission } from "./admission";
@@ -55,16 +56,16 @@ export function composePreviews(deps: {
     const release = frame
       ? await deps.views.reserveFrame(session.workspaceId, session.name, c.req.raw.signal)
       : deps.views.reserve(session.workspaceId, session.name);
-    if (!websocket) {
-      try {
-        useRelayDeadline(c, session);
-        return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session), frame);
-      } catch (error) {
-        release();
-        throw error;
-      }
+    if (websocket) return previewWebSocket(c, session, sessions, connection, deps.hub, release);
+    const restoreIdle = useRelayDeadline(c, session);
+    try {
+      return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session), frame);
+    } catch (error) {
+      release();
+      throw error;
+    } finally {
+      restoreIdle?.();
     }
-    return previewWebSocket(c, session, sessions, connection, deps.hub, release);
   };
 
   function register(app: OpenAPIHono<AppEnv>) {
@@ -131,7 +132,11 @@ function validatePreviewRequest(request: Request, url: URL) {
 }
 
 function useRelayDeadline(c: Context<AppEnv>, session: PreviewSession) {
-  // Cold builds can take longer than the API socket idle limit. The relay enforces
-  // its own deadline, browser disconnect, grant expiry and revocation throughout.
-  if (c.env && session.mode === "top_level") getBunServer<Server<unknown>>(c)?.timeout?.(c.req.raw, 0);
+  // Bun applies timeouts to the underlying socket. Let the bounded relay wait
+  // for cold builds, then restore the normal limit before streaming or reuse.
+  if (!c.env || session.mode !== "top_level") return;
+  const server = getBunServer<Server<unknown>>(c);
+  if (!server?.timeout) return;
+  server.timeout(c.req.raw, 0);
+  return () => server.timeout(c.req.raw, SERVER_IDLE_TIMEOUT_SECONDS);
 }

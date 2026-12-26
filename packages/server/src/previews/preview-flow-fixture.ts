@@ -118,6 +118,7 @@ export async function createPreviewFlow(
   const done = supervise(path);
   return {
     captured,
+    listener,
     socketOrigins,
     server,
     client,
