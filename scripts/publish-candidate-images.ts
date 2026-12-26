@@ -1,8 +1,8 @@
 import { join, resolve } from "node:path";
 import type { CandidateImageRecord } from "./candidate-images";
 import { dockerImageConfigDigest, imageArchiveConfigDigest } from "./image-config";
-import { assertImageScan, assertImageSet, imageArchitectures, imageRoles } from "./image-policy";
-import { assertGlibcCoverage } from "./image-rootfs";
+import { assertImageSet, imageArchitectures, imageRoles } from "./image-policy";
+import { assertGlibcCoverage, assertPrimaryScan } from "./image-rootfs";
 import { imageCommand, imageFileHash, imageIdentity } from "./image-tools";
 
 function assertPrimaryEvidence(record: CandidateImageRecord) {
@@ -23,7 +23,7 @@ async function verifyCandidateEvidence(directory: string, commit: string, record
   }
   if ((await imageArchiveConfigDigest(join(directory, record.archive.file))) !== record.configDigest)
     throw new Error("Archived configuration digest differs");
-  assertImageScan(await Bun.file(join(directory, `${record.role}-${record.arch}.scan.json`)).json());
+  assertPrimaryScan(record.role, await Bun.file(join(directory, `${record.role}-${record.arch}.scan.json`)).json());
   if (["workspace", "desktop", "browser"].includes(record.role)) {
     const prefix = `${record.role}-${record.arch}.glibc`;
     for (const suffix of [".scan.json", ".sbom.cdx.json", ".scanner.json", ".tar"])

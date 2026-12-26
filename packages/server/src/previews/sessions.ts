@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { ApiError, hasScope, type ViewSessionOptions } from "@pstdio/pocketcoder-contracts";
 import { keyAuthority, type Store } from "@pstdio/pocketcoder-runtime-core";
 import { templateAuthorized, type WorkspaceService } from "../workspaces/service";
@@ -22,6 +22,9 @@ export class PreviewSessions {
   private readonly tokens = new Map<string, PreviewSession>();
   private readonly sessions = new Map<string, PreviewSession>();
   private readonly embeds = new Map<string, PreviewSession>();
+  private readonly frames = new Map<string, { session: PreviewSession; scope: string }>();
+  private readonly frameRetryAt = new Map<string | undefined, number>();
+  private readonly frameReclamations = new Map<string | undefined, Promise<void>>();
   private readonly streams = new Map<string, Set<() => void>>();
 
   track(session: PreviewSession, close: () => void) {
@@ -45,6 +48,7 @@ export class PreviewSessions {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const [id, session] of entries) if (session.grantId === grantId) entries.delete(id);
     }
+    this.sweepFrames();
     for (const close of this.streams.get(grantId) ?? []) close();
   }
 
@@ -126,6 +130,71 @@ export class PreviewSessions {
     return session;
   }
 
+  async frameToken(session: PreviewSession, secret: string, scope: string) {
+    // Repeated mounts reuse a path without keeping the browser's bearer token in memory.
+    const token = createHmac("sha256", secret).update(`preview-frame:${scope}`).digest("base64url");
+    const id = digest(token);
+    if (this.frames.has(id)) return token;
+    this.sweep();
+    const limit = this.frameLimit(session);
+    if (limit === "workspace") await this.reclaimFrames(session.workspaceId);
+    if (limit === "controller") await this.reclaimFrames();
+    if (this.sessions.get(digest(secret)) !== session) throw new ApiError("auth.invalid_key", "Preview session ended.");
+    // Another mount may have issued this exact path during reclamation.
+    if (this.frames.has(id)) return token;
+    if (limit && this.frameLimit(session)) throw new ApiError("operation.conflict", "Preview frame limit reached.");
+    this.frames.set(id, { session, scope });
+    return token;
+  }
+
+  private frameLimit(session: PreviewSession) {
+    let workspaceCount = 0;
+    let sessionCount = 0;
+    for (const frame of this.frames.values()) {
+      if (frame.session.workspaceId === session.workspaceId) workspaceCount++;
+      if (frame.session === session) sessionCount++;
+    }
+    if (sessionCount >= 128) return "session";
+    if (workspaceCount >= Math.max(1, Math.floor(this.capacity / 8))) return "workspace";
+    if (this.frames.size >= this.capacity) return "controller";
+  }
+
+  // A full workspace only needs to check grants holding its own frame slots.
+  private reclaimFrames(workspaceId?: string) {
+    const pending = this.frameReclamations.get(workspaceId);
+    if (pending) return pending;
+    // Cache only a refusal to scan again, never an authorization decision.
+    const now = Date.now();
+    for (const [id, until] of this.frameRetryAt) if (until <= now) this.frameRetryAt.delete(id);
+    if (this.frameRetryAt.has(workspaceId)) return;
+    const grants = new Set<string>();
+    for (const { session } of this.frames.values()) {
+      if (workspaceId && session.workspaceId !== workspaceId) continue;
+      if (session.grantId) grants.add(session.grantId);
+    }
+    const reclaim = this.removeInactive(grants)
+      .then((removed) => {
+        if (!removed) this.frameRetryAt.set(workspaceId, Date.now() + 1000);
+      })
+      .finally(() => this.frameReclamations.delete(workspaceId));
+    this.frameReclamations.set(workspaceId, reclaim);
+    return reclaim;
+  }
+
+  private sweepFrames() {
+    const active = new Set(this.sessions.values());
+    for (const [id, frame] of this.frames) if (!active.has(frame.session)) this.frames.delete(id);
+  }
+
+  // Match the opaque path in memory. previewHttp authorizes every read after
+  // workspace admission and before contacting the supervisor.
+  resolveFrame(token: string, origin: string) {
+    const frame = this.frames.get(digest(token));
+    if (!frame || frame.session.origin !== origin || frame.session.expires <= Date.now())
+      throw new ApiError("auth.invalid_key", "Invalid preview frame.");
+    return frame;
+  }
+
   async authorize(session: PreviewSession) {
     if (session.expires <= Date.now()) throw new ApiError("auth.invalid_key", "Preview session expired.");
     const found = await this.store.getMachineKeyWithPrincipal(session.keyId);
@@ -185,16 +254,23 @@ export class PreviewSessions {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const { grantId } of entries.values()) if (grantId) candidates.add(grantId);
     }
-    if (!candidates.size) return;
+    await this.removeInactive(candidates);
+  }
+
+  private async removeInactive(candidates: Set<string>) {
+    if (!candidates.size) return false;
     for (const id of await this.store.previewGrants.activeIds([...candidates], new Date())) candidates.delete(id);
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const [id, session] of entries) if (session.grantId && candidates.has(session.grantId)) entries.delete(id);
     }
+    this.sweepFrames();
+    return candidates.size > 0;
   }
 
   private sweep() {
     for (const entries of [this.tokens, this.sessions, this.embeds]) {
       for (const [id, session] of entries) if (session.expires <= Date.now()) entries.delete(id);
     }
+    this.sweepFrames();
   }
 }

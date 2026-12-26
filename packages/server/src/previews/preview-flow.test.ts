@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as testing from "@pstdio/pocketcoder-db/testing";
 import { waitFor } from "../testing/e2e-test-support";
 import { createPreviewFlow } from "./preview-flow-fixture";
 
@@ -43,6 +44,9 @@ for (const mode of ["local", "embedded"] as const)
       const exchange = await request(preview.pathname + preview.search);
       expect(exchange.status).toBe(303);
       const cookie = exchange.headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+      expect(
+        (await request("/.pc/frames/docs", { method: "POST", headers: { cookie, origin: preview.origin } })).status,
+      ).toBe(401);
       const page = await request("/", {
         headers: { cookie, authorization: `Bearer ${server.token}`, "x-pocketcoder-registration": "standing-secret" },
       });
@@ -139,3 +143,17 @@ for (const mode of ["local", "embedded"] as const)
       await fixture.close();
     }
   }, 15_000);
+
+test("failed listener setup disposes the preview database", async () => {
+  const database = await testing.createTestStore();
+  const dispose = spyOn(database, "dispose");
+  const create = spyOn(testing, "createTestStore").mockResolvedValueOnce(database);
+  try {
+    await expect(createPreviewFlow(undefined, 256)).rejects.toThrow("idleTimeout");
+    expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    create.mockRestore();
+    if (!dispose.mock.calls.length) await database.dispose();
+    dispose.mockRestore();
+  }
+});

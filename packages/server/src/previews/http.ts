@@ -8,6 +8,7 @@ import {
   previewResponseHeaders,
 } from "@pstdio/pocketcoder-contracts";
 import type { Hub } from "../control-channel/hub";
+import { type FrameRoute, sandboxHeaders } from "./sandbox";
 import type { PreviewSession, PreviewSessions } from "./sessions";
 
 async function boundedBody(request: Request, signal: AbortSignal) {
@@ -40,6 +41,36 @@ async function boundedBody(request: Request, signal: AbortSignal) {
   }
 }
 
+// A database lookup can stall even after the relay has been cancelled.
+async function authorize(sessions: PreviewSessions, session: PreviewSession, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const stopped = Promise.withResolvers<never>();
+  const cancel = () => stopped.reject(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    await Promise.race([sessions.authorize(session), stopped.promise]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+function watchAuthorization(sessions: PreviewSessions, session: PreviewSession, signal: AbortSignal, stop: () => void) {
+  let checking = false;
+  const timer = setInterval(async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      await authorize(sessions, session, signal);
+    } catch {
+      stop();
+    } finally {
+      checking = false;
+    }
+  }, PREVIEW_AUTHORIZATION_CHECK_MS);
+  timer.unref();
+  return timer;
+}
+
 export async function previewHttp(
   request: Request,
   session: PreviewSession,
@@ -47,43 +78,42 @@ export async function previewHttp(
   hub: Hub,
   release: () => void,
   framing = "frame-ancestors 'none'",
+  frame?: FrameRoute,
 ) {
   const url = new URL(request.url);
   const deadline = Math.max(1, Math.min(300_000, session.expires - Date.now()));
+  const limit = AbortSignal.timeout(deadline);
+  const lifetime = AbortSignal.any([request.signal, limit]);
   const abort = new AbortController();
+  const signal = AbortSignal.any([lifetime, abort.signal]);
   const stop = () => abort.abort();
   const untrack = sessions.track(session, stop);
-  const timer = setInterval(() => void sessions.authorize(session).catch(stop), PREVIEW_AUTHORIZATION_CHECK_MS);
-  timer.unref();
-  const timeout = setTimeout(stop, deadline);
-  timeout.unref();
+  const timer = watchAuthorization(sessions, session, signal, stop);
   const finish = () => {
     clearInterval(timer);
-    clearTimeout(timeout);
-    request.signal.removeEventListener("abort", stop);
     untrack();
     release();
   };
-  request.signal.addEventListener("abort", stop, { once: true });
-  if (request.signal.aborted) stop();
   try {
-    const bodyB64 = await boundedBody(request, abort.signal);
+    const bodyB64 = await boundedBody(request, signal);
     // Permission can change while the body arrives, before the next periodic check.
-    await sessions.authorize(session);
-    abort.signal.throwIfAborted();
+    await authorize(sessions, session, signal);
+    signal.throwIfAborted();
+    const requestHeaders = previewRequestHeaders(request.headers);
+    if (frame) delete requestHeaders.cookie;
     const response = await hub.relayStream(
       session.workspaceId,
       {
         service: `pc-preview:${session.name}`,
         method: request.method as ProxyRequest["method"],
-        path: url.pathname + url.search,
+        path: frame?.path ?? url.pathname + url.search,
         query: {},
-        headers: previewRequestHeaders(request.headers),
+        headers: requestHeaders,
         body_b64: bodyB64,
         deadline_ms: deadline,
       },
       16 * 1024 * 1024,
-      abort.signal,
+      signal,
     );
     if (!response.body || response.error_code)
       throw new ApiError("workspace.disconnected", "Preview service is unavailable.");
@@ -93,7 +123,7 @@ export async function previewHttp(
       {
         async pull(controller) {
           try {
-            await sessions.authorize(session);
+            await authorize(sessions, session, signal);
             const next = await reader.read();
             if (next.done) {
               controller.close();
@@ -112,11 +142,14 @@ export async function previewHttp(
       },
       { highWaterMark: 0 },
     );
-    const headers = new Headers(previewResponseHeaders(new Headers(response.headers)));
-    for (const cookie of previewCookies(new Headers((response.cookies ?? []).map((value) => ["set-cookie", value]))))
-      headers.append("set-cookie", cookie);
-    // Separate CSP policies intersect, so the app's restrictions cannot be weakened.
-    headers.append("content-security-policy", framing);
+    const headers = new Headers(previewResponseHeaders(new Headers(response.headers), frame?.path));
+    if (frame) sandboxHeaders(headers, frame, request);
+    else {
+      for (const cookie of previewCookies(new Headers((response.cookies ?? []).map((value) => ["set-cookie", value]))))
+        headers.append("set-cookie", cookie);
+      // Separate CSP policies intersect, so the app's restrictions cannot be weakened.
+      headers.append("content-security-policy", framing);
+    }
     const frameOptions = headers.get("x-frame-options")?.trim().toUpperCase();
     if (frameOptions === "DENY") headers.append("content-security-policy", "frame-ancestors 'none'");
     if (frameOptions === "SAMEORIGIN") headers.append("content-security-policy", "frame-ancestors 'self'");
@@ -133,7 +166,12 @@ export async function previewHttp(
     stop();
     finish();
     // Revocation must report the same denial while reading a body or waiting for upstream headers.
-    await sessions.authorize(session);
+    try {
+      await authorize(sessions, session, lifetime);
+    } catch (denial) {
+      if (limit.aborted) throw new ApiError("relay.deadline_exceeded", "Preview authorization timed out.");
+      throw denial;
+    }
     throw error;
   }
 }

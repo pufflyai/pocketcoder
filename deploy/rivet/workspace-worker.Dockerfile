@@ -6,17 +6,9 @@ RUN bun install --filter @pstdio/pocketcoder-rivet-worker --production --omit=pe
   && bun ./deploy/rivet/write-workspace-descriptor.ts \
   && chmod -R a+rX /opt/pocketcoder
 
-# Bun embeds TLS and compression. Drop unused system OpenSSL and its zlib
-# dependency rather than carrying their vulnerable code into the runtime.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS glibc-base
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS glibc-runtime
-COPY --from=glibc-base / /rootfs/
-RUN rm /rootfs/usr/lib/*/libz.so.* \
-    /rootfs/usr/lib/*/libcrypto.so.* /rootfs/usr/lib/*/libssl.so.* \
-    /rootfs/var/lib/dpkg/status.d/zlib1g* /rootfs/var/lib/dpkg/status.d/libssl3t64* \
-  && rm -rf /rootfs/usr/lib/*/engines-3 /rootfs/usr/lib/*/ossl-modules \
-    /rootfs/usr/share/doc/zlib1g /rootfs/usr/share/doc/libssl3t64 \
-    /rootfs/usr/share/lintian/overrides/libssl3t64
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS glibc-runtime
+COPY --from=dependencies /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN --mount=type=bind,source=deploy/image/glibc-root.sh,target=/glibc-root.sh sh /glibc-root.sh rivet-worker
 
 FROM scratch
 COPY --from=glibc-runtime /rootfs/ /

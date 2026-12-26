@@ -19,3 +19,22 @@ test("preview and display streams share workspace and instance limits", () => {
   final();
   for (const stop of release) stop();
 });
+
+test("frame waiters are bounded per workspace, abortable and resume once", async () => {
+  const views = new ViewAdmission();
+  const controller = new AbortController();
+  const reserve = (workspace: string) => views.reserveFrame(workspace, "web", controller.signal);
+  const held = await Promise.all(Array.from({ length: 8 }, () => reserve("one")));
+  const others = await Promise.all(Array.from({ length: 8 }, () => reserve("two")));
+  const pending = Array.from({ length: 256 }, () => reserve("one"));
+  await expect(reserve("one")).rejects.toThrow("queue full");
+  const second = reserve("two");
+  others[0]?.();
+  others[0]?.();
+  const release = await second;
+  release();
+  const waiting = Promise.allSettled(pending);
+  controller.abort();
+  expect((await waiting).every((result) => result.status === "rejected")).toBe(true);
+  for (const close of [...held, ...others]) close();
+});

@@ -7,15 +7,20 @@ import {
   type ViewSessionOptions,
 } from "@pstdio/pocketcoder-contracts";
 import type { Store } from "@pstdio/pocketcoder-runtime-core";
+import type { Server } from "bun";
+import type { Context } from "hono";
+import { getBunServer } from "hono/bun";
 import type { Hub } from "../control-channel/hub";
 import { type AppEnv, requireScope } from "../http/middleware";
+import { SERVER_IDLE_TIMEOUT_SECONDS } from "../observability/server-timing";
 import type { WorkspaceProvider } from "../workspaces/provider-operations";
 import type { WorkspaceService } from "../workspaces/service";
 import type { ViewAdmission } from "./admission";
 import { registerGrantRoutes } from "./grant-routes";
 import { PreviewGrants } from "./grants";
 import { previewHttp } from "./http";
-import { PreviewSessions } from "./sessions";
+import { previewRoute } from "./sandbox";
+import { type PreviewSession, PreviewSessions } from "./sessions";
 import { viewExchange } from "./view-exchange";
 import type { ViewPolicy } from "./view-policy";
 import { previewWebSocket } from "./websocket";
@@ -40,22 +45,27 @@ export function composePreviews(deps: {
     c.header("cache-control", "no-store");
     const exchanged = await viewExchange(c, url, deps.policy, sessions);
     if (exchanged) return exchanged;
-    const session = await sessions.lookup(deps.policy.secret(c.req.header("cookie"), url), url.origin);
+    const route = await previewRoute(c.req.raw, url, sessions, deps.policy.secret(c.req.header("cookie"), url));
+    if (route.issued !== undefined) return c.json({ path: route.issued }, 201);
+    const { session, frame } = route;
     const websocket = validatePreviewRequest(c.req.raw, url);
     const connection = deps.hub.get(session.workspaceId);
     if (!connection?.registered) throw new ApiError("workspace.disconnected", "Workspace supervisor is unavailable.");
     if (connection.protocolVersion < PREVIEW_MIN_PROTOCOL_VERSION)
       throw new ApiError("relay.streaming_unsupported", "Previews require supervisor protocol v10.");
-    const release = deps.views.reserve(session.workspaceId, session.name);
-    if (!websocket) {
-      try {
-        return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session));
-      } catch (error) {
-        release();
-        throw error;
-      }
+    const release = frame
+      ? await deps.views.reserveFrame(session.workspaceId, session.name, c.req.raw.signal)
+      : deps.views.reserve(session.workspaceId, session.name);
+    if (websocket) return previewWebSocket(c, session, sessions, connection, deps.hub, release);
+    const restoreIdle = useRelayDeadline(c, session);
+    try {
+      return await previewHttp(c.req.raw, session, sessions, deps.hub, release, deps.policy.framing(session), frame);
+    } catch (error) {
+      release();
+      throw error;
+    } finally {
+      restoreIdle?.();
     }
-    return previewWebSocket(c, session, sessions, connection, deps.hub, release);
   };
 
   function register(app: OpenAPIHono<AppEnv>) {
@@ -119,4 +129,14 @@ function validatePreviewRequest(request: Request, url: URL) {
     throw new ApiError("validation.invalid", "Unsupported preview method.");
 
   return websocket;
+}
+
+function useRelayDeadline(c: Context<AppEnv>, session: PreviewSession) {
+  // Bun applies timeouts to the underlying socket. Let the bounded relay wait
+  // for cold builds, then restore the normal limit before streaming or reuse.
+  if (!c.env || session.mode !== "top_level") return;
+  const server = getBunServer<Server<unknown>>(c);
+  if (!server?.timeout) return;
+  server.timeout(c.req.raw, 0);
+  return () => server.timeout(c.req.raw, SERVER_IDLE_TIMEOUT_SECONDS);
 }

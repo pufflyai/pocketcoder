@@ -391,3 +391,47 @@ revoke) cuts off the old key on its next request.
 a live E2B installation. It runs two tenants, tries every session operation
 across them, scans each guest's VM data, writable paths and container
 configuration for long-lived credentials, replaces a key, and loses a VM.
+
+## Sandboxed frames inside a private preview
+
+A top-level preview can load a document and its relative files without giving an
+opaque iframe the preview cookie. The parent sends a same-origin POST to
+`/.pc/frames/<scope>` with its session cookie. The scope is a single application
+identifier of up to 128 letters, digits, underscores or hyphens. The response
+contains a private `path` ending in a slash. Append the document path to it.
+Keep these URLs out of logs. Anyone with one can read that scope until access ends.
+
+The controller maps GET and HEAD under that path to `/.pc/frames/<scope>/` in
+the application. File names can include Unicode letters, digits, spaces,
+dots, underscores, tildes, @, plus signs, parentheses and hyphens. Encoded
+separators and traversal are rejected. The app must validate the scope and
+return a Content Security Policy with a sandbox directive on every response, including redirects. Only
+redirects inside the same scope survive. Relative redirects require a
+supervisor that resolves them against the requested frame path. The controller
+excludes cookies, adds a sandbox without same-origin access, restricts framing to the preview and
+allows credentialless requests from the opaque origin. The original grant,
+workspace and stream checks still apply. Repeated requests for a scope reuse
+its path. A session can hold 128 scopes, a workspace can hold 512 across all its
+sessions, and a controller can hold 4096.
+Sessions at their limit cannot issue new scopes. At the workspace or controller
+limit, concurrent requests share a check of the grants holding those slots.
+If no slot can be reclaimed, the controller returns HTTP 409 for new scopes
+at that limit for one second before checking again. Local revocation
+still frees slots immediately. The entire
+`/.pc/frames/` prefix is reserved. Local, display and embedded views cannot
+issue paths. Direct browser document navigations are denied, but a client
+with the URL can still read the scoped files without a cookie.
+
+Cold builds can delay response headers. The normal socket idle limit applies
+during the initial session lookup and admission. Once the controller admits
+an authenticated top-level HTTP request, the relay deadline bounds the wait
+for headers, including authorization checks inside the relay. The deadline
+is the earlier of five minutes and grant expiry. The controller restores
+the 35-second socket idle limit before sending the body or returning an
+error. This also bounds stalled readers and idle pooled connections.
+
+The controller matches frame paths in memory. It checks the key, workspace and
+grant after admission and before relaying each read. Each workspace can run
+eight frame reads at once. Up to 256 additional
+requests wait for at most 30 seconds. A full queue or wait timeout returns
+HTTP 409. Redact the private path in ingress logs as well as application logs.

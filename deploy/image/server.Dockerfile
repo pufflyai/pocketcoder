@@ -4,6 +4,7 @@
 # Build from the repository root:
 #   docker build -f deploy/image/server.Dockerfile -t pocketcoder-server:dev .
 
+ARG COREUTILS_VERSION=9.4-3ubuntu6.3
 FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS build
 WORKDIR /src
 COPY . .
@@ -14,9 +15,7 @@ RUN bun install --frozen-lockfile \
   && chmod 0755 /out/cli/index.js \
   && mkdir -p /out/bin \
   && ln -s /opt/pocketcoder/cli/index.js /out/bin/pocketcoder \
-  && ln -s pocketcoder /out/bin/pcd \
-  && mkdir -p /out/packages \
-  && dpkg-query -s coreutils > /out/packages/coreutils
+  && ln -s pocketcoder /out/bin/pcd
 
 # Rebuild kubectl with the Go, HTTP/2 and HTML parser security fixes.
 FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine3.24@sha256:331a6c8bb44067c328e5bf9b1dece056b1583432ece8f14fd160166c12fc98ef AS kubectl
@@ -32,35 +31,26 @@ RUN tar -xzf /tmp/kubernetes.tar.gz --strip-components=1 \
 
 FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker
 
-# Bun embeds TLS and compression. Drop unused system OpenSSL and its zlib
-# dependency rather than carrying their vulnerable code into the runtime.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS glibc-base
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS glibc-runtime
-COPY --from=glibc-base / /rootfs/
-RUN rm /rootfs/usr/lib/*/libz.so.* \
-    /rootfs/usr/lib/*/libcrypto.so.* /rootfs/usr/lib/*/libssl.so.* \
-    /rootfs/var/lib/dpkg/status.d/zlib1g* /rootfs/var/lib/dpkg/status.d/libssl3t64* \
-  && rm -rf /rootfs/usr/lib/*/engines-3 /rootfs/usr/lib/*/ossl-modules \
-    /rootfs/usr/share/doc/zlib1g /rootfs/usr/share/doc/libssl3t64 \
-    /rootfs/usr/share/lintian/overrides/libssl3t64
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS glibc-runtime
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN --mount=type=bind,source=deploy/image/glibc-root.sh,target=/glibc-root.sh sh /glibc-root.sh server
+ARG COREUTILS_VERSION
+RUN test "$(dpkg-query -W -f='${Version}' coreutils)" = "$COREUTILS_VERSION"
 
 FROM scratch
 COPY --from=glibc-runtime /rootfs/ /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
-LABEL org.opencontainers.image.base.name="gcr.io/distroless/cc-debian13:nonroot" \
-  org.opencontainers.image.base.digest="sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd" \
+ARG COREUTILS_VERSION
+LABEL org.opencontainers.image.base.name="ubuntu:24.04" \
+  org.opencontainers.image.base.digest="sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09" \
   dev.pstdio.pocketcoder.libc="glibc" \
   dev.pstdio.pocketcoder.bun.version="1.4.4" \
-  dev.pstdio.pocketcoder.coreutils.version="9.7-3" \
+  dev.pstdio.pocketcoder.coreutils.version="$COREUTILS_VERSION" \
   dev.pstdio.pocketcoder.kubectl.version="1.35.9" \
   dev.pstdio.pocketcoder.kubectl.go.version="1.26.12" \
   dev.pstdio.pocketcoder.kubectl.x-net.version="0.64.0"
 COPY --from=build /usr/local/bin/bun /usr/local/bin/bun
-# The manager measures allocated volume bytes with GNU du, including hard-link deduplication.
-COPY --from=build /usr/bin/du /usr/bin/du
-COPY --from=build /out/packages/coreutils /var/lib/dpkg/status.d/coreutils
-COPY --from=build /usr/share/doc/coreutils/copyright /usr/share/doc/coreutils/copyright
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=kubectl /out/kubectl /usr/local/bin/kubectl
 COPY --from=build /out/server /opt/pocketcoder/server

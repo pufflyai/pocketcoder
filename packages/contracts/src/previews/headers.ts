@@ -39,9 +39,25 @@ function reservedCookie(name: string) {
   return lower === PREVIEW_COOKIE || lower.startsWith("pc-") || lower.startsWith("__host-");
 }
 
-export function previewResponseHeaders(headers: Headers) {
+function frameRedirect(path: string, location: string) {
+  const scope = path.match(/^\/\.pc\/frames\/[\w-]+\//)?.[0];
+  if (!scope || location.startsWith("//") || location.includes("\\") || /^[a-z][a-z0-9+.-]*:/i.test(location)) return;
+  const base = new URL(path, "https://preview.invalid");
+  const target = URL.parse(location, base.href);
+  if (target?.origin === base.origin && target.pathname.startsWith(scope)) {
+    return target.pathname + target.search + target.hash;
+  }
+}
+
+export function previewResponseHeaders(headers: Headers, path?: string) {
   const result: Record<string, string> = {};
   for (const [name, value] of headers) if (RESPONSE_HEADERS.has(name)) result[name] = value;
+  // Resolve before the supervisor drops relative redirects. Only frame paths opt in.
+  if (result.location && path?.startsWith("/.pc/frames/")) {
+    const location = frameRedirect(path, result.location);
+    if (location) result.location = location;
+    else delete result.location;
+  }
   // Redirects stay on the isolated preview host.
   if (result.location && (!result.location.startsWith("/") || result.location.startsWith("//"))) delete result.location;
   return result;

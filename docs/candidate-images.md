@@ -57,7 +57,7 @@ The Rivet worker connects to a disposable Engine and completes a managed workspa
 The manager provisions two accounts through its HTTP API, claims finite owner
 keys, proves account isolation, and keeps its inventory across restart.
 Its sampler must record physical private-volume bytes. The server image ships
-GNU `du` with authentic Debian package metadata and copyright. A real sparse-file
+GNU `du` with authentic Ubuntu package metadata and copyright. A real sparse-file
 and hard-link probe checks its allocated-byte semantics before managed sampling.
 
 The server image's public `pocketcoder` command is a bundled script that uses
@@ -86,13 +86,22 @@ system and application packages. It does not accept ignore files, ignored
 statuses or `ignore-unfixed`. It uses explicit policy arguments and does not
 inherit scanner policy from a developer's environment.
 
+Service images and the workspace GNU runtime use the same minimal Ubuntu 24.04 LTS
+root. The Ubuntu digest pins libgcc-s1, libstdc++6, libzstd1 and coreutils.
+Refresh that digest in all five recipes together. The server build checks
+its coreutils version label against the installed package. The dated, signed
+snapshot in `deploy/image/glibc-root.sh` supplies libc6, libgomp1, ca-certificates
+and tzdata. Update the snapshot and these four pins together. Each runtime
+retains its release files, package records and licenses. The gate requires
+Ubuntu detection and coverage for all seven shared packages on every service image. It also checks for coreutils on the server.
+
 The workspace roles keep Alpine display packages and an isolated pinned
-Debian glibc runtime for Bun's native checkpoint functions. Trivy chooses one
+Ubuntu glibc runtime for Bun's native checkpoint functions. Trivy chooses one
 operating system per image, so the gate also exports `/opt/glibc` from each
-exact final image and scans those bytes as a Debian root filesystem. It
-retains that archive checksum, Debian scan, SBOM and database metadata beside
-the Alpine image scan. Publication evaluates both scans. A missing Debian
-required native-library package record or Debian OS match fails the gate.
+exact final image and scans those bytes as an Ubuntu root filesystem. It
+retains that archive checksum, Ubuntu scan, SBOM and database metadata beside
+the Alpine image scan. Publication evaluates both scans. A missing native
+library record or Ubuntu OS match fails the gate.
 
 Each role record retains the source commit, architecture, image ID, size,
 base/tool labels, archive checksum, scan, CycloneDX SBOM and scanner metadata.
@@ -110,8 +119,7 @@ keeps apk from replacing the reviewed bytes with a newer live index. apk still
 checks index signatures and package hashes against the pinned base's trusted
 keys. An unrelated repository update cannot change the build's dependency set.
 If an indexed package is removed upstream, installation fails and requires a
-reviewed index update and fresh scans. The index README lists temporary
-package pins for fixes that have yet to reach the arm64 index.
+reviewed index update and fresh scans.
 
 LibVNCServer 0.9.15 scans up to its process file-descriptor limit before accepting
 a viewer. Kind can supply a limit above one billion. The desktop harness bounds

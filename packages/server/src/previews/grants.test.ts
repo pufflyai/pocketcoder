@@ -1,4 +1,4 @@
-import { expect, setSystemTime, test } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { issueMachineKey } from "@pstdio/pocketcoder-auth";
 import { createTestStoreFactory } from "@pstdio/pocketcoder-db/testing";
@@ -168,13 +168,68 @@ test("cloud opens require durable per-user grants, enforce revisions and reject 
   await server.store.revokeMachineKey(otherKey, new Date());
   expect(await retained()).toEqual([longId]);
 
+  await checkFrameLimits(server, id, base, longId, short.id);
+});
+
+async function checkFrameLimits(
+  server: Awaited<ReturnType<typeof createTestServer>>,
+  id: string,
+  base: string,
+  longId: string,
+  shortId: string,
+) {
+  const shared = new PreviewSessions(server.store, server.service, 2);
+  const connect = async (grant: string) => {
+    const link = await shared.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, grant);
+    return shared.exchange(link.token, base);
+  };
+  const old = await connect(shortId);
+  const current = await connect(longId);
+  await shared.frameToken(old.session, old.secret, "old");
+  const allocate = () => shared.frameToken(current.session, current.secret, "new");
+  const initialChecks = spyOn(server.store.previewGrants, "activeIds");
+  const now = Date.now();
+  try {
+    setSystemTime(now);
+    await expect(allocate()).rejects.toThrow("frame limit");
+    await expect(allocate()).rejects.toThrow("frame limit");
+    expect(initialChecks).toHaveBeenCalledTimes(1);
+  } finally {
+    initialChecks.mockRestore();
+    setSystemTime();
+  }
+
   const limited = new PreviewSessions(server.store, server.service, 1);
   const issue = () => limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
-  await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, short.id);
-  await server.store.previewGrants.revoke(short.id, new Date());
+  const initialLink = await limited.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, shortId);
+  const initial = await limited.exchange(initialLink.token, base);
+  await limited.frameToken(initial.session, initial.secret, "first");
+  await server.store.previewGrants.revoke(shortId, new Date());
+  const scans = spyOn(server.store.previewGrants, "activeIds");
+  try {
+    setSystemTime(now + 1001);
+    const [first, second] = await Promise.all([allocate(), allocate()]);
+    expect(first).toBe(second);
+    expect(scans).toHaveBeenCalledTimes(1);
+    expect(scans.mock.calls[0]?.[0]).toEqual([shortId]);
+    const full = new PreviewSessions(server.store, server.service);
+    const link = await full.mint(id, "web", base, server.keyId, false, { mode: "top_level" }, longId);
+    const client = await full.exchange(link.token, base);
+    for (let i = 0; i < 128; i++) await full.frameToken(client.session, client.secret, String(i));
+    await expect(full.frameToken(client.session, client.secret, "overflow")).rejects.toThrow("frame limit");
+    expect(scans).toHaveBeenCalledTimes(1);
+  } finally {
+    setSystemTime();
+    scans.mockRestore();
+  }
   const attempts = await Promise.allSettled([issue(), issue()]);
   expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
   await expect(issue()).rejects.toThrow("Preview session limit reached");
+  const issuedLink = attempts.find((attempt) => attempt.status === "fulfilled");
+  if (issuedLink?.status !== "fulfilled") throw new Error("Missing replacement grant");
+  const replacement = await limited.exchange(issuedLink.value.token, base);
+  await limited.frameToken(replacement.session, replacement.secret, "second");
+  await expect(limited.frameToken(replacement.session, replacement.secret, "extra")).rejects.toThrow("frame limit");
   await server.store.transition(id, { from: ["ready"], to: "failed", at: new Date() });
   await expect(issue()).rejects.toThrow("Workspace preview is not active");
-});
+}
